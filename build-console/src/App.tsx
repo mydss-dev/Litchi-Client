@@ -172,6 +172,8 @@ function UpdateSetup({ keys, targets, configUrl }: { keys: SigningKeys; targets:
 function UpgradePage() {
   const [step, setStep] = useState(0)
   const [signedFile, setSignedFile] = useState('')
+  const [downloadedConfig, setDownloadedConfig] = useState(false)
+  const [checkAttempt, setCheckAttempt] = useState(0)
   const [configUrl, setConfigUrl] = useState('')
   const [valid, setValid] = useState(false)
   const operation = useRef(0)
@@ -242,8 +244,8 @@ function UpgradePage() {
       const currentOperation = operation.current
       const signed = await signJson(payload, pair)
       if (currentOperation !== operation.current) return
-      setSignedFile(signed); setValid(false); setStep(1)
-      setNotice('新配置已签名，请下载后替换原地址的文件')
+      setSignedFile(signed); setDownloadedConfig(false); setValid(false); setStep(1)
+      setNotice('')
     } catch (e) { setError(e instanceof Error ? e.message : '签名失败') } finally { setBusy(false) }
   }
   function invalidate() { operation.current++; readRequest.current?.abort(); setSignedFile(''); setValid(false); setStep(0) }
@@ -269,8 +271,17 @@ function UpgradePage() {
     </div></details></>}
     <div className="config-update-submit"><Button className="wizard-full-button" disabled={!pair || busy || !payload} onClick={() => void publish()}>{busy ? '签名中…' : '下一步：生成新配置'}<ArrowRight size={16} /></Button></div>
     </>}
-    {step === 1 && <><div className="wizard-heading"><h2>生成新配置</h2><p>配置版本：{String(payload?.config_version || '')}</p></div><div className="wizard-file"><FileJson size={20} /><div><strong>config.json</strong><p>已使用原密钥签名，无需重复保存密钥。</p></div><Button disabled={!signedFile} onClick={() => { downloadJson('config.json', signedFile); setStep(2); setNotice('') }}>下载文件<ArrowDownToLine size={16} /></Button></div><Button variant="ghost" onClick={() => setStep(0)}><ArrowLeft size={15} />返回修改</Button></>}
-    {step === 2 && <><div className="wizard-heading"><h2>上传与检测</h2><p>将新 config.json 替换到客户端原来的配置地址。</p></div><Field id="upgrade-upload" label="原配置文件地址"><div className="api-address-item file-input-control"><Input id="upgrade-upload" type="url" value={configUrl} readOnly /><SignedFileProbe key={`${configUrl}|${signedFile}`} url={configUrl} expected={signedFile} publicKey={publicKey} onResult={setValid} /></div></Field>{valid && <p className="simple-hint" role="status">检测通过：签名正确，内容与本次生成的配置一致。</p>}<Button variant="ghost" onClick={() => setStep(1)}><ArrowLeft size={15} />返回下载</Button></>}
+    {step === 1 && <>
+      <div className="wizard-heading"><span className="wizard-icon"><FileJson size={22} /></span><h2>保存新的配置文件</h2></div>
+      <div className="simple-section-heading"><h2>需要保存的文件</h2><span>配置版本 {String(payload?.config_version || '')}</span></div>
+      <div className="wizard-file"><FileJson size={20} /><div><strong>config.json</strong><p>签名应用配置，下载后替换原文件。</p></div><Button variant="outline" size="sm" disabled={!signedFile} onClick={() => { downloadJson('config.json', signedFile); setDownloadedConfig(true) }}>{downloadedConfig ? '再次下载' : '下载文件'}</Button></div>
+      <div className="wizard-actions"><Button variant="ghost" onClick={() => setStep(0)}><ArrowLeft size={15} />返回修改</Button><Button disabled={!downloadedConfig} onClick={() => { setStep(2); setValid(false); setCheckAttempt(v => v + 1) }}>下一步：上传检测<ArrowRight size={15} /></Button></div>
+    </>}
+    {step === 2 && <>
+      <div className="wizard-heading"><span className="wizard-icon"><ShieldCheck size={22} /></span><h2>上传文件，检测配置</h2><p>将 config.json 替换到原配置地址。</p></div>
+      <Field id="upgrade-upload" label="配置文件地址"><div className="api-address-item file-input-control"><Input id="upgrade-upload" type="url" value={configUrl} readOnly /><SignedFileProbe key={`${configUrl}|${signedFile}|${checkAttempt}`} url={configUrl} expected={signedFile} publicKey={publicKey} onResult={setValid} /></div></Field>
+      <div className="wizard-actions"><Button variant="ghost" onClick={() => setStep(1)}><ArrowLeft size={15} />返回上一步</Button><Button disabled={!valid}><ShieldCheck size={15} />{valid ? '检测通过' : '等待检测通过'}</Button></div>
+    </>}
     {error && <p className="simple-error" role="alert">{error}</p>}{notice && <p className="simple-hint" role="status">{notice}</p>}
   </CardContent></Card></>
 }
