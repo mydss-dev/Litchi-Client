@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, CircleCheck, CircleX, Clock3, LoaderCircle, ChevronDown, Circle, FileJson, Image, KeyRound, Layers3, LockKeyhole, Monitor, Moon, Plus, ShieldCheck, Smartphone, Sun, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, Copy, CircleCheck, CircleX, Clock3, LoaderCircle, ChevronDown, Circle, FileJson, Image, KeyRound, Layers3, LockKeyhole, Monitor, Moon, Plus, ShieldCheck, Smartphone, Sun, Trash2 } from 'lucide-react'
 import { Popover } from '@base-ui/react/popover'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -94,8 +94,8 @@ type ProbeState = 'idle' | 'loading' | 'success' | 'error'
 function ProbeStatus({ state, message, endpoint }: { state: ProbeState; message: string; endpoint?: string }) {
   return <Popover.Root><Popover.Trigger openOnHover delay={150} closeDelay={120} type="button" className={`api-inline-status api-status-${state}`} aria-label={message}><span role="status" aria-label={message}>{state === 'loading' ? <LoaderCircle size={17} className="api-status-spinner" /> : state === 'success' ? <CircleCheck size={17} /> : state === 'error' ? <CircleX size={17} /> : <Clock3 size={17} />}</span></Popover.Trigger><Popover.Portal><Popover.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={12} className="api-error-positioner"><Popover.Popup className="api-error-popup"><Popover.Title className="api-error-title">{message}</Popover.Title>{endpoint && <code>{endpoint}</code>}</Popover.Popup></Popover.Positioner></Popover.Portal></Popover.Root>
 }
-function SignedFileProbe({ url, expected, publicKey, requiredUrl, onResult, pollInterval = 0, showStatus = true }: { url: string; expected: string; publicKey: string; requiredUrl?: string; onResult: (valid: boolean) => void; pollInterval?: number; showStatus?: boolean }) {
-  const [state, setState] = useState<ProbeState>('idle')
+function SignedFileProbe({ url, expected, publicKey, requiredUrl, onResult, pollInterval = 0, delivery = false }: { url: string; expected: string; publicKey: string; requiredUrl?: string; onResult: (valid: boolean) => void; pollInterval?: number; delivery?: boolean }) {
+  const [state, setState] = useState<ProbeState | 'waiting'>('idle')
   const [message, setMessage] = useState('等待填写文件地址')
   const report = useRef(onResult)
   useEffect(() => { report.current = onResult }, [onResult])
@@ -112,19 +112,25 @@ function SignedFileProbe({ url, expected, publicKey, requiredUrl, onResult, poll
       if (!url.trim()) { setState('idle'); setMessage('等待填写文件地址'); return }
       if (!isHttps(url.trim())) { setState('error'); setMessage('请填写 HTTPS 文件直链'); return }
       if (requiredUrl !== undefined && url.trim() !== requiredUrl) { setState('error'); setMessage(requiredUrl ? `更新文件需放在：${requiredUrl}` : '请先填写配置文件地址'); return }
-      setState('loading'); setMessage('正在检测文件')
+      setState('loading'); setMessage(delivery ? '正在检测新配置是否生效……' : '正在检测文件')
       timeout = window.setTimeout(() => request.abort(), 10000)
       try {
         const response = await fetch('/api/check-file', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim(), publicKey, expectedPayload: JSON.parse(expected).payload_b64 }), signal: request.signal, credentials: 'omit', cache: 'no-store' })
         if (!response.ok) throw new Error(`检测服务暂不可用（HTTP ${response.status}）`)
-        let checked: { valid: boolean; message: string }
+        let checked: { valid: boolean; message: string; code?: string }
         try { checked = await response.json() } catch { throw new Error('检测服务返回异常，暂时无法验证文件') }
-        if (!checked.valid) throw new Error(checked.message || '文件检测失败')
-        if (request.signal.aborted) return
+        if (stopped || request.signal.aborted) return
+        if (!checked.valid) {
+          if (delivery && (checked.code === 'content_mismatch' || checked.code === 'not_found')) {
+            setState('waiting'); setMessage(checked.code === 'content_mismatch' ? '仍是原配置，等待上传新配置' : '文件尚未上传，等待新配置')
+            return
+          }
+          throw new Error(checked.message || '文件检测失败')
+        }
         passed = true
-        setState('success'); setMessage('文件与签名检测通过'); report.current(true)
+        setState('success'); setMessage(delivery ? '新配置已生效' : '文件与签名检测通过'); report.current(true)
       } catch (error) {
-        if (request.signal.aborted && timeout === undefined) return
+        if (stopped) return
         setState('error'); setMessage(request.signal.aborted ? '文件请求超时' : error instanceof TypeError ? '无法连接检测服务，尚未验证文件' : error instanceof Error ? error.message : '文件检测失败')
       } finally {
         window.clearTimeout(timeout)
@@ -132,9 +138,10 @@ function SignedFileProbe({ url, expected, publicKey, requiredUrl, onResult, poll
       }
     }
     const timer = window.setTimeout(() => void check(), 900)
-    return () => { stopped = true; window.clearTimeout(timer); window.clearTimeout(retry); window.clearTimeout(timeout); timeout = undefined; request.abort() }
-  }, [url, expected, publicKey, requiredUrl, pollInterval])
-  return showStatus ? <ProbeStatus state={state} message={message} endpoint={state === 'error' ? url : undefined} /> : null
+    return () => { stopped = true; window.clearTimeout(timer); window.clearTimeout(retry); window.clearTimeout(timeout); request.abort() }
+  }, [url, expected, publicKey, requiredUrl, pollInterval, delivery])
+  if (delivery) return <div className={`config-delivery-status is-${state}`} role="status" aria-live="polite">{state === 'loading' ? <LoaderCircle size={20} className="api-status-spinner" /> : state === 'success' ? <CircleCheck size={20} /> : state === 'error' ? <CircleX size={20} /> : <Clock3 size={20} />}<div><strong>{state === 'idle' ? '等待检测新配置' : message}</strong>{state === 'error' && <p>稍后自动重新检测</p>}</div></div>
+  return <ProbeStatus state={state === 'waiting' ? 'idle' : state} message={message} endpoint={state === 'error' ? url : undefined} />
 }
 function IconPreview({ url, children }: { url: string; children: ReactNode }) {
   const [source, setSource] = useState('')
@@ -184,6 +191,12 @@ function UpgradePage({ active }: { active: boolean }) {
   const [signedFile, setSignedFile] = useState('')
   const [downloadedConfig, setDownloadedConfig] = useState(false)
   const [checkAttempt, setCheckAttempt] = useState(0)
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle')
+  useEffect(() => {
+    if (copyState === 'idle') return
+    const timer = window.setTimeout(() => setCopyState('idle'), 2500)
+    return () => window.clearTimeout(timer)
+  }, [copyState])
   const [configUrl, setConfigUrl] = useState('')
   const [valid, setValid] = useState(false)
   const operation = useRef(0)
@@ -285,12 +298,11 @@ function UpgradePage({ active }: { active: boolean }) {
     <div className="wizard-actions"><Button variant="ghost" onClick={() => setStep(0)}><ArrowLeft size={15} />返回上一步</Button><Button disabled={!pair || busy || !payload} onClick={() => void publish()}>{busy ? '签名中…' : '下一步：下载与检测'}<ArrowRight size={16} /></Button></div>
     </>}
     {step === 2 && <>
-      <div className="wizard-file"><FileJson size={20} /><div><strong>config.json</strong><p>配置版本 {String(payload?.config_version || '')}</p></div><Button variant="outline" size="sm" disabled={!signedFile} onClick={() => { downloadJson('config.json', signedFile); setDownloadedConfig(true) }}>{downloadedConfig ? '再次下载' : '下载文件'}</Button></div>
-      <Separator className="simple-separator" />
-      <Field id="upgrade-upload" label="上传后的配置地址"><div className="api-address-item file-input-control"><Input id="upgrade-upload" type="url" value={configUrl} readOnly />{downloadedConfig && active && <SignedFileProbe key={`${configUrl}|${signedFile}|${checkAttempt}`} url={configUrl} expected={signedFile} publicKey={publicKey} onResult={setValid} pollInterval={5000} showStatus={false} />}</div></Field>
-      {!downloadedConfig && <p className="simple-hint">请将原配置删除，重新上传新配置。</p>}
-      {downloadedConfig && !valid && <p className="simple-hint" role="status">正在检测新配置是否生效……</p>}
-      {valid && <div className="config-update-success" role="status"><CircleCheck size={22} /><strong>新配置已生效</strong></div>}
+      <section className="config-delivery">
+        <div className="config-delivery-file"><span className="config-delivery-icon"><FileJson size={24} /></span><div><strong>config.json</strong><p>配置版本 {String(payload?.config_version || '')}</p></div><Button variant="outline" disabled={!signedFile} onClick={() => { downloadJson('config.json', signedFile); setDownloadedConfig(true) }}><ArrowDownToLine size={16} />{downloadedConfig ? '再次下载' : '下载新配置'}</Button></div>
+        <div className="config-delivery-upload"><Field id="upgrade-upload" label="原配置地址"><div className="config-read-control"><Input id="upgrade-upload" type="url" value={configUrl.trim()} readOnly onFocus={e => e.currentTarget.select()} /><Button variant="outline" onClick={async () => { try { await navigator.clipboard.writeText(configUrl.trim()); setCopyState('copied') } catch { setCopyState('error') } }} aria-label={copyState === 'error' ? '复制失败，请选中地址手动复制' : '复制原配置地址'}>{copyState === 'copied' ? <Check size={16} /> : <Copy size={16} />}{copyState === 'copied' ? '已复制' : copyState === 'error' ? '请手动复制' : '复制地址'}</Button></div></Field>{!valid && <p className="simple-hint">请将原配置删除，重新上传新配置。</p>}</div>
+        {downloadedConfig && active ? <SignedFileProbe key={`${configUrl}|${signedFile}|${checkAttempt}`} url={configUrl} expected={signedFile} publicKey={publicKey} onResult={setValid} pollInterval={5000} delivery /> : <div className={`config-delivery-status is-${valid ? 'success' : 'idle'}`} role="status">{valid ? <CircleCheck size={20} /> : <Clock3 size={20} />}<strong>{valid ? '新配置已生效' : '下载新配置后自动检测'}</strong></div>}
+      </section>
       <div className="wizard-actions"><Button variant="ghost" onClick={() => { setStep(1); setValid(false); setCheckAttempt(v => v + 1) }}><ArrowLeft size={15} />返回修改</Button></div>
     </>}
     {error && <p className="simple-error" role="alert">{error}</p>}{notice && <p className="simple-hint" role="status">{notice}</p>}

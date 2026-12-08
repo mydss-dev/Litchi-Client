@@ -28,7 +28,7 @@ export async function readPublicFile(raw, signal, redirects = 0) {
     if (redirects >= 3 || !response.headers.location) throw new CheckError('redirect', '文件重定向过多或地址无效')
     return readPublicFile(new URL(response.headers.location, url).href, signal, redirects + 1)
   }
-  if (response.statusCode !== 200) { response.destroy(); throw new CheckError('http_error', `文件读取失败（HTTP ${response.statusCode}）`) }
+  if (response.statusCode !== 200) { response.destroy(); throw new CheckError(response.statusCode === 404 ? 'not_found' : 'http_error', `文件读取失败（HTTP ${response.statusCode}）`) }
   const chunks = []
   let size = 0
   for await (const chunk of response) {

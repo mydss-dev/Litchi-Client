@@ -1,3 +1,6 @@
+class CheckError extends Error {
+  constructor(code, message) { super(message); this.code = code }
+}
 const LIMIT = 1024 * 1024
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } })
 function publicIPv4(ip) {
@@ -39,7 +42,7 @@ async function readFile(raw, signal, redirects = 0) {
     if (redirects >= 3 || !response.headers.get('Location')) throw new Error('文件重定向过多或地址无效')
     return readFile(new URL(response.headers.get('Location'), url).href, signal, redirects + 1)
   }
-  if (response.status !== 200) { await response.body?.cancel(); throw new Error(`文件读取失败（HTTP ${response.status}）`) }
+  if (response.status !== 200) { await response.body?.cancel(); throw new CheckError(response.status === 404 ? 'not_found' : 'http_error', `文件读取失败（HTTP ${response.status}）`) }
   return limitedText(response, LIMIT)
 }
 function bytes(value) {
@@ -61,14 +64,15 @@ export default {
       const text = await readFile(input.url, controller.signal)
       let envelope
       try { envelope = JSON.parse(text) } catch { throw new Error('文件不是有效 JSON') }
+      if (!envelope || typeof envelope.payload_b64 !== 'string' || typeof envelope.signature !== 'string') throw new CheckError('invalid_format', '文件缺少签名字段，请上传生成的配置文件')
       const rawKey = bytes(input.publicKey)
       if (rawKey.length !== 32) throw new Error('公钥格式不正确')
       const key = await crypto.subtle.importKey('raw', rawKey, 'Ed25519', false, ['verify'])
-      if (!await crypto.subtle.verify('Ed25519', key, bytes(envelope.signature), bytes(envelope.payload_b64))) throw new Error('签名与当前密钥不匹配')
-      if (!reading && envelope.payload_b64 !== input.expectedPayload) throw new Error('文件内容与本次生成的配置不一致')
+      if (!await crypto.subtle.verify('Ed25519', key, bytes(envelope.signature), bytes(envelope.payload_b64))) throw new CheckError('signature_mismatch', '签名与当前密钥不匹配')
+      if (!reading && envelope.payload_b64 !== input.expectedPayload) throw new CheckError('content_mismatch', '文件内容与本次生成的配置不一致')
       return json({ valid: true, message: '文件与签名检测通过', ...(reading ? { envelope } : {}) })
     } catch (error) {
-      return json({ valid: false, message: controller.signal.aborted ? '文件读取超时' : error instanceof Error ? error.message : '文件读取失败' })
+      return json({ valid: false, code: controller.signal.aborted ? 'timeout' : error instanceof CheckError ? error.code : 'read_failed', message: controller.signal.aborted ? '文件读取超时' : error instanceof Error ? error.message : '文件读取失败' })
     } finally { clearTimeout(timeout) }
   }
 }
