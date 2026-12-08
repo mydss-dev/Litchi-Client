@@ -261,18 +261,22 @@ class PanelApi {
   }
 
   Future<void> redeemGiftCard(String giftCard) async {
-    _requireXiaoV2Board();
+    final xboard = _panelTypeProvider() == PanelType.xboard;
+    if (!xboard) _requireXiaoV2Board();
     final code = giftCard.trim();
     if (code.isEmpty) throw const ApiException('兑换码不能为空');
+    if (xboard && (code.length < 8 || code.length > 32)) {
+      throw const ApiException('兑换码应为 8–32 位');
+    }
     final res = await _client.post(
-      '/user/redeemgiftcard',
-      data: {'giftcard': code},
+      xboard ? '/user/gift-card/redeem' : '/user/redeemgiftcard',
+      data: {xboard ? 'code' : 'giftcard': code},
     );
     _check(res);
   }
 
   Future<String> getTelegramBotUsername() async {
-    _requireXiaoV2Board();
+    if (_panelTypeProvider() != PanelType.xboard) _requireXiaoV2Board();
     final res = await _client.get('/user/telegram/getBotInfo');
     _check(res);
     final username = _dataMap(res)['username']?.toString().trim() ?? '';
@@ -508,6 +512,9 @@ class PanelApi {
   /// Creates a wallet top-up order. [amountCents] is the amount in cents (fen).
   /// Returns the trade_no for the subsequent checkout call.
   Future<String> submitRechargeOrder(int amountCents) async {
+    if (!_panelTypeProvider().supportsRecharge) {
+      throw const ApiException('当前面板不支持余额充值');
+    }
     final res = await _client.post(
       '/user/order/save',
       data: {'period': 'deposit', 'deposit_amount': amountCents, 'plan_id': 0},
@@ -651,7 +658,8 @@ class PanelApi {
 
   void _check(Map<String, dynamic> res) {
     final code = res['code'];
-    if (code != 0 && code != null) {
+    if ((code != 0 && code != null) || res['status'] == 'fail' ||
+        res['status'] == false) {
       throw ApiException(extractApiErrorMessage(res) ?? '请求失败');
     }
   }

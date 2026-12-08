@@ -71,7 +71,7 @@ class V3NodeTags extends StatelessWidget {
         if (showOverflow && tags.length > maxVisible)
           Text(
             '+${tags.length - maxVisible}',
-            style: TextStyle(color: p.inkMuted, fontSize: 10),
+            style: TextStyle(color: p.inkMuted, fontSize: 11),
           ),
       ],
     );

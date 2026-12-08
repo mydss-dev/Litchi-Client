@@ -11,14 +11,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app/app.dart';
+import 'app/startup_bootstrap.dart';
 import 'config/app_launch_options.dart';
 import 'config/app_identity.dart';
 import 'config/remote_config.dart';
 import 'config/app_config.dart';
+import 'l10n/app_locale_preference.dart';
 import 'shared/services/app_paths.dart';
 import 'shared/services/brand_asset_cache.dart';
 import 'shared/services/secure_logger.dart';
 import 'v3/app/v3_window_bootstrap.dart';
+import 'v3/app/v3_startup_view.dart';
 
 bool get _isDesktop =>
     Platform.isWindows || Platform.isMacOS || Platform.isLinux;
@@ -144,25 +147,51 @@ Future<void> _boot(AppLaunchOptions launchOptions) async {
     });
   }
 
-  // Load remote config from cache before the window appears so the first
-  // frame already has the correct branding / API base URL.
+  // Local preferences restore the window/appearance before any network wait.
   final prefs = await SharedPreferences.getInstance();
-  // Debug-only startup evidence: never print the public key itself.
-  // A valid key format is not proof that the downloaded signature verifies.
-  SecureLogger.debug(
-    'CONFIG_DIAG defines url=${RemoteConfigService.configUrl} '
-    'keyPresent=${RemoteConfigService.publicKeyBase64Url.isNotEmpty} '
-    'definesValid=${RemoteConfigService.isConfigured}',
-  );
-  await RemoteConfigService.initialize(prefs);
-  SecureLogger.debug(
-    'CONFIG_DIAG startup apiBaseCount=${AppConfig.effectiveApiBases.length}',
-  );
+  final themeMode = switch (prefs.getString(
+    AppIdentity.preferenceKey('theme_mode'),
+  )) {
+    'dark' => ThemeMode.dark,
+    'light' => ThemeMode.light,
+    _ => ThemeMode.system,
+  };
+  Future<void> prepare(ValueChanged<V3StartupPhase> report) async {
+    report(V3StartupPhase.configuration);
+    // Debug-only startup evidence: never print the public key itself.
+    // A valid key format is not proof that the downloaded signature verifies.
+    SecureLogger.debug(
+      'CONFIG_DIAG defines url=${RemoteConfigService.configUrl} '
+      'keyPresent=${RemoteConfigService.publicKeyBase64Url.isNotEmpty} '
+      'definesValid=${RemoteConfigService.isConfigured}',
+    );
+    await RemoteConfigService.initialize(prefs);
+    SecureLogger.debug(
+      'CONFIG_DIAG startup apiBaseCount=${AppConfig.effectiveApiBases.length}',
+    );
 
-  await BrandAssetCache.initialize();
+    report(V3StartupPhase.assets);
+    await BrandAssetCache.initialize();
+    if (_isDesktop) await windowManager.setTitle(AppConfig.appName);
+  }
+
+  void launchApplication() => runApp(
+    StartupBootstrap(
+      desktopWindow: _isDesktop && !Platform.isMacOS,
+      prepare: prepare,
+      themeMode: themeMode,
+      locale: AppLocalePreference.fromStorage(
+        prefs.getString(AppIdentity.preferenceKey('language')),
+      ).locale,
+      application: (_) => LitchiApp(
+        launchSilently: launchOptions.silent,
+        initialThemeMode: themeMode,
+      ),
+    ),
+  );
 
   if (!_isDesktop) {
-    runApp(const LitchiApp());
+    launchApplication();
     return;
   }
 
@@ -220,7 +249,7 @@ Future<void> _boot(AppLaunchOptions launchOptions) async {
     }
   });
 
-  runApp(LitchiApp(launchSilently: launchOptions.silent));
+  launchApplication();
 }
 
 /// Last session's window frame as "left,top,width,height", or null when

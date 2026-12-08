@@ -349,7 +349,7 @@ class _AmountRow extends StatelessWidget {
       Expanded(child: Text(value, textAlign: TextAlign.end, maxLines: 2,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(color: p.ink, fontSize: strong ? 22 : 12,
-          fontWeight: strong ? FontWeight.w900 : FontWeight.w700))),
+          fontWeight: strong ? FontWeight.w800 : FontWeight.w700))),
     ]);
   }
 }

@@ -24,7 +24,7 @@ void main() {
         child: MaterialApp(
           theme: V3Theme.light(),
           locale: locale,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          localizationsDelegates: const [AppLocalizations.delegate, ...GlobalMaterialLocalizations.delegates],
           supportedLocales: AppLocalizations.supportedLocales,
           home: const Scaffold(body: V3ShopPage()),
         ),

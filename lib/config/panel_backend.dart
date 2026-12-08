@@ -9,6 +9,11 @@ enum PanelType {
 
   bool get usesFormPost => this != PanelType.v2board;
 
+  // Capabilities verified against mydss-dev/Xboard b85bea1. Configuration
+  // may hide supported features, but cannot create a missing backend route.
+  bool get supportsRecharge => this != PanelType.xboard;
+  bool get supportsTelegramUnlink => this == PanelType.xiaoV2board;
+
   static PanelType? tryParse(Object? value) {
     final normalized = value?.toString().trim().toLowerCase();
     return switch (normalized) {
@@ -60,19 +65,16 @@ class PanelFeatures {
   factory PanelFeatures.defaultsFor(PanelType type) => PanelFeatures(
     shop: true,
     invite: true,
-    // EZ exposes balance recharge only for Xiao-V2Board.
-    wallet: type == PanelType.xiaoV2board,
+    // Wallet includes balance and commission actions; recharge is separate.
+    wallet: type != PanelType.v2board,
     orders: true,
     traffic: true,
     tickets: true,
-    // Gift-card redemption is a Xiao-V2Board endpoint (/user/redeemgiftcard);
-    // the other panels have no route for it, so the same switch as wallet.
-    giftCard: type == PanelType.xiaoV2board,
+    giftCard: type != PanelType.v2board,
     // EZ only presents the live device-limit feature for Xiao-V2Board.
     onlineDevices: type == PanelType.xiaoV2board,
-    // Telegram binding runs through Xiao-V2Board-only endpoints
-    // (/user/telegram/getBotInfo, /user/unbindTelegram).
-    telegram: type == PanelType.xiaoV2board,
+    // XBoard supports bot lookup/binding, but has no unlink route.
+    telegram: type != PanelType.v2board,
   );
 
   PanelFeatures apply(Object? value) {

@@ -29,7 +29,7 @@ Future<void> _pumpMobile(
     child: MaterialApp(
       theme: theme ?? V3Theme.light(),
       locale: const Locale('zh'),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: const [AppLocalizations.delegate, ...GlobalMaterialLocalizations.delegates],
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(body: page),
     ),
@@ -156,7 +156,7 @@ void main() {
     expect(find.byType(V3MobilePlanSummary), findsNothing);
     expect(find.text('订阅计划'), findsNothing);
     expect(find.text('套餐流量'), findsOneWidget);
-    expect(find.text('套餐'), findsOneWidget);
+    expect(find.text('剩余流量'), findsNWidgets(2));
     expect(find.byKey(const ValueKey('v3-usage-renew')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

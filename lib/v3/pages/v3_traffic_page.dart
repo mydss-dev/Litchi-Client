@@ -10,6 +10,7 @@ import '../ui/v3_components.dart';
 import '../ui/v3_empty_state.dart';
 import '../ui/v3_layout.dart';
 import '../ui/v3_locale_copy.dart';
+import '../ui/v3_mobile_components.dart';
 import '../ui/v3_plan_renewal.dart';
 import '../../shared/theme/app_icons.dart';
 
@@ -51,6 +52,7 @@ class _V3TrafficPageState extends State<V3TrafficPage> {
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
+    final p = V3Palette.of(context);
     final mobile = !kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.android ||
          defaultTargetPlatform == TargetPlatform.iOS);
@@ -64,7 +66,7 @@ class _V3TrafficPageState extends State<V3TrafficPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: (defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS)
-              ? const EdgeInsets.fromLTRB(12, 12, 12, 28)
+              ? V3MobileDesign.secondaryInsets(context)
               : V3Layout.pageInsets,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           V3PageHeader(
@@ -101,7 +103,7 @@ class _V3TrafficPageState extends State<V3TrafficPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: (defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS)
-              ? const EdgeInsets.fromLTRB(12, 12, 12, 28)
+              ? V3MobileDesign.secondaryInsets(context)
               : V3Layout.pageInsets,
         child: V3WaveColumn(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -126,14 +128,14 @@ class _V3TrafficPageState extends State<V3TrafficPage> {
         ),
       );
     }
-    if (controller.isInitialLoading || !controller.hasAccountSummary) {
+    if (!controller.hasAccountSummary) {
       // First load, or a retry still fetching the first data: block
       // placeholders in the page's own shape instead of a 0.0 GB flash.
       return SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: (defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS)
-              ? const EdgeInsets.fromLTRB(12, 12, 12, 28)
+              ? V3MobileDesign.secondaryInsets(context)
               : V3Layout.pageInsets,
         child: V3WaveColumn(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -165,7 +167,7 @@ class _V3TrafficPageState extends State<V3TrafficPage> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: (defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS)
-              ? const EdgeInsets.fromLTRB(12, 12, 12, 28)
+              ? V3MobileDesign.secondaryInsets(context)
               : V3Layout.pageInsets,
       child: V3WaveColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -192,13 +194,20 @@ class _V3TrafficPageState extends State<V3TrafficPage> {
                 TextButton(
                   key: const ValueKey('v3-usage-renew'),
                   onPressed: () => openV3PlanRenewal(context, controller),
+                  // Secondary header CTA: a 32dp glow pill, not bare text —
+                  // the affordance must survive a thumb over the corner.
                   style: TextButton.styleFrom(
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 9)),
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    backgroundColor: p.surfaceRaised,
+                    foregroundColor: p.ink,
+                    side: BorderSide(color: p.hairline),
+                    shape: const StadiumBorder(),
+                  ),
                   child: Text(v3Copy(context,
                     zh: '续费', en: 'Renew', tw: '續費'),
-                    style: const TextStyle(fontSize: 13,
-                      fontWeight: FontWeight.w700)),
+                    style: TextStyle(fontSize: 12,
+                      fontWeight: FontWeight.w700, color: p.ink)),
                 ),
               _RefreshIconButton(
                 tooltip: v3Copy(context, zh: '刷新流量',
@@ -290,7 +299,7 @@ class _QuotaPanel extends StatelessWidget {
               color: p.ink,
               fontSize: 36,
               height: 1,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w800,
               letterSpacing: -1,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
@@ -577,10 +586,14 @@ class _TrendPanelView extends StatelessWidget {
                 ),
               ),
               SegmentedButton<int>(
-                style: const ButtonStyle(
+                style: ButtonStyle(
                   visualDensity: VisualDensity.compact,
+                  // A bare TextStyle here drops the theme font chain inside
+                  // the fork's button skin and CJK labels turn into tofu;
+                  // buttonLabel carries the inherited family through.
                   textStyle: WidgetStatePropertyAll(
-                    TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    V3MobileDesign.buttonLabel(context,
+                        fontSize: 12, fontWeight: FontWeight.w700),
                   ),
                 ),
                 segments: [
@@ -614,7 +627,7 @@ class _TrendPanelView extends StatelessWidget {
                 style: TextStyle(
                   color: p.ink,
                   fontSize: 18,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w800,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),

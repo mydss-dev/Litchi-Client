@@ -222,7 +222,10 @@ class _V3OrdersPageState extends State<V3OrdersPage> {
       const SizedBox(height: 5),
       if (_loading)
         const _OrdersSkeleton()
-      else if (_error != null)
+      // A failed refresh must not black out orders already on screen: in
+      // cached/offline mode the stored ledger is the useful view. The retry
+      // stays reachable from the header refresh button.
+      else if (_error != null && _orders.isEmpty)
         V3EmptyState(
           icon: AppIcons.error,
           title: v3Copy(context, zh: '订单加载失败',
@@ -318,7 +321,7 @@ class _V3OrdersPageState extends State<V3OrdersPage> {
       V3MetricTile(label: v3Copy(context, zh: '已完成金额',
           en: 'Completed amount', tw: '已完成金額'),
         value: '${controller.currencySymbol}${(spent / 100).toStringAsFixed(2)}',
-        accent: p.aqua, loading: _loading),
+        accent: p.aqua, loading: _loading, showFullValue: true),
     ];
     return LayoutBuilder(builder: (context, constraints) {
       final compact = constraints.maxWidth < V3Layout.paneCompact;
@@ -342,20 +345,19 @@ class _V3OrdersPageState extends State<V3OrdersPage> {
           Row(children: [
             for (var i = 0; i < metrics.length; i++) ...[
               if (i > 0) const SizedBox(width: 12),
-              Expanded(child: metrics[i]),
+              Expanded(flex: i == 3 ? 2 : 1, child: metrics[i]),
             ],
           ])
         else
           Column(children: [
             Row(children: [
-              Expanded(child: metrics[0]), const SizedBox(width: 12),
-              Expanded(child: metrics[1]),
+              for (var i = 0; i < 3; i++) ...[
+                if (i > 0) const SizedBox(width: 12),
+                Expanded(child: metrics[i]),
+              ],
             ]),
             const SizedBox(height: 12),
-            Row(children: [
-              Expanded(child: metrics[2]), const SizedBox(width: 12),
-              Expanded(child: metrics[3]),
-            ]),
+            SizedBox(width: double.infinity, child: metrics[3]),
           ]),
         const SizedBox(height: 16),
         // Stacked long cards (Elegant reference): every order is its own
@@ -385,7 +387,7 @@ class _V3OrdersPageState extends State<V3OrdersPage> {
         const SizedBox(height: 12),
         if (_loading)
           const _OrdersSkeleton()
-        else if (_error != null)
+        else if (_error != null && _orders.isEmpty)
           V3EmptyState(icon: AppIcons.error,
             title: v3Copy(context, zh: '订单加载失败',
               en: 'Could not load orders', tw: '訂單載入失敗'),
@@ -461,7 +463,64 @@ class _MobileOrderRow extends StatelessWidget {
       _ => V3ChipTone.neutral,
     };
     final title = order.planName?.trim().isNotEmpty == true
-        ? order.planName!.trim() : order.periodLabel;
+        ? order.planName!.trim()
+        : order.periodLabel;
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
+    final summary = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: largeText ? null : 1,
+          overflow: largeText ? null : TextOverflow.ellipsis,
+          style: TextStyle(
+            color: p.ink,
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          order.tradeNo,
+          maxLines: largeText ? null : 1,
+          overflow: largeText ? null : TextOverflow.ellipsis,
+          style: TextStyle(
+            color: p.inkMuted,
+            fontSize: 11,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        const SizedBox(height: 9),
+        V3MobileStatusChip(
+          label: _statusLabel(context, order),
+          tone: chipTone,
+          icon: order.status == 2
+              ? AppIcons.close
+              : order.status == 0 || order.status == 1
+              ? AppIcons.info
+              : AppIcons.checkCircle,
+        ),
+      ],
+    );
+    final amount = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          order.amountDisplay(currencySymbol),
+          style: TextStyle(
+            color: p.ink,
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          order.dateDisplay,
+          style: TextStyle(color: p.inkMuted, fontSize: 11),
+        ),
+      ],
+    );
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -469,44 +528,90 @@ class _MobileOrderRow extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 15),
-          child: Row(children: [
-            Expanded(child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.ink, fontSize: 14,
-                    fontWeight: FontWeight.w700)),
-                const SizedBox(height: 5),
-                Text(order.tradeNo, maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.inkMuted, fontSize: 11,
-                    fontFeatures: const [FontFeature.tabularFigures()])),
-                const SizedBox(height: 9),
-                V3MobileStatusChip(
-                  label: _statusLabel(context, order),
-                  tone: chipTone,
-                  icon: order.status == 2
-                      ? AppIcons.close
-                      : order.status == 0 || order.status == 1
-                          ? AppIcons.info
-                          : AppIcons.checkCircle,
+          child: largeText
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    summary,
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(child: amount),
+                        Icon(
+                          AppIcons.chevronRight,
+                          size: 17,
+                          color: p.inkMuted,
+                        ),
+                      ],
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: p.ink,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            order.tradeNo,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: p.inkMuted,
+                              fontSize: 11,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 9),
+                          V3MobileStatusChip(
+                            label: _statusLabel(context, order),
+                            tone: chipTone,
+                            icon: order.status == 2
+                                ? AppIcons.close
+                                : order.status == 0 || order.status == 1
+                                ? AppIcons.info
+                                : AppIcons.checkCircle,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          order.amountDisplay(currencySymbol),
+                          style: TextStyle(
+                            color: p.ink,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          order.dateDisplay,
+                          style: TextStyle(color: p.inkMuted, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(width: 5),
+                    Icon(AppIcons.chevronRight, size: 17, color: p.inkMuted),
+                  ],
                 ),
-              ],
-            )),
-            const SizedBox(width: 8),
-            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text(order.amountDisplay(currencySymbol),
-                style: TextStyle(color: p.ink, fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: const [FontFeature.tabularFigures()])),
-              const SizedBox(height: 5),
-              Text(order.dateDisplay,
-                style: TextStyle(color: p.inkMuted, fontSize: 11)),
-            ]),
-            const SizedBox(width: 5),
-            Icon(AppIcons.chevronRight, size: 17,
-              color: p.inkMuted),
-          ]),
         ),
       ),
     );
@@ -613,7 +718,8 @@ class _MobileOrderDetailState extends State<_MobileOrderDetail> {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(18, 18, 18, 30),
+          padding: EdgeInsets.fromLTRB(
+              18, 18, 18, V3MobileDesign.secondaryInsets(context).bottom),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
@@ -861,7 +967,7 @@ class _OrderRow extends StatelessWidget {
           const SizedBox(height: 8),
           Text(order.amountDisplay(currencySymbol),
             style: TextStyle(color: p.ink, fontSize: 14,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w800,
               fontFeatures: const [FontFeature.tabularFigures()])),
           if (order.status == 0) ...[
             const SizedBox(height: 12),
@@ -910,7 +1016,7 @@ class _OrderRow extends StatelessWidget {
         const SizedBox(width: 12),
         Text(order.amountDisplay(currencySymbol),
           style: TextStyle(color: p.ink, fontSize: 13,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w800,
             fontFeatures: const [FontFeature.tabularFigures()])),
         const SizedBox(width: 12),
         Text(_statusLabel(context, order),
@@ -932,8 +1038,8 @@ class _OrderRow extends StatelessWidget {
                 side: BorderSide(color: p.line),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(V3Radius.control)),
-                textStyle: const TextStyle(fontSize: 11,
-                  fontWeight: FontWeight.w700)),
+                textStyle: V3MobileDesign.buttonLabel(context,
+                  fontSize: 11, fontWeight: FontWeight.w700)),
               child: Text(v3Copy(context, zh: '取消订单',
                 en: 'Cancel order', tw: '取消訂單')))),
             const SizedBox(width: 8),
@@ -947,8 +1053,8 @@ class _OrderRow extends StatelessWidget {
                 foregroundColor: p.onLychee,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(V3Radius.control)),
-                textStyle: const TextStyle(fontSize: 11,
-                  fontWeight: FontWeight.w700)),
+                textStyle: V3MobileDesign.buttonLabel(context,
+                  fontSize: 11, fontWeight: FontWeight.w700)),
               child: Text(v3Copy(context, zh: '继续支付',
                 en: 'Continue payment', tw: '繼續付款')))),
           ],

@@ -27,7 +27,7 @@ void main() {
         await tester.pumpWidget(AppScope(controller: controller,
           child: MaterialApp(
             locale: locale,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            localizationsDelegates: const [AppLocalizations.delegate, ...GlobalMaterialLocalizations.delegates],
             supportedLocales: AppLocalizations.supportedLocales,
             theme: V3Theme.light(),
             home: Scaffold(body: Builder(builder: (context) => Column(

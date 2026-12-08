@@ -9,6 +9,8 @@ import '../commerce/v3_order_dialog.dart';
 import '../theme/v3_motion.dart';
 import '../theme/v3_palette.dart';
 import '../ui/v3_components.dart';
+import '../ui/v3_data_refresh_notice.dart';
+import '../ui/v3_bottom_dock.dart';
 import '../ui/v3_empty_state.dart';
 import '../ui/v3_layout.dart';
 import '../ui/v3_mobile_components.dart';
@@ -56,6 +58,30 @@ class _V3ShopPageState extends State<V3ShopPage> {
       // Horizontal gutters follow the shared page insets so the card-width
       // math matches what the scroll view actually applies.
       final phone = constraints.maxWidth < V3Layout.paneCompact;
+      // Closed server-side, but the tab is always there (see kMobilePrimary):
+      // the page states the situation and the way out instead of inventing an
+      // empty catalogue, which would read as "no plans exist".
+      if (!isPageEnabled(AppPage.shop)) {
+        return SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: phone
+              ? V3MobileDesign.pageInsets.copyWith(
+                  bottom: V3BottomDock.clearance(context))
+              : V3Layout.pageInsets,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 56),
+            child: V3EmptyState(
+              icon: AppIcons.package,
+              title: _tr(context, '套餐暂未开放', 'Plans are not available',
+                  '方案暫未開放'),
+              subtitle: _tr(context,
+                  '当前服务面板没有开启套餐订阅。\n连接和节点不受影响，需要购买请联系客服。',
+                  'Plan subscriptions are turned off on this panel.\nConnection and nodes are unaffected — contact support to purchase.',
+                  '目前服務面板沒有開啟方案訂閱。\n連線和節點不受影響，需要購買請聯絡客服。'),
+            ),
+          ),
+        );
+      }
       final padding = phone ? V3MobileDesign.pageInset : V3Layout.pageGutter;
       const spacing = 12.0;
       final contentWidth = constraints.maxWidth - padding * 2;
@@ -64,7 +90,7 @@ class _V3ShopPageState extends State<V3ShopPage> {
       final scroll = SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: phone
-            ? V3MobileDesign.pageInsets.copyWith(bottom: V3MobileDesign.dockClearance)
+            ? V3MobileDesign.pageInsets.copyWith(bottom: V3BottomDock.clearance(context))
             : V3Layout.pageInsets,
         child: V3WaveColumn(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (phone)
@@ -103,7 +129,9 @@ class _V3ShopPageState extends State<V3ShopPage> {
             _RedeemStrip(controller: controller),
             const SizedBox(height: 14),
           ],
-          if (controller.isInitialLoading)
+          if (controller.plans.isNotEmpty)
+            V3DataRefreshNotice(controller: controller),
+          if (controller.isInitialLoading && controller.plans.isEmpty)
             // First-load placeholders in the shape of plan cards, so the
             // loaded grid hands in without an empty-state flash (the tickets
             // page's loading-space rule).
@@ -460,7 +488,7 @@ class _PlanCard extends StatelessWidget {
       Text(plan.capacity.isEmpty
           ? _tr(context, '流量未标注', 'Traffic not specified', '未標示流量')
           : plan.capacity,
-        style: TextStyle(color: p.ink, fontSize: 28, fontWeight: FontWeight.w900,
+        style: TextStyle(color: p.ink, fontSize: 28, fontWeight: FontWeight.w800,
           fontFeatures: const [FontFeature.tabularFigures()])),
       const SizedBox(height: 12),
       // No divider here: title → capacity → features already read as one
@@ -500,7 +528,7 @@ class _PlanCard extends StatelessWidget {
               : '$currencySymbol${price.toStringAsFixed(2)}',
             maxLines: 1, overflow: TextOverflow.ellipsis,
             style: TextStyle(color: p.ink, fontSize: price == null ? 14 : 22,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w800,
               fontFeatures: const [FontFeature.tabularFigures()]))),
           Text(plan.category == PlanCategory.recurring
               ? v3CycleLabel(context, cycle)
@@ -583,9 +611,11 @@ class _HtmlPhonePlanCardState extends State<_HtmlPhonePlanCard> {
       decoration: BoxDecoration(
         color: V3MobileDesign.card(context),
         borderRadius: BorderRadius.circular(V3Radius.card),
+        // Plain plans: a quiet hairline instead of a full-contrast frame;
+        // only the featured plan earns the coral glow edge.
         border: Border.all(
-          color: recommended ? p.lychee.withValues(alpha: .55) : line,
-          width: recommended ? 1.5 : 1,
+          color: recommended ? p.lychee.withValues(alpha: .45) : p.hairline,
+          width: recommended ? 1 : 1,
         ),
       ),
       child: Padding(
@@ -618,18 +648,21 @@ class _HtmlPhonePlanCardState extends State<_HtmlPhonePlanCard> {
             Text(_tr(context, '价格待公布', 'Price unavailable', '價格待公佈'),
               style: TextStyle(color: p.inkMuted, fontSize: 13))
           else
-            Row(crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic, children: [
+            Wrap(crossAxisAlignment: WrapCrossAlignment.end,
+              spacing: 6, runSpacing: 4, children: [
+              Row(mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic, children: [
               Text(widget.currencySymbol,
                 style: TextStyle(color: p.ink, fontSize: 18,
                   fontWeight: FontWeight.w700)),
               const SizedBox(width: 2),
-              Text(price.toStringAsFixed(2),
+              Flexible(child: Text(price.toStringAsFixed(2),
                 key: ValueKey('shop-price-${plan.id}'),
                 style: TextStyle(color: p.ink, fontSize: 32, height: 1.1,
                   letterSpacing: -.8, fontWeight: FontWeight.w800,
-                  fontFeatures: const [FontFeature.tabularFigures()])),
-              const SizedBox(width: 6),
+                  fontFeatures: const [FontFeature.tabularFigures()]))),
+              ]),
               Text(recurring ? '/ ${v3CycleLabel(context, cycle)}'
                   : _tr(context, '一次性', 'One-time', '一次性'),
                 style: TextStyle(color: p.inkMuted, fontSize: 12)),

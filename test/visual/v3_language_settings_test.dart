@@ -40,7 +40,7 @@ Future<_LocaleController> _pump(WidgetTester tester, Size size) async {
       builder: (context, _) => MaterialApp(
         theme: V3Theme.light(),
         locale: controller.locale,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: const [AppLocalizations.delegate, ...GlobalMaterialLocalizations.delegates],
         supportedLocales: AppLocalizations.supportedLocales,
         home: const V3Shell(),
       ),

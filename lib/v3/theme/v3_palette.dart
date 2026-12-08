@@ -148,17 +148,21 @@ class V3Palette {
   );
 
   static const dark = V3Palette(
-    // Neutral black staircase: hero < canvas < surface < surfaceRaised.
-    canvas: Color(0xFF101217),
-    surface: Color(0xFF191C22),
-    surfaceRaised: Color(0xFF242830),
-    hero: Color(0xFF0F1116),
+    // Neutral black staircase, four tiers, darkest to lightest:
+    // hero < canvas (L0) < surface (L1) < surfaceRaised (L2). Layers
+    // separate by luminance steps, not by high-contrast strokes — the
+    // OLED "engineering blueprint" look comes from bright frames, and the
+    // staircase removes the need for them.
+    canvas: Color(0xFF0B0E11),
+    surface: Color(0xFF14181F),
+    surfaceRaised: Color(0xFF1C222B),
+    hero: Color(0xFF080A0D),
     night: Color(0xFF000000),
     ink: Color(0xFFF0F1F3),
     inkMuted: Color(0xFFA6ACB6),
-    line: Color(0xFF30343C),
-    hairline: Color(0x14FFFFFF),
-    cardGradient: [Color(0xFF1B1D20), Color(0xFF121417)],
+    line: Color(0xFF272C34),
+    hairline: Color(0x0DFFFFFF),
+    cardGradient: [Color(0xFF171B22), Color(0xFF111419)],
     lychee: Color(0xFFFF8A72),
     lycheeSoft: Color(0xFF33231F),
     citrus: Color(0xFFF2C14E),
@@ -177,7 +181,7 @@ class V3Palette {
     shadows: [
       BoxShadow(color: Color(0x73000000), offset: Offset(0, 8), blurRadius: 32),
     ],
-    glass: Color(0xCC191C22),
+    glass: Color(0xCC14181F),
     glassBorder: Color(0x1FFFFFFF),
   );
 }
@@ -205,6 +209,22 @@ abstract final class V3Radius {
 
 class V3Theme {
   const V3Theme._();
+
+  /// The named font chain shared by ThemeData and every ButtonStyle that
+  /// paints text without an ambient DefaultTextStyle to inherit (tooltip,
+  /// segmented buttons). A bare TextStyle inside a button skin drops the
+  /// chain and CJK labels turn into tofu on Windows.
+  static const List<String> fontFallback = [
+    'Segoe UI Variable',
+    'SF Pro Text',
+    // Explicit CJK fallback: Windows resolves it anyway, but a named
+    // entry keeps CJK metrics identical when the default fallback chain
+    // changes (Win11 newer builds, other hosts).
+    'Microsoft YaHei UI',
+    'Roboto',
+    'Noto Sans',
+    'sans-serif',
+  ];
 
   static ThemeData light() => _build(Brightness.light, V3Palette.light);
 
@@ -248,17 +268,7 @@ class V3Theme {
       colorScheme: scheme,
       scaffoldBackgroundColor: p.canvas,
       fontFamily: 'Segoe UI',
-      fontFamilyFallback: const [
-        'Segoe UI Variable',
-        'SF Pro Text',
-        // Explicit CJK fallback: Windows resolves it anyway, but a named
-        // entry keeps CJK metrics identical when the default fallback chain
-        // changes (Win11 newer builds, other hosts).
-        'Microsoft YaHei UI',
-        'Roboto',
-        'Noto Sans',
-        'sans-serif',
-      ],
+      fontFamilyFallback: V3Theme.fontFallback,
       textTheme: TextTheme(
         displayLarge: TextStyle(
           fontSize: 36,
@@ -364,9 +374,15 @@ class V3Theme {
           ),
           side: WidgetStatePropertyAll(BorderSide(color: p.hairline)),
           iconColor: WidgetStatePropertyAll(p.ink),
-          textStyle: const WidgetStatePropertyAll(
-            TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
-          ),
+          // Name the font chain explicitly: the fork's segmented skin paints
+          // this style without merging the ambient DefaultTextStyle, so a
+          // bare TextStyle here would tofu the CJK labels.
+          textStyle: const WidgetStatePropertyAll(TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 12,
+            fontFamily: 'Segoe UI',
+            fontFamilyFallback: fontFallback,
+          )),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -429,7 +445,14 @@ class V3Theme {
           color: p.ink,
           borderRadius: BorderRadius.circular(V3Radius.control),
         ),
-        textStyle: TextStyle(color: p.surface, fontSize: 11),
+        // No ambient DefaultTextStyle to inherit here, so name the font chain
+        // explicitly — same chain as the ThemeData fontFamily above.
+        textStyle: TextStyle(
+          color: p.surface,
+          fontSize: 11,
+          fontFamily: 'Segoe UI',
+          fontFamilyFallback: V3Theme.fontFallback,
+        ),
       ),
     );
   }

@@ -135,7 +135,7 @@ class _V3TicketDetailDialogState extends State<V3TicketDetailDialog> {
                     en: 'TICKET #${widget.summary.id}',
                     tw: '工單 #${widget.summary.id}'),
                     style: TextStyle(color: p.lycheeInk, fontSize: 11,
-                      fontWeight: FontWeight.w900, letterSpacing: 1.5,
+                      fontWeight: FontWeight.w800, letterSpacing: 1.5,
                       fontFeatures: const [FontFeature.tabularFigures()])),
                   const SizedBox(height: 5),
                   Text(ticket.subject.trim().isEmpty

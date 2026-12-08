@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/plan_presentation.dart';
 import '../theme/v3_palette.dart';
 import 'v3_locale_copy.dart';
+import 'v3_mobile_components.dart';
 import 'v3_plan_labels.dart';
 
 /// Shows a compact subtitle on Account and the full details in its sheet.
@@ -38,7 +39,8 @@ class V3MobilePlanSummary extends StatelessWidget {
     final actionStyle = FilledButton.styleFrom(
       minimumSize: const Size(0, 44),
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+      textStyle: V3MobileDesign.buttonLabel(context,
+          fontSize: 12, fontWeight: FontWeight.w700),
     );
     final title = notSubscribed
         ? v3PlanStatusLabel(context, plan.statusKind)
@@ -149,10 +151,8 @@ class V3MobilePlanSummary extends StatelessWidget {
                 foregroundColor: p.inkMuted,
                 minimumSize: const Size(0, 44),
                 padding: const EdgeInsets.symmetric(horizontal: 14),
-                textStyle: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
+                textStyle: V3MobileDesign.buttonLabel(context,
+                  fontSize: 12, fontWeight: FontWeight.w700),
               ),
               child: action,
             ),

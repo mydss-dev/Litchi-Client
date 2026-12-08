@@ -1,6 +1,27 @@
 // Remote API response types. Separate from app_models.dart (UI view models).
 // These types are panel-agnostic and do not reference any specific backend.
 
+// Panels disagree on how boolean flags are serialized: older xboard/v2board
+// emit 1/0, newer builds emit true/false (and some proxies emit "1"/"true").
+// Keep all flag parsing tolerant so a bool never reaches an `as int?` cast.
+bool _bool(Object? value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) return value == '1' || value.toLowerCase() == 'true';
+  return false;
+}
+
+String? _nullableIdentifier(Object? value) {
+  if (value == null) return null;
+  final text = value.toString().trim();
+  // XiaoV2Board serializes an unbound external-account ID as numeric/string 0
+  // (and some compatible panels return the literal string "null").
+  if (text.isEmpty || text == '0' || text.toLowerCase() == 'null') {
+    return null;
+  }
+  return text;
+}
+
 class AuthResult {
   final String authData;
   final bool isAdmin;
@@ -12,7 +33,7 @@ class AuthResult {
         json['auth_data']?.toString() ?? json['token']?.toString() ?? '';
     return AuthResult(
       authData: authData,
-      isAdmin: (json['is_admin'] as int? ?? 0) == 1,
+      isAdmin: _bool(json['is_admin']),
     );
   }
 }
@@ -115,23 +136,6 @@ class RemoteUser {
     return null;
   }
 
-  static String? _nullableIdentifier(Object? value) {
-    if (value == null) return null;
-    final text = value.toString().trim();
-    // XiaoV2Board serializes an unbound external-account ID as numeric/string 0
-    // (and some compatible panels return the literal string "null").
-    if (text.isEmpty || text == '0' || text.toLowerCase() == 'null') {
-      return null;
-    }
-    return text;
-  }
-
-  static bool _bool(Object? value) {
-    if (value is bool) return value;
-    if (value is num) return value != 0;
-    if (value is String) return value == '1' || value.toLowerCase() == 'true';
-    return false;
-  }
 
   bool get hasPlanEvidence =>
       (planId != null && planId! > 0) ||
@@ -895,7 +899,7 @@ class RemoteLoginLog {
     return RemoteLoginLog(
       ip: json['ip']?.toString() ?? '',
       createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
-      remind: (json['remind'] as int? ?? 0) == 1,
+      remind: _bool(json['remind']),
     );
   }
 
@@ -974,7 +978,7 @@ class TicketMessageModel {
   factory TicketMessageModel.fromJson(Map<String, dynamic> json) =>
       TicketMessageModel(
         id: (json['id'] as num?)?.toInt() ?? 0,
-        isAdmin: (json['is_manager'] as int? ?? 0) == 1,
+        isAdmin: _bool(json['is_manager']),
         message: json['message']?.toString() ?? '',
         createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
       );

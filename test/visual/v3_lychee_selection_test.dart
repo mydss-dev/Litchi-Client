@@ -31,7 +31,7 @@ void main() {
     (ThemeMode.dark, V3Palette.dark),
   ]) {
     testWidgets(
-      '$mode configured network mode matches pink plan-cycle selection',
+      '$mode configured network mode has a readable selected surface',
       (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.windows;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -70,13 +70,13 @@ void main() {
               (widget) =>
                   widget is DecoratedBox &&
                   (widget.decoration as BoxDecoration).color ==
-                      palette.lycheeSoft,
+                      palette.surface,
             ),
           ),
         );
         expect(
           (pill.decoration as BoxDecoration).border!.top.color,
-          palette.lychee,
+          palette.hairline,
         );
         // The current option releases its tap target; the other stays live.
         final selected = tester.widget<V3Pressable>(
@@ -89,7 +89,7 @@ void main() {
         expect(other.onTap, isNotNull);
         expect(
           tester.widget<Text>(find.text('系统代理')).style!.color,
-          palette.lycheeInk,
+          palette.ink,
         );
         expect(
           tester.widget<Text>(find.text('TUN 模式')).style!.color,

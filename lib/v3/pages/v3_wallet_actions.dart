@@ -8,6 +8,7 @@ import '../ui/v3_components.dart';
 import '../ui/v3_dropdown.dart';
 import '../ui/v3_layout.dart';
 import '../ui/v3_locale_copy.dart';
+import '../ui/v3_mobile_components.dart';
 import '../ui/v3_sheet.dart';
 import '../ui/v3_toast.dart';
 import '../../shared/theme/app_icons.dart';
@@ -476,7 +477,8 @@ class _AllAmountButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12),
         minimumSize: const Size(0, 40),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+        textStyle: V3MobileDesign.buttonLabel(context,
+          fontSize: 12, fontWeight: FontWeight.w800)),
       child: Text(v3Copy(context, zh: '全部', en: 'All', tw: '全部')));
   }
 }

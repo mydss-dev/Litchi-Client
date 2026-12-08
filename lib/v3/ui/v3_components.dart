@@ -5,6 +5,7 @@ import 'package:country_flags/country_flags.dart';
 import '../../app/app_controller.dart';
 import 'v3_locale_copy.dart';
 import 'v3_mobile_components.dart';
+import 'v3_skeleton_scope.dart';
 
 import '../theme/v3_motion.dart';
 import '../theme/v3_palette.dart';
@@ -114,7 +115,7 @@ BorderSide v3ChipSide(V3Palette p, {required bool selected}) => selected
 /// first frame already occupies the layout the loaded list will. A centred
 /// spinner instead sits alone and then the list snaps in from the left — which
 /// reads as a flash and a misalignment on every open.
-class V3SkeletonBlock extends StatelessWidget {
+class V3SkeletonBlock extends StatefulWidget {
   const V3SkeletonBlock({
     super.key,
     this.width,
@@ -127,17 +128,82 @@ class V3SkeletonBlock extends StatelessWidget {
   final double radius;
 
   @override
-  Widget build(BuildContext context) {
-    final p = V3Palette.of(context);
-    return Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        color: p.ink.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(radius),
+  State<V3SkeletonBlock> createState() => _V3SkeletonBlockState();
+}
+
+class _V3SkeletonBlockState extends State<V3SkeletonBlock> {
+  V3SkeletonClock? _clock;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next =
+        !v3ReducedMotion(context) &&
+            !(MediaQuery.maybeHighContrastOf(context) ?? false) &&
+            TickerMode.valuesOf(context).enabled
+        ? V3SkeletonClock.of(context)
+        : null;
+    if (next == _clock) return;
+    _clock?.detach(this);
+    _clock = next;
+    _clock?.attach(this);
+  }
+
+  @override
+  void dispose() {
+    _clock?.detach(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: SizedBox(
+      width: widget.width ?? double.infinity,
+      height: widget.height,
+      child: CustomPaint(
+        painter: _SkeletonPainter(
+          ink: V3Palette.of(context).ink,
+          radius: widget.radius,
+          animation: _clock?.animation,
+        ),
       ),
+    ),
+  );
+}
+
+class _SkeletonPainter extends CustomPainter {
+  _SkeletonPainter({required this.ink, required this.radius, this.animation})
+    : super(repaint: animation);
+  final Color ink;
+  final double radius;
+  final Animation<double>? animation;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final shape = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+    canvas.drawRRect(shape, Paint()..color = ink.withValues(alpha: .08));
+    if (animation == null) return;
+    final x = -size.width + animation!.value * size.width * 3;
+    final band = Rect.fromLTWH(x - size.width, 0, size.width * 2, size.height);
+    canvas.drawRRect(
+      shape,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [
+            ink.withValues(alpha: 0),
+            ink.withValues(alpha: .035),
+            ink.withValues(alpha: 0),
+          ],
+        ).createShader(band),
     );
   }
+
+  @override
+  bool shouldRepaint(_SkeletonPainter oldDelegate) =>
+      ink != oldDelegate.ink ||
+      radius != oldDelegate.radius ||
+      animation != oldDelegate.animation;
 }
 
 /// A single summary figure on a raised panel: an accent bar, a muted label and
@@ -150,6 +216,7 @@ class V3MetricTile extends StatelessWidget {
     required this.value,
     required this.accent,
     this.loading = false,
+    this.showFullValue = false,
   });
 
   final String label;
@@ -157,11 +224,14 @@ class V3MetricTile extends StatelessWidget {
   final Color accent;
   final bool loading;
 
+  /// Financial totals must never silently lose digits to an ellipsis.
+  final bool showFullValue;
+
   @override
   Widget build(BuildContext context) {
     final p = V3Palette.of(context);
     return Container(
-      height: 96,
+      constraints: const BoxConstraints(minHeight: 96),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: p.surfaceRaised,
@@ -180,13 +250,14 @@ class V3MetricTile extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: showFullValue ? null : 1,
+                  overflow: showFullValue ? TextOverflow.visible : TextOverflow.ellipsis,
                   style: TextStyle(color: p.inkMuted, fontSize: 11),
                 ),
                 const SizedBox(height: 4),
@@ -195,12 +266,12 @@ class V3MetricTile extends StatelessWidget {
                 else
                   Text(
                     value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    maxLines: showFullValue ? null : 1,
+                    overflow: showFullValue ? TextOverflow.visible : TextOverflow.ellipsis,
                     style: TextStyle(
                       color: p.ink,
                       fontSize: 18,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w800,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -290,16 +361,21 @@ class V3StatTile extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
+          // FittedBox guard: a long figure scales down instead of clipping
+          // into the tile's right padding on narrow phones.
           valueWidget ??
-              Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: p.ink,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.center,
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: p.ink,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
         ],
@@ -678,10 +754,7 @@ class _V3PressableState extends State<V3Pressable> {
   }
 }
 
-/// A money readout that rolls to its value — from zero on first build, then
-/// from the previous value on every refresh — so money arriving reads as
-/// motion instead of a hard text swap. The settled string is identical to the
-/// plain formatted value it replaces.
+/// Financial values are authoritative at every frame, including first paint.
 class V3RollingMoney extends StatelessWidget {
   const V3RollingMoney({
     super.key,
@@ -696,19 +769,10 @@ class V3RollingMoney extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      // A begin of 0 only drives the first sweep; retargets animate from the
-      // current value, never from zero again.
-      tween: Tween(begin: 0, end: value),
-      duration: v3ReducedMotion(context) ? Duration.zero : V3Motion.slow,
-      curve: Curves.easeOutCubic,
-      // scaleDown, not ellipsis: a truncated amount is a wrong amount. Where
-      // the string fits it renders 1:1; in a narrow tile the whole value
-      // shrinks a touch instead of wrapping.
-      builder: (context, amount, _) => FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text('$symbol${amount.toStringAsFixed(2)}', style: style),
-      ),
+    return Text(
+      '$symbol${value.toStringAsFixed(2)}',
+      style: style,
+      softWrap: true,
     );
   }
 }
@@ -902,7 +966,7 @@ class V3NavPanel extends StatelessWidget {
               style: TextStyle(
                 color: p.inkMuted,
                 fontSize: 11,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w800,
                 letterSpacing: 1.5,
               ),
             ),
@@ -1062,7 +1126,7 @@ class V3BrandMark extends StatelessWidget {
           style: TextStyle(
             color: labelColor ?? p.ink,
             fontSize: labelSize,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w800,
             letterSpacing: 1.8,
           ),
         ),

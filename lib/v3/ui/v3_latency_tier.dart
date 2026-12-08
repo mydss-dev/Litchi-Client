@@ -154,10 +154,11 @@ class V3LatencyBadge extends StatelessWidget {
           ),
           child: Container(
             key: ValueKey((region, latency, signal, statusSized)),
-            height: statusSized ? null : 22,
             constraints: statusSized
                 ? null
-                : const BoxConstraints(minWidth: 22),
+                // Fixed 56dp floor: the whole column of badges right-aligns
+                // to one width, so values never jitter as digits land.
+                : const BoxConstraints(minWidth: 56, minHeight: 22),
             padding: statusSized
                 ? const EdgeInsets.symmetric(horizontal: 10, vertical: 7)
                 : const EdgeInsets.symmetric(horizontal: 7),
@@ -183,6 +184,9 @@ class V3LatencyBadge extends StatelessWidget {
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                     letterSpacing: statusSized ? 0.8 : 0.2,
+                    // Equal-width digits: a new measurement changes value,
+                    // never glyph width.
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],

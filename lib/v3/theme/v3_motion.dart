@@ -11,12 +11,22 @@ abstract final class V3Motion {
   /// pointer.
   static const Duration fast = Duration(milliseconds: 180);
 
+  static const Duration startup = Duration(milliseconds: 280);
+  static const Duration stage = Duration(milliseconds: 180);
+  static const Duration loadingCycle = Duration(milliseconds: 1400);
+
   /// Element-level travel: rail indicator slide, popover and dialog
   /// entrances.
   static const Duration medium = Duration(milliseconds: 320);
 
   /// Page-level entrances, where a longer run reads as weight, not lag.
   static const Duration slow = Duration(milliseconds: 600);
+
+  /// A first visit finishes within 400ms, including the card cascade.
+  static const int pageEntranceMs = 400;
+  static const Duration pageEntrance = Duration(milliseconds: pageEntranceMs);
+  static const int cardEntranceMs = 220;
+  static const int cardStaggerMs = 30;
 
   /// DLSS5's general-purpose ease (`--ease: cubic-bezier(.2,.8,.2,1)`), a
   /// swift-out curve for color and opacity work.

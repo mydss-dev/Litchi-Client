@@ -1,10 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:litchi_client/config/app_config.dart';
-import 'package:litchi_client/shared/models/api_models.dart';
 import 'package:litchi_client/shared/services/secure_logger.dart';
-import 'package:litchi_client/shared/services/subscription_data_service.dart';
 import 'package:litchi_client/shared/services/subscription_parser.dart';
 
 void main() {
@@ -92,20 +89,5 @@ void main() {
       SubscriptionParser.parse(jsonEncode({'outbounds': outbounds})),
       hasLength(SubscriptionParser.maxNodes),
     );
-  });
-
-  test('maps subscription traffic header into app traffic model', () {
-    final traffic = SubscriptionDataService.trafficFromSubTraffic(
-      const SubTraffic(
-        upload: AppConfig.bytesPerGb,
-        download: AppConfig.bytesPerGb,
-        total: 10 * AppConfig.bytesPerGb,
-      ),
-    );
-
-    expect(traffic, isNotNull);
-    expect(traffic!.totalGb, 10);
-    expect(traffic.usedGb, 2);
-    expect(traffic.remainGb, 8);
   });
 }

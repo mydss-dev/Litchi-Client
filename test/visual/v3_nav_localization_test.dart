@@ -14,7 +14,7 @@ void main() {
       Map<AppPage, String> expected) async {
     await tester.pumpWidget(MaterialApp(
       locale: locale,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: const [AppLocalizations.delegate, ...GlobalMaterialLocalizations.delegates],
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(body: Builder(builder: (context) {
         for (final item in items) {

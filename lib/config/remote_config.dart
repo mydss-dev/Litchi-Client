@@ -67,7 +67,7 @@ abstract final class RemoteConfigService {
     }
   }
 
-  /// Call once in main(), before runApp().
+  /// Call once during startup, before constructing the application controller.
   ///
   /// Applies cached config immediately (if any), then kicks off a background
   /// HTTP refresh that updates the cache for next launch.

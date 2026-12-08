@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:litchi_client/app/app.dart';
 import 'package:litchi_client/app/app_controller.dart';
 import 'package:litchi_client/shared/models/app_models.dart';
-import 'package:litchi_client/shared/services/node_selection_service.dart';
 import 'package:litchi_client/shared/theme/app_radius.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -122,7 +121,10 @@ void main() {
 
       expect(c.isAuthenticated, isFalse);
       expect(c.page, AppPage.nodes);
-      expect(c.currentNode, NodeSelectionService.emptyNode);
+      expect(
+        c.currentNode,
+        const NodeModel(id: '', name: '', flag: '', latency: 0),
+      );
       expect(c.nodes, isEmpty);
       expect(c.plans, isEmpty);
       expect(c.inviteCodes, isEmpty);

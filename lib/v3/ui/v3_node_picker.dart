@@ -198,7 +198,7 @@ class _V3NodePickerState extends State<V3NodePicker> {
                 ),
         ),
         const SizedBox(height: 12),
-        if (controller.isInitialLoading)
+        if (controller.isInitialLoading && controller.nodes.isEmpty)
           // Same loading rule as the nodes overview: row skeletons, not a
           // false 'no nodes' verdict while the first load runs.
           for (var i = 0; i < 3; i++) const V3NodeSkeletonRow()
@@ -311,10 +311,16 @@ class V3AutoRouteRow extends StatelessWidget {
           : V3Motion.fast,
       curve: V3Motion.ease,
       decoration: BoxDecoration(
-        color: active ? p.lycheeSoft : p.surfaceRaised,
+        // Same selection language as V3NodeRow: green-tinted surface, no
+        // high-contrast full border, one 35% green glow edge.
+        color: active
+            ? Color.alphaBlend(p.success.withValues(alpha: .12), p.surfaceRaised)
+            : p.surfaceRaised,
         borderRadius: BorderRadius.circular(V3Radius.card),
         border: Border.all(
-          color: active ? p.lychee : Colors.transparent,
+          color: active
+              ? p.success.withValues(alpha: .35)
+              : Colors.transparent,
         ),
       ),
       // V3Pressable rides inside the opaque fill so the press ink lands above
@@ -425,11 +431,19 @@ class V3NodeRow extends StatelessWidget {
           ? Duration.zero
           : V3Motion.fast,
       curve: V3Motion.ease,
+      // Selection without a wire-frame: the row melts into a green-tinted
+      // surface (the selected node IS the live connection, so success green
+      // owns this state), carries a 3dp left indicator bar and a 35% green
+      // glow edge instead of a high-contrast full border.
       decoration: BoxDecoration(
-        color: selected ? p.lycheeSoft : p.surfaceRaised,
+        color: selected
+            ? Color.alphaBlend(p.success.withValues(alpha: .12), p.surfaceRaised)
+            : p.surfaceRaised,
         borderRadius: BorderRadius.circular(V3Radius.card),
         border: Border.all(
-          color: selected ? p.lychee : Colors.transparent,
+          color: selected
+              ? p.success.withValues(alpha: .35)
+              : Colors.transparent,
         ),
       ),
       // Same shape as the auto row: press ink above the opaque fill, padding
@@ -442,6 +456,17 @@ class V3NodeRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
             children: [
+              // The 3dp selection indicator bar. Always laid out so the row
+              // geometry never jumps when selection changes.
+              Container(
+                width: 3,
+                height: 30,
+                margin: const EdgeInsets.only(right: 10),
+                decoration: BoxDecoration(
+                  color: selected ? p.success : Colors.transparent,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
               // Same raised tile as the auto row above: the sheet's identity
               // column keeps one spec instead of mixing boxed and bare flags.
               Container(

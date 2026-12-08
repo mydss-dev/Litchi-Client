@@ -14,7 +14,8 @@ Future<void> pumpLabels(
   await tester.pumpWidget(MaterialApp(
     locale: locale,
     localizationsDelegates:
-        installDelegates ? AppLocalizations.localizationsDelegates : null,
+        installDelegates ? const [AppLocalizations.delegate,
+          ...GlobalMaterialLocalizations.delegates] : null,
     supportedLocales: AppLocalizations.supportedLocales,
     home: Scaffold(body: Builder(builder: (context) => Column(children: [
       Text(v3AccountDisplayName(context, name)),

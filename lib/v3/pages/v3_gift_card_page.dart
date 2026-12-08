@@ -154,7 +154,7 @@ class _V3GiftCardPageState extends State<V3GiftCardPage> {
                 style: TextStyle(
                   color: p.inkMuted,
                   fontSize: 11,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w800,
                   letterSpacing: 1.5,
                 ),
               ),

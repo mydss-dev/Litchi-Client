@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -23,6 +23,8 @@ import '../pages/v3_tickets_page.dart';
 import '../pages/v3_traffic_page.dart';
 import '../theme/v3_palette.dart';
 import '../theme/v3_motion.dart';
+import '../ui/v3_bottom_dock.dart';
+import '../ui/v3_glass_surface.dart';
 import '../ui/v3_dropdown.dart';
 import '../ui/v3_notice_bar.dart';
 import '../ui/v3_components.dart';
@@ -31,6 +33,7 @@ import '../ui/v3_locale_copy.dart';
 import '../ui/v3_nav_island.dart';
 import '../ui/v3_sheet.dart';
 import 'v3_nav.dart';
+import 'v3_startup_view.dart';
 import '../../shared/theme/app_icons.dart';
 
 bool get _isDesktopTarget =>
@@ -81,7 +84,9 @@ class V3Shell extends StatelessWidget {
         ? _ShellStage.auth
         : _ShellStage.workspace;
     final body = AnimatedSwitcher(
-      duration: V3Motion.medium,
+      duration: v3ReducedMotion(context)
+          ? Duration.zero
+          : V3Motion.stage,
       switchInCurve: V3Motion.ease,
       switchOutCurve: V3Motion.ease.flipped,
       // Expand, not the default loose stack: the workspace fills the pane and
@@ -96,7 +101,7 @@ class V3Shell extends StatelessWidget {
       child: KeyedSubtree(
         key: ValueKey(stage),
         child: switch (stage) {
-          _ShellStage.boot => const _V3BootView(),
+          _ShellStage.boot => const V3StartupView(),
           _ShellStage.auth => const V3AuthView(),
           _ShellStage.workspace => const V3NoticeHost(child: _V3Workspace()),
         },
@@ -193,7 +198,8 @@ class _V3WorkspaceState extends State<_V3Workspace> {
           // Primary tabs are roots. Every secondary account destination is
           // a full-screen page with a shared visible back control, and the
           // Android system back button returns to Account as well.
-          final secondary = current != AppPage.dashboard &&
+          final secondary =
+              current != AppPage.dashboard &&
               current != AppPage.nodes &&
               current != AppPage.shop &&
               current != AppPage.account;
@@ -202,23 +208,73 @@ class _V3WorkspaceState extends State<_V3Workspace> {
             onPopInvokedWithResult: (didPop, result) {
               if (!didPop && secondary) {
                 controller.goToPage(
-                  current == AppPage.giftCard ? AppPage.shop : AppPage.account);
+                  current == AppPage.giftCard ? AppPage.shop : AppPage.account,
+                );
               }
             },
-            child: Scaffold(
-            backgroundColor: p.canvas,
-            // Extend the page *under* the floating dock. Reserving a solid
-            // bottomNavigationBar strip painted an oversized canvas block
-            // behind the capsule on Android, unlike the reference design.
-            // Scaffold injects bottom padding for scrollable content.
-            extendBody: true,
-            body: mobilePage,
-            // Four destinations own the bottom bar. Every other page — including
-            // the retired 更多 route — is full-screen with its own back.
-            bottomNavigationBar: secondary
-                ? null
-                : V3NavIsland(controller: controller),
-          ),
+            // Android 15+ draws edge to edge, so the status-bar and gesture
+            // icons sit directly on the canvas. NormalTheme's XML only covers
+            // the light case; without this the icons stay dark over the night
+            // canvas and disappear. One polarity per brightness, both bars
+            // transparent, no system contrast scrim behind the gesture bar.
+            child: AnnotatedRegion<SystemUiOverlayStyle>(
+              value:
+                  (Theme.of(context).brightness == Brightness.dark
+                          ? SystemUiOverlayStyle.light
+                          : SystemUiOverlayStyle.dark)
+                      .copyWith(
+                        statusBarColor: Colors.transparent,
+                        systemNavigationBarColor: Colors.transparent,
+                        systemNavigationBarDividerColor: Colors.transparent,
+                        systemNavigationBarContrastEnforced: false,
+                      ),
+              child: Scaffold(
+                backgroundColor: p.canvas,
+                // Extend the page *under* the floating dock. Reserving a solid
+                // bottomNavigationBar strip painted an oversized canvas block
+                // behind the capsule on Android, unlike the reference design.
+                // Scaffold injects bottom padding for scrollable content.
+                extendBody: true,
+                body: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    mobilePage,
+                    // Scrim between scrolling content and the dock's top edge: a
+                    // canvas fade that stops list items from colliding with the
+                    // capsule outline. Non-interactive by design.
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height:
+                          V3BottomDock.footprint +
+                          MediaQuery.viewPaddingOf(context).bottom +
+                          16,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                p.canvas.withValues(alpha: 0),
+                                p.canvas.withValues(alpha: .92),
+                              ],
+                              stops: const [0, .72],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                // Four destinations own the bottom bar. Every other page — including
+                // the retired 更多 route — is full-screen with its own back.
+                bottomNavigationBar: secondary
+                    ? null
+                    : V3NavIsland(controller: controller),
+              ),
+            ),
           );
         }
         // 12 + 68 + 12 = 92dp for the entire desktop rail, not 92dp
@@ -262,13 +318,8 @@ class _V3WorkspaceState extends State<_V3Workspace> {
   }
 }
 
-/// One-shot entrance for a workspace page: each time a page surfaces from the
-/// Offstage stack it rises ~18px and fades in over the first 420ms of the
-/// window on the spring curve (DLSS5's `t2-page`: `.42s var(--spring)` from
-/// `translateY(18px)`), and the same controller clocks the page's card
-/// cascade through V3PageEntrance -- one timeline, staggered intervals, no
-/// per-card clocks. The child subtree is untouched, so per-tab state (scroll
-/// positions, form drafts) survives exactly as before.
+/// A first-visit card cascade on one clock. Mounted pages restore immediately
+/// on return; their scroll positions, form drafts and focus stay intact.
 class _PageEntrance extends StatefulWidget {
   const _PageEntrance({required this.active, required this.child});
 
@@ -283,58 +334,37 @@ class _PageEntranceState extends State<_PageEntrance>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    // The whole entrance window: 420ms of rise plus the 60ms-per-card
-    // stagger, capped at eight steps (480ms), so even the longest page lands
-    // inside a second.
-    duration: const Duration(milliseconds: 900),
-  );
-
-  /// The page's own rise: the first 420ms of the window on the spring. The
-  /// raw [_controller] is what the card cascade reads (via V3PageEntrance) --
-  /// cards pick their own sub-intervals out of the full window.
-  late final CurvedAnimation _rise = CurvedAnimation(
-    parent: _controller,
-    curve: const Interval(0, 420 / 900, curve: V3Motion.spring),
+    duration: V3Motion.pageEntrance,
   );
 
   @override
-  void initState() {
-    super.initState();
-    // Pages join _visited the moment they become current, so creation and
-    // first activation are the same event: play the entrance then, too.
-    _controller.forward(from: 0);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (v3ReducedMotion(context)) {
+      _controller.value = 1;
+    } else if (_controller.isDismissed && widget.active) {
+      _controller.forward();
+    }
   }
 
   @override
   void didUpdateWidget(_PageEntrance oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) _controller.forward(from: 0);
+    // Returning to a mounted page restores its content immediately, even if
+    // the first visit was interrupted before its entrance finished.
+    if (widget.active != oldWidget.active) _controller.value = 1;
   }
 
   @override
   void dispose() {
-    _rise.dispose();
     _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    // Reduced motion: land on the final state directly, no clock at all.
-    if (v3ReducedMotion(context)) return widget.child;
-    return V3PageEntrance(
-      animation: _controller,
-      child: FadeTransition(
-        opacity: _rise,
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0, 0.026),
-            end: Offset.zero,
-          ).animate(_rise),
-          child: widget.child,
-        ),
-      ),
-    );
+    // Keep the subtree stable when the accessibility preference changes.
+    return V3PageEntrance(animation: _controller, child: widget.child);
   }
 }
 
@@ -406,95 +436,84 @@ class _DesktopRail extends StatelessWidget {
         12,
         12,
       ),
-      child: ClipRRect(
+      child: V3GlassSurface(
         borderRadius: BorderRadius.circular(V3Radius.panel),
-        child: BackdropFilter(
-          // §1.4's light glass: one static blur behind the glass fill — no
-          // animation, so there is no per-frame re-blur to pay for.
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-          child: Container(
-            // (68 - 44) / 2 = 12 on each side keeps every 44dp tile dead
-            // centre; 10 top/bottom matches the mockup's rail padding, and
-            // 10 + 36 + 14 = 60 puts the first tile exactly where V3RailPeek
-            // anchors its rows.
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-            decoration: BoxDecoration(
-              color: p.glass,
-              borderRadius: BorderRadius.circular(V3Radius.panel),
-              border: Border.all(color: p.glassBorder),
-              boxShadow: p.shadows,
-            ),
-            child: Column(
-              children: [
-                const _RailBrandMark(),
-                const SizedBox(height: 14),
-                // The items sit in a Stack so the shared selection pill can
-                // slide underneath them (see _RailPill) -- one indicator for
-                // the whole rail, DLSS5's dock-glow. The rail's build loop
-                // above owns the item order and the pill's offsets.
-                Stack(
-                  children: [
-                    _RailPill(selectedTop: selectedTop),
-                    Column(children: railChildren),
-                  ],
-                ),
-                const Spacer(),
-                // The account avatar is the rail's only bottom-anchored
-                // element; Settings is a peer destination and lives in the
-                // flat list above.
-                Container(
-                  key: kAccountCardKey,
-                  child: Semantics(
-                    container: true,
-                    button: true,
-                    selected: controller.page == AppPage.account,
-                    label: user.name.isEmpty
-                        ? v3Copy(context, zh: '访客', en: 'Guest', tw: '訪客')
-                        : user.name,
-                    child: V3Pressable(
-                      borderRadius: BorderRadius.circular(V3Radius.field),
-                      hoverTint: p.ink.withValues(alpha: 0.08),
-                      onTap: () => controller.goToPage(AppPage.account),
-                      child: Tooltip(
-                        message: user.name.isEmpty
-                            ? v3Copy(context, zh: '访客', en: 'Guest', tw: '訪客')
-                            : user.name,
-                        child: CircleAvatar(
-                          radius: 18,
-                          backgroundColor: p.lychee,
-                          child: Text(
-                            user.avatarLetter.isEmpty ? '?' : user.avatarLetter,
-                            style: TextStyle(
-                              color: p.onLychee,
-                              fontWeight: FontWeight.w800,
-                            ),
+        child: Container(
+          // (68 - 44) / 2 = 12 on each side keeps every 44dp tile dead
+          // centre; 10 top/bottom matches the mockup's rail padding, and
+          // 10 + 36 + 14 = 60 puts the first tile exactly where V3RailPeek
+          // anchors its rows.
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Column(
+            children: [
+              const _RailBrandMark(),
+              const SizedBox(height: 14),
+              // The items sit in a Stack so the shared selection pill can
+              // slide underneath them (see _RailPill) -- one indicator for
+              // the whole rail, DLSS5's dock-glow. The rail's build loop
+              // above owns the item order and the pill's offsets.
+              Stack(
+                children: [
+                  _RailPill(selectedTop: selectedTop),
+                  Column(children: railChildren),
+                ],
+              ),
+              const Spacer(),
+              // The account avatar is the rail's only bottom-anchored
+              // element; Settings is a peer destination and lives in the
+              // flat list above.
+              Container(
+                key: kAccountCardKey,
+                child: Semantics(
+                  container: true,
+                  button: true,
+                  selected: controller.page == AppPage.account,
+                  label: user.name.isEmpty
+                      ? v3Copy(context, zh: '访客', en: 'Guest', tw: '訪客')
+                      : user.name,
+                  child: V3Pressable(
+                    borderRadius: BorderRadius.circular(V3Radius.field),
+                    hoverTint: p.ink.withValues(alpha: 0.08),
+                    onTap: () => controller.goToPage(AppPage.account),
+                    child: Tooltip(
+                      message: user.name.isEmpty
+                          ? v3Copy(context, zh: '访客', en: 'Guest', tw: '訪客')
+                          : user.name,
+                      child: CircleAvatar(
+                        radius: 18,
+                        backgroundColor: p.lychee,
+                        child: Text(
+                          user.avatarLetter.isEmpty ? '?' : user.avatarLetter,
+                          style: TextStyle(
+                            color: p.onLychee,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                // Rail footer: the core's liveness as a quiet dot. The 68dp
-                // rail has no room for the status text or the version number —
-                // both yield to a tooltip; the version already shows on the
-                // settings page (§2.1).
-                Tooltip(
-                  message: v3Copy(
-                    context,
-                    zh: controller.coreProcessRunning ? '核心运行中' : '核心已停止',
-                    en: controller.coreProcessRunning
-                        ? 'Core running'
-                        : 'Core stopped',
-                    tw: controller.coreProcessRunning ? '核心運行中' : '核心已停止',
-                  ),
-                  child: _CoreDot(
-                    running: controller.coreProcessRunning,
-                    color: p.successInk,
-                  ),
+              ),
+              const SizedBox(height: 10),
+              // Rail footer: the core's liveness as a quiet dot. The 68dp
+              // rail has no room for the status text or the version number —
+              // both yield to a tooltip; the version already shows on the
+              // settings page (§2.1).
+              Tooltip(
+                message: v3Copy(
+                  context,
+                  zh: controller.coreProcessRunning ? '核心运行中' : '核心已停止',
+                  en: controller.coreProcessRunning
+                      ? 'Core running'
+                      : 'Core stopped',
+                  tw: controller.coreProcessRunning ? '核心運行中' : '核心已停止',
                 ),
-              ],
-            ),
+                child: _CoreDot(
+                  running: controller.coreProcessRunning,
+                  color: p.successInk,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -840,9 +859,7 @@ class _DesktopTitleOverlayState extends State<_DesktopTitleOverlay>
             tooltip: _maximized
                 ? v3Copy(context, zh: '还原', en: 'Restore', tw: '還原')
                 : v3Copy(context, zh: '最大化', en: 'Maximize', tw: '最大化'),
-            icon: _maximized
-                ? AppIcons.filtered
-                : AppIcons.scan,
+            icon: _maximized ? AppIcons.filtered : AppIcons.scan,
             onPressed: _toggleMaximize,
           ),
           _V3WindowButton(
@@ -1029,53 +1046,6 @@ class _V3WindowButton extends StatelessWidget {
   }
 }
 
-class _V3BootView extends StatelessWidget {
-  const _V3BootView();
-
-  @override
-  Widget build(BuildContext context) {
-    final p = V3Palette.of(context);
-    return ColoredBox(
-      color: p.hero,
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 54,
-              height: 54,
-              decoration: BoxDecoration(
-                color: p.citrus,
-                borderRadius: BorderRadius.circular(V3Radius.card),
-              ),
-              child: Icon(AppIcons.brand, color: p.night, size: 34),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              'LITCHI',
-              style: TextStyle(
-                color: p.ink,
-                fontSize: 18,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 3,
-              ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: 90,
-              child: LinearProgressIndicator(
-                minHeight: 3,
-                color: p.lycheeInk,
-                backgroundColor: p.ink.withValues(alpha: 0.15),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// The rail's one selection indicator: a single pill that slides from the
 /// item you left to the one you pressed instead of blinking between them --
 /// DLSS5's dock-glow, the same mechanics as Ant's ink-bar and M3's sliding
@@ -1124,14 +1094,14 @@ class _RailPillState extends State<_RailPill> {
   Widget build(BuildContext context) {
     final p = V3Palette.of(context);
     return AnimatedPositioned(
-      duration: V3Motion.medium,
+      duration: v3ReducedMotion(context) ? Duration.zero : V3Motion.medium,
       curve: V3Motion.spring,
       top: _top,
       left: 0,
       right: 0,
       height: 44,
       child: AnimatedOpacity(
-        duration: V3Motion.fast,
+        duration: v3ReducedMotion(context) ? Duration.zero : V3Motion.fast,
         curve: V3Motion.ease,
         opacity: _visible ? 1 : 0,
         child: DecoratedBox(

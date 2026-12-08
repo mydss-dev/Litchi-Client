@@ -50,6 +50,7 @@ class _V3NoticeCarouselState extends State<V3NoticeCarousel>
   List<NoticeModel> _notices = const [];
 
   UpdateInfo? get _update => widget.controller.updateInfo;
+
   /// The update page owns page 0; announcements shift behind it.
   int get _updateOffset => _update == null ? 0 : 1;
   int get _pageCount => _notices.length + _updateOffset;
@@ -170,7 +171,10 @@ class _V3NoticeCarouselState extends State<V3NoticeCarousel>
                       // The update prompt outranks announcements: it owns
                       // page 0; notices shift one page back.
                       if (index < _updateOffset) {
-                        return _NoticeUpdatePage(update: _update!);
+                        return _NoticeUpdatePage(
+                          update: _update!,
+                          onDismiss: widget.controller.dismissUpdate,
+                        );
                       }
                       final noticeIndex = index - _updateOffset;
                       return _NoticeImagePage(
@@ -285,73 +289,98 @@ class _NoticeImagePage extends StatelessWidget {
 
 /// The release page: same lane, update call-to-action instead of an image.
 class _NoticeUpdatePage extends StatelessWidget {
-  const _NoticeUpdatePage({required this.update});
+  const _NoticeUpdatePage({required this.update, required this.onDismiss});
   final UpdateInfo update;
+  final VoidCallback onDismiss;
 
   @override
   Widget build(BuildContext context) {
     final p = V3Palette.of(context);
-    return Container(
-      color: p.surfaceRaised,
-      // Padding rides inside the pressable so the whole page stays tappable
-      // edge to edge and the ink covers it; the card's ClipRRect clips the
-      // ink to the rounded corners.
-      child: V3Pressable(
-        onTap: () => unawaited(UrlOpener.open(update.downloadUrl)),
-        borderRadius: BorderRadius.circular(V3Radius.card),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: p.lychee,
-                  borderRadius: BorderRadius.circular(V3Radius.field),
-                ),
-                child: Icon(
-                  AppIcons.download,
-                  color: p.onLychee,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: Container(
+            color: p.surfaceRaised,
+            // Padding rides inside the pressable so the whole page stays tappable
+            // edge to edge and the ink covers it; the card's ClipRRect clips the
+            // ink to the rounded corners.
+            child: V3Pressable(
+              onTap: () => unawaited(UrlOpener.open(update.downloadUrl)),
+              borderRadius: BorderRadius.circular(V3Radius.card),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
                   children: [
-                    Text(
-                      v3Copy(context,
-                        zh: '新版本 ${update.version} 可用',
-                        en: 'Version ${update.version} is available',
-                        tw: '新版本 ${update.version} 可用'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: p.ink,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
+                    Container(
+                      width: 40,
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: p.lychee,
+                        borderRadius: BorderRadius.circular(V3Radius.field),
+                      ),
+                      child: Icon(
+                        AppIcons.download,
+                        color: p.onLychee,
+                        size: 20,
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      v3Copy(context,
-                        zh: '点按前往下载页面',
-                        en: 'Tap to open the download page',
-                        tw: '點按前往下載頁面'),
-                      style: TextStyle(color: p.inkMuted, fontSize: 11),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            v3Copy(
+                              context,
+                              zh: '新版本 ${update.version} 可用',
+                              en: 'Version ${update.version} is available',
+                              tw: '新版本 ${update.version} 可用',
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: p.ink,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            v3Copy(
+                              context,
+                              zh: '点按前往下载页面',
+                              en: 'Tap to open the download page',
+                              tw: '點按前往下載頁面',
+                            ),
+                            style: TextStyle(color: p.inkMuted, fontSize: 11),
+                          ),
+                        ],
+                      ),
                     ),
+                    Icon(AppIcons.chevronRight, color: p.lychee, size: 22),
                   ],
                 ),
               ),
-              Icon(AppIcons.chevronRight, color: p.lychee, size: 22),
-            ],
+            ),
           ),
         ),
-      ),
+        Positioned(
+          top: 0,
+          right: 0,
+          child: IconButton(
+            tooltip: v3Copy(
+              context,
+              zh: '暂不提示',
+              en: 'Dismiss update',
+              tw: '暫不提示',
+            ),
+            onPressed: onDismiss,
+            icon: Icon(AppIcons.close, size: 18, color: p.inkMuted),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -384,13 +413,12 @@ class _NoticeCarouselArrow extends StatelessWidget {
             child: Material(
               color: Colors.black.withValues(alpha: .55),
               shape: CircleBorder(
-                side: BorderSide(color: Colors.white.withValues(alpha: .2))),
+                side: BorderSide(color: Colors.white.withValues(alpha: .2)),
+              ),
               child: InkWell(
                 onTap: onTap,
                 customBorder: const CircleBorder(),
-                child: Center(
-                  child: Icon(icon, color: Colors.white, size: 20),
-                ),
+                child: Center(child: Icon(icon, color: Colors.white, size: 20)),
               ),
             ),
           ),

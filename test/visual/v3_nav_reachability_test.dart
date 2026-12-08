@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoListSection;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:litchi_client/app/app_controller.dart';
 import 'package:litchi_client/l10n/generated/app_localizations.dart';
@@ -51,7 +50,8 @@ Future<_NavController> _pumpShell(WidgetTester tester, Size size,
     controller: controller,
     child: MaterialApp(
       locale: const Locale('zh'),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: const [AppLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates],
       supportedLocales: AppLocalizations.supportedLocales,
       theme: V3Theme.dark(),
       home: const V3Shell(),
@@ -170,7 +170,6 @@ void main() {
       final settings = find.byKey(hubRowKey(AppPage.settings));
       expect(find.byKey(hubRowKey(AppPage.traffic)), findsNothing);
       expect(find.text('流量用量'), findsNothing);
-      expect(find.byType(CupertinoListSection), findsOneWidget);
       expect(find.byKey(const ValueKey('v3-account-identity-card')),
           findsOneWidget);
       expect(find.byKey(hubRowKey(AppPage.invite)), findsNothing);
@@ -205,7 +204,7 @@ void main() {
       expect(find.byKey(const ValueKey('v3-account-renew')), findsNothing);
       await _tap(tester, find.byKey(const ValueKey('v3-account-usage')));
       expect(controller.page, AppPage.traffic);
-      expect(find.text('套餐'), findsOneWidget);
+      expect(find.byKey(const ValueKey('v3-mobile-secondary-back')), findsOneWidget);
       expect(find.byKey(const ValueKey('v3-mobile-plan-summary')), findsNothing);
       expect(find.text('套餐流量'), findsOneWidget);
       expect(find.byKey(const ValueKey('v3-usage-renew')), findsOneWidget);

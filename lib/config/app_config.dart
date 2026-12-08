@@ -40,6 +40,9 @@ abstract final class AppConfig {
   static PanelType panelType = PanelType.v2board;
   static PanelFeatures panelFeatures = PanelFeatures.legacy;
 
+  static bool get canRecharge =>
+      panelFeatures.wallet && panelType.supportsRecharge;
+
   // ── Brand ──────────────────────────────────────────────────────────────────
 
   /// Runtime branding (name + avatar) comes only from the trusted signed

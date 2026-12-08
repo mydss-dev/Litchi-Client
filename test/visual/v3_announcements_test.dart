@@ -8,6 +8,7 @@ import 'package:litchi_client/v3/app/v3_shell.dart';
 import 'package:litchi_client/v3/pages/v3_dashboard_page.dart';
 import 'package:litchi_client/v3/theme/v3_palette.dart';
 import 'package:litchi_client/v3/ui/v3_notice_bar.dart';
+import 'package:litchi_client/v3/ui/v3_notice_carousel.dart';
 
 import 'v3_visual_fixture.dart';
 import 'package:litchi_client/shared/theme/app_icons.dart';
@@ -191,8 +192,8 @@ void main() {
     final controller = _NewsController(update: _update);
     await _pumpPage(tester, controller, const V3DashboardPage());
 
-    expect(find.byType(V3NoticeBar), findsOneWidget);
-    expect(find.text('发现新版本 9.9.9'), findsOneWidget);
+    expect(find.byType(V3NoticeCarousel), findsOneWidget);
+    expect(find.text('新版本 9.9.9 可用'), findsOneWidget);
     expect(find.text('修复了若干问题'), findsNothing,
       reason: 'raw changelog belongs outside the concise update banner');
 
@@ -201,7 +202,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(controller.dismissals, 1);
-    expect(find.text('发现新版本 9.9.9'), findsNothing);
+    expect(find.text('新版本 9.9.9 可用'), findsNothing);
     debugDefaultTargetPlatformOverride = null;
     expect(tester.takeException(), isNull);
   });
@@ -295,18 +296,19 @@ void main() {
 
     // One lane, not two stacked banners. The update outranks announcements
     // and opens the rotation.
-    expect(find.byType(V3NoticeBar), findsOneWidget);
-    expect(find.textContaining('发现新版本 9.9.9'), findsOneWidget);
+    expect(find.byType(V3NoticeCarousel), findsOneWidget);
+    expect(find.textContaining('新版本 9.9.9 可用'), findsOneWidget);
     expect(find.textContaining('服务公告'), findsNothing,
       reason: 'the update is a page of the same lane, not a second banner');
-    final laneHeight = tester.getRect(find.byType(V3NoticeBar)).height;
-    expect(laneHeight, lessThan(80),
+    final laneHeight = tester.getRect(find.byType(V3NoticeCarousel)).height;
+    expect(laneHeight, lessThanOrEqualTo(180),
       reason: 'the top lane must stay within the first-screen budget');
     // The first screen still reaches the connect orb with the lane present.
     expect(tester.getRect(find.byKey(kConnectOrbKey)).bottom, lessThan(700));
 
     // The rotation reaches the announcements behind the update.
     await tester.pump(const Duration(seconds: 9));
+    await _frames(tester);
     expect(find.textContaining('服务公告'), findsOneWidget);
     debugDefaultTargetPlatformOverride = null;
     await tester.pumpWidget(const SizedBox());

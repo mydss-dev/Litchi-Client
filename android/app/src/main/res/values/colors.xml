@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#FF4B8B</color>
+    <!-- Light-canvas launch background, matching V3Palette.light.canvas.
+         values-night/colors.xml overrides this with the night canvas so the
+         splash follows the system appearance. -->
+    <color name="litchi_launch_background">#FFF7F8FA</color>
 </resources>

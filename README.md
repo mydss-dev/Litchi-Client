@@ -2,6 +2,11 @@
 
 本文档按实际操作顺序说明部署流程。
 
+开发前先读两份约定：
+
+- `docs/ENGINEERING_CONVENTIONS.md` —— 目录边界、依赖方向、命名、注释、测试纪律
+- `docs/LITCHI_DESIGN_SYSTEM_V1.md` —— 已批准的设计系统（组件归属、圆角与配色 token）
+
 ---
 
 ## 1. 准备环境

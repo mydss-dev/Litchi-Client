@@ -6,6 +6,8 @@ import '../../shared/models/app_models.dart';
 import '../theme/v3_motion.dart';
 import '../theme/v3_palette.dart';
 import '../ui/v3_components.dart';
+import '../ui/v3_data_refresh_notice.dart';
+import '../ui/v3_bottom_dock.dart';
 import '../ui/v3_empty_state.dart';
 import '../ui/v3_html_phone_nodes.dart';
 import '../ui/v3_latency_tier.dart';
@@ -504,7 +506,8 @@ class _V3NodesPageState extends State<V3NodesPage> {
     ];
     final listChildren = <Widget>[
       const SizedBox(height: 12),
-      if (controller.isInitialLoading)
+      if (all.isNotEmpty) V3DataRefreshNotice(controller: controller),
+      if (controller.isInitialLoading && all.isEmpty)
         // First-load placeholders in the shape of node rows, so the loaded
         // list hands in without an empty-state flash (the tickets page's
         // loading-space rule).
@@ -669,7 +672,8 @@ class _V3NodesPageState extends State<V3NodesPage> {
               Expanded(
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
+                  padding: EdgeInsets.fromLTRB(
+                      18, 0, 18, V3BottomDock.clearance(context)),
                   child: V3WaveColumn(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: listChildren,

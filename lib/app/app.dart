@@ -10,6 +10,7 @@ import '../shared/theme/app_radius.dart';
 import '../v3/app/v3_shell.dart';
 import '../v3/app/v3_window_bootstrap.dart';
 import '../v3/theme/v3_palette.dart';
+import '../v3/ui/v3_skeleton_scope.dart';
 import 'app_controller.dart';
 
 /// Root widget for Litchi V3.
@@ -17,9 +18,14 @@ import 'app_controller.dart';
 /// Business state remains in [AppController], while every rendered product
 /// surface comes from the isolated V3 visual layer under `lib/v3/`.
 class LitchiApp extends StatefulWidget {
-  const LitchiApp({super.key, this.launchSilently = false});
+  const LitchiApp({
+    super.key,
+    this.launchSilently = false,
+    this.initialThemeMode,
+  });
 
   final bool launchSilently;
+  final ThemeMode? initialThemeMode;
 
   @override
   State<LitchiApp> createState() => _LitchiAppState();
@@ -55,9 +61,12 @@ class _LitchiAppState extends State<LitchiApp> {
             // Opt-in visual acceptance for the canonical dark HTML sheet.
             // Does not overwrite persisted theme settings or affect release
             // builds unless explicitly passed at launch.
-            themeMode: const bool.fromEnvironment('ELEGANT_HTML_BLUEPRINT')
-                && (Platform.isAndroid || Platform.isIOS)
+            themeMode:
+                const bool.fromEnvironment('ELEGANT_HTML_BLUEPRINT') &&
+                    (Platform.isAndroid || Platform.isIOS)
                 ? ThemeMode.dark
+                : _controller.isInitializing
+                ? widget.initialThemeMode ?? _controller.themeMode
                 : _controller.themeMode,
             // MaterialApp already cross-fades palettes through its internal
             // AnimatedTheme; the linear default reads mechanical, so settle
@@ -71,7 +80,7 @@ class _LitchiAppState extends State<LitchiApp> {
             // non-English locales material_ui's built-in delegate is skipped
             // (isSupported only accepts 'en') and widgets such as
             // RefreshIndicator throw "No MaterialLocalizations found".
-            localizationsDelegates: <LocalizationsDelegate<dynamic>>[
+            localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
               AppLocalizations.delegate,
               ...GlobalMaterialLocalizations.delegates,
             ],
@@ -84,7 +93,7 @@ class _LitchiAppState extends State<LitchiApp> {
                 data: Theme.of(context).brightness == Brightness.dark
                     ? FTheme.neutral.dark.touch
                     : FTheme.neutral.light.touch,
-                child: FToaster(child: content),
+                child: V3SkeletonScope(child: FToaster(child: content)),
               );
               if (Platform.isLinux) content = LinuxWindowClip(child: content);
               // Keep the platform-provided text scaler. Desktop previously

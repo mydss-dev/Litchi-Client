@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/app_controller.dart';
+import '../../config/app_config.dart';
 import '../../shared/services/url_opener.dart';
 import '../theme/v3_palette.dart';
 import '../ui/v3_components.dart';
@@ -181,12 +182,12 @@ class _V3TelegramPageState extends State<V3TelegramPage> {
               fontSize: 11))),
       ],
       const SizedBox(height: 18),
-      if (bound)
+      if (bound && AppConfig.panelType.supportsTelegramUnlink)
         V3ActionButton(label: v3Copy(context, zh: '解除绑定',
           en: 'Unlink Telegram', tw: '解除綁定'),
           icon: AppIcons.linkOff, secondary: true,
           busy: _working, onPressed: _working ? null : _unbind)
-      else ...[
+      else if (!bound) ...[
         Text(v3Copy(context,
           zh: '复制绑定命令，打开机器人后粘贴发送。订阅地址不会在这里显示。',
           en: 'Copy the bind command, then paste and send it to the bot. Your subscription URL is not shown here.',

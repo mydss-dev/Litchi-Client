@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 
@@ -11,6 +10,9 @@ import '../../shared/models/app_models.dart';
 import '../theme/v3_palette.dart';
 import '../theme/v3_motion.dart';
 import '../ui/v3_components.dart';
+import '../ui/v3_account_loading.dart';
+import '../ui/v3_bottom_dock.dart';
+import '../ui/v3_glass_surface.dart';
 import '../ui/v3_dashboard_alerts.dart';
 import '../ui/v3_html_phone_notice.dart';
 import '../ui/v3_latency_tier.dart';
@@ -33,6 +35,10 @@ class V3DashboardPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
+    if (!controller.hasAccountSummary && controller.nodes.isEmpty) {
+      return V3AccountLoading(controller: controller, connection: true,
+        title: v3Copy(context, zh: '连接', en: 'Connect', tw: '連線'));
+    }
     // Only a confirmed account without a plan sees the purchase guidance.
     final confirmedNoPlan =
         !controller.isInitialLoading && controller.hasConfirmedNoPlan;
@@ -42,7 +48,7 @@ class V3DashboardPage extends StatelessWidget {
       // Phones: the map is full-bleed and the sheet owns its own insets, so
       // the page contributes nothing but the dock clearance.
       padding: phone
-          ? const EdgeInsets.only(bottom: V3MobileDesign.dockClearance)
+          ? EdgeInsets.only(bottom: V3BottomDock.clearance(context))
           : V3Layout.pageInsets,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -161,15 +167,14 @@ const kCurrentNodeCardKey = Key('v3-current-node-card');
 const kConnectOrbKey = Key('v3-connect-orb');
 
 
-/// Desktop composition (blueprint §2.2): the dot map owns the stage; one
-/// floating glass panel carries every live control — node, modes, the live
-/// speed curve with the four metrics, and the plan summary.
+/// The connection and plan share one stage; node and mode controls stay to
+/// its right. Live metrics span the workspace instead of hiding in a drawer.
 class _DesktopWorkspace extends StatelessWidget {
   const _DesktopWorkspace({required this.controller});
   final AppController controller;
 
   /// The stage holds the map, orb and timer; the panel matches its height.
-  static const double _stageHeight = 536;
+  static const double _stageHeight = 384;
   static const double _panelWidth = 320;
 
   @override
@@ -181,41 +186,50 @@ class _DesktopWorkspace extends StatelessWidget {
       padding: EdgeInsets.zero,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(V3Layout.cardRadius),
-        child: _ConnectIntroContent(
-          controller: controller,
-          status: status,
+        child: Column(
+          children: [
+            Expanded(
+              child: _ConnectIntroContent(
+                controller: controller,
+                status: status,
+              ),
+            ),
+            Divider(color: p.line, height: 1),
+            Padding(
+              padding: const EdgeInsets.all(V3Layout.cardPadding),
+              child: _PlanSummary(controller: controller, flat: true),
+            ),
+          ],
         ),
       ),
     );
     final panel = _GlassPanel(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _NodeSection(controller: controller),
-                    const SizedBox(height: 16),
-                    Divider(color: p.line, height: 1),
-                    const SizedBox(height: 16),
-                    _ModeRail(controller: controller, flat: true),
-                    const SizedBox(height: 16),
-                    Divider(color: p.line, height: 1),
-                    const SizedBox(height: 16),
-                    _SessionMetrics(
-                      controller: controller,
-                      flat: true,
-                      showCurve: true,
-                    ),
-                    const SizedBox(height: 16),
-                    Divider(color: p.line, height: 1),
-                    const SizedBox(height: 16),
-                    _PlanSummary(controller: controller, flat: true),
-                  ],
-                ),
-              ),
-            );
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _NodeSection(controller: controller),
+            const SizedBox(height: 16),
+            Divider(color: p.line, height: 1),
+            const SizedBox(height: 16),
+            _ModeRail(controller: controller, flat: true),
+          ],
+        ),
+      ),
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
+        final textGrowth = math.max(
+          0.0,
+          MediaQuery.textScalerOf(context).scale(14) - 14,
+        );
+        final stageHeight = _stageHeight + textGrowth * 14;
+        final metrics = Padding(
+          key: const ValueKey('v3-desktop-metrics'),
+          padding: const EdgeInsets.only(top: 12),
+          child: _SessionMetrics(controller: controller, showCurve: true),
+        );
         // Narrow windows stack: the stage keeps the hero, the panel drops
         // under it at full width. Desktop at 900×700 uses the side-by-side
         // composition.
@@ -223,25 +237,29 @@ class _DesktopWorkspace extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(height: 320, child: stage),
+              SizedBox(height: stageHeight, child: stage),
               const SizedBox(height: 12),
-              SizedBox(
-                height: 520,
-                child: panel,
-              ),
+              SizedBox(height: stageHeight, child: panel),
+              metrics,
             ],
           );
         }
-        return SizedBox(
-          height: _stageHeight,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: stage),
-              const SizedBox(width: 12),
-              SizedBox(width: _panelWidth, child: panel),
-            ],
-          ),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: stageHeight,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: stage),
+                  const SizedBox(width: 12),
+                  SizedBox(width: _panelWidth, child: panel),
+                ],
+              ),
+            ),
+            metrics,
+          ],
         );
       },
     );
@@ -256,25 +274,8 @@ class _GlassPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = V3Palette.of(context);
     final radius = BorderRadius.circular(V3Radius.panel);
-    return Container(
-      decoration: BoxDecoration(borderRadius: radius, boxShadow: p.shadows),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: p.glass,
-              borderRadius: radius,
-              border: Border.all(color: p.glassBorder),
-            ),
-            child: child,
-          ),
-        ),
-      ),
-    );
+    return V3GlassSurface(borderRadius: radius, child: child);
   }
 }
 
@@ -592,79 +593,18 @@ class _SparkPainter extends CustomPainter {
       old.palette != palette;
 }
 
-class _ConnectIntroContent extends StatefulWidget {
+class _ConnectIntroContent extends StatelessWidget {
   const _ConnectIntroContent({required this.controller, required this.status});
   final AppController controller;
   final ConnectionStatus status;
 
   @override
-  State<_ConnectIntroContent> createState() => _ConnectIntroContentState();
-}
-
-class _ConnectIntroContentState extends State<_ConnectIntroContent> {
-  /// A local core can flip busy→terminal in tens of milliseconds, which
-  /// collapses the connect sequence into a snap. The amber state is the
-  /// presentation: hold it on screen for at least this long so the eye reads
-  /// tap → spinner → lime ripple as one motion. A handshake slower than the
-  /// floor simply displays for its real duration.
-  static const Duration _minBusyDisplay = Duration(milliseconds: 700);
-
-  late ConnectionStatus _shown = widget.status;
-  DateTime? _busySince;
-  Timer? _release;
-
-  static bool _isBusy(ConnectionStatus state) =>
-      state == ConnectionStatus.connecting ||
-      state == ConnectionStatus.disconnecting;
-
-  @override
-  void didUpdateWidget(covariant _ConnectIntroContent oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final target = widget.status;
-    if (target == _shown) return;
-    if (_isBusy(_shown) && !_isBusy(target)) {
-      // Busy just ended: keep the amber frame until the floor elapses.
-      final held = _busySince == null
-          ? _minBusyDisplay
-          : DateTime.now().difference(_busySince!);
-      if (held < _minBusyDisplay) {
-        final snapshot = target;
-        _release?.cancel();
-        _release = Timer(_minBusyDisplay - held, () {
-          if (!mounted) return;
-          setState(() {
-            _shown = snapshot;
-            _busySince = null;
-            _release = null;
-          });
-        });
-        return;
-      }
-      setState(() {
-        _shown = target;
-        _busySince = null;
-      });
-      return;
-    }
-    // Entering busy (or any idle hop, e.g. →error): show it immediately.
-    if (_isBusy(target)) _busySince ??= DateTime.now();
-    _release?.cancel();
-    _release = null;
-    setState(() => _shown = target);
-  }
-
-  @override
-  void dispose() {
-    _release?.cancel();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final p = V3Palette.of(context);
-    final status = _shown;
     final connected = status == ConnectionStatus.connected;
-    final connecting = _isBusy(status);
+    final connecting =
+        status == ConnectionStatus.connecting ||
+        status == ConnectionStatus.disconnecting;
     // The corner badge speaks protection, not connection: red only while a
     // real fault exposes the tunnel, quiet gray for plain idle, lime once the
     // tunnel is up. The orb button below carries the live state.
@@ -710,7 +650,9 @@ class _ConnectIntroContentState extends State<_ConnectIntroContent> {
                       ),
                     ),
                     AnimatedSwitcher(
-                      duration: V3Motion.fast,
+                      duration: v3ReducedMotion(context)
+                          ? Duration.zero
+                          : V3Motion.fast,
                       switchInCurve: V3Motion.ease,
                       switchOutCurve: V3Motion.ease.flipped,
                       transitionBuilder: (child, animation) =>
@@ -733,15 +675,14 @@ class _ConnectIntroContentState extends State<_ConnectIntroContent> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _ConnectionOrb(
-                          controller: widget.controller,
-                          status: status,
-                        ),
+                        _ConnectionOrb(controller: controller, status: status),
                         const SizedBox(height: 9),
-                        _ConnectionDuration(controller: widget.controller),
+                        _ConnectionDuration(controller: controller),
                         const SizedBox(height: 5),
                         AnimatedSwitcher(
-                          duration: V3Motion.fast,
+                          duration: v3ReducedMotion(context)
+                              ? Duration.zero
+                              : V3Motion.fast,
                           switchInCurve: Curves.easeOut,
                           switchOutCurve: Curves.easeIn,
                           transitionBuilder: (child, animation) =>
@@ -799,9 +740,10 @@ class _MobileConnectSectionState extends State<_MobileConnectSection>
     final p = V3Palette.of(context);
     final hasCarousel = controller.updateInfo != null;
     final viewport = MediaQuery.sizeOf(context);
-    // The map keeps about a third of the viewport: enough to read the marker,
-    // little enough that routing, node and the action still fit one screen.
-    final heroHeight = (viewport.height * .32).clamp(214.0, 306.0);
+    // The map stays a compact texture band (160–180dp): the connection card
+    // below it is the actual first-screen content, so the hero must not eat
+    // the thumb zone on tall phones.
+    final heroHeight = (viewport.height * .32).clamp(160.0, 180.0);
     return Column(
       key: kConnectActionCardKey,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -819,24 +761,24 @@ class _MobileConnectSectionState extends State<_MobileConnectSection>
               : V3HtmlPhoneNotice(controller: controller),
         ),
         // The sheet is painted 18dp higher than it is laid out, so the dot
-        // field stays visible inside its rounded shoulders.
+        // field stays visible inside its rounded shoulders. It floats with
+        // side margins like every other card: edge-to-edge sheets read as
+        // unfinished on a phone that uses inset cards everywhere else.
         Transform.translate(
           offset: const Offset(0, -18),
-          child: Container(
-            decoration: BoxDecoration(
-              color: p.surface,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(28),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Container(
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(28),
+                // Floating language straight from the palette: the hairline
+                // gives the edge its crispness on the near-white canvas,
+                // the three-pass shadow does the lifting.
+                border: Border.all(color: p.hairline),
+                boxShadow: p.shadows,
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: p.ink.withValues(alpha: .05),
-                  blurRadius: 24,
-                  offset: const Offset(0, -4),
-                ),
-              ],
-            ),
-            padding: const EdgeInsets.fromLTRB(14, 16, 14, 2),
+              padding: const EdgeInsets.fromLTRB(14, 16, 14, 2),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -866,15 +808,17 @@ class _MobileConnectSectionState extends State<_MobileConnectSection>
                 ),
                 const SizedBox(height: 10),
                 Center(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    runSpacing: 4,
                     children: [
                       Text(
                         v3Copy(context,
                             zh: '连接时长', en: 'Duration', tw: '連線時長'),
                         style: TextStyle(color: p.inkMuted, fontSize: 11),
                       ),
-                      const SizedBox(width: 6),
                       _ConnectionDuration(
                         controller: controller,
                         fontSize: 12,
@@ -892,6 +836,7 @@ class _MobileConnectSectionState extends State<_MobileConnectSection>
               ],
             ),
           ),
+        ),
         ),
       ],
     );
@@ -928,9 +873,11 @@ class _MobileConnectStage extends StatelessWidget {
                 stops: [0, .88, 1],
               ).createShader(rect),
               child: Padding(
-                // Top inset clears the floating notice strip; no bottom
-                // inset so the field runs under the sheet's shoulders.
-                padding: const EdgeInsets.fromLTRB(2, 56, 2, 0),
+                // Top inset clears the floating notice strip only while one
+                // is up; without it the field starts right under the status
+                // bar instead of leaving a dead band.
+                padding: EdgeInsets.fromLTRB(
+                    2, banner != null ? 56 : 14, 2, 0),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -1274,7 +1221,9 @@ class _MobileNodeCard extends StatelessWidget {
                                     zh: '自动', en: 'Auto', tw: '自動'),
                                 style: TextStyle(
                                   color: p.lycheeInk,
-                                  fontSize: 10,
+                                  // Android's type floor is 11sp; the pill
+                                  // sizes to its text, so this costs no layout.
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
@@ -1325,14 +1274,9 @@ class _MobileNodeCard extends StatelessWidget {
   }
 }
 
-/// The single action. The fill is the state: coral while the traffic is
-/// exposed, green once the tunnel is up. The spoken label stays the action
-/// ("立即连接" / "断开连接") so a screen reader still says what a tap does.
+/// The fill conveys state; both visible and spoken labels describe the action.
 class _MobileConnectCapsule extends StatelessWidget {
-  const _MobileConnectCapsule({
-    required this.controller,
-    required this.status,
-  });
+  const _MobileConnectCapsule({required this.controller, required this.status});
 
   final AppController controller;
   final ConnectionStatus status;
@@ -1340,31 +1284,34 @@ class _MobileConnectCapsule extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = V3Palette.of(context);
-    final busy = status == ConnectionStatus.connecting ||
+    final busy =
+        status == ConnectionStatus.connecting ||
         status == ConnectionStatus.disconnecting;
     final connected = status == ConnectionStatus.connected;
     final locked = controller.connectionActionLocked;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final tone = connected ? p.success : p.lychee;
-    final foreground = busy ? p.ink : (dark ? p.onLychee : Colors.white);
+    final foreground = busy ? p.ink : p.onLychee;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final duration = v3ReducedMotion(context) ? Duration.zero : V3Motion.fast;
     final spoken = connected
         ? v3Copy(context, zh: '断开连接', en: 'Disconnect', tw: '中斷連線')
         : v3Copy(context, zh: '立即连接', en: 'Connect', tw: '立即連線');
     final visible = busy
-        ? v3Copy(context, zh: '连接处理中', en: 'Processing', tw: '連線處理中')
-        : connected
-            ? v3Copy(context, zh: '已连接', en: 'Connected', tw: '已連線')
-            : v3Copy(context, zh: '未连接', en: 'Not connected', tw: '未連線');
+        ? status == ConnectionStatus.disconnecting
+              ? v3Copy(context, zh: '正在断开', en: 'Disconnecting', tw: '正在中斷')
+              : v3Copy(context, zh: '正在连接', en: 'Connecting', tw: '正在連線')
+        : spoken;
 
     Future<void> runToggle() async {
       final error = await controller.toggleConnection();
       if (error == null &&
           context.mounted &&
           controller.connectionStatus == ConnectionStatus.connected) {
-        V3Toast.show(context, v3Copy(context,
-            zh: '连接成功', en: 'Connected', tw: '連線成功'),
-            type: V3ToastType.success);
+        V3Toast.show(
+          context,
+          v3Copy(context, zh: '连接成功', en: 'Connected', tw: '連線成功'),
+          type: V3ToastType.success,
+        );
       }
     }
 
@@ -1387,10 +1334,7 @@ class _MobileConnectCapsule extends StatelessWidget {
                 : LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [
-                      Color.lerp(tone, Colors.white, .18)!,
-                      tone,
-                    ],
+                    colors: [Color.lerp(tone, Colors.white, .18)!, tone],
                   ),
             color: busy ? p.surfaceRaised : null,
             borderRadius: BorderRadius.circular(27),
@@ -1414,8 +1358,10 @@ class _MobileConnectCapsule extends StatelessWidget {
               onTap: locked ? null : runToggle,
               borderRadius: BorderRadius.circular(27),
               child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 child: Center(
                   child: AnimatedSwitcher(
                     duration: duration,
@@ -1431,11 +1377,12 @@ class _MobileConnectCapsule extends StatelessWidget {
                           )
                         : Row(
                             key: ValueKey(
-                                'v3-mobile-connect-${connected ? 'on' : 'off'}'),
+                              'v3-mobile-connect-${connected ? 'on' : 'off'}',
+                            ),
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                connected ? AppIcons.check : AppIcons.power,
+                                connected ? AppIcons.stop : AppIcons.power,
                                 size: 18,
                                 color: foreground,
                               ),
@@ -1480,8 +1427,7 @@ class _MobileTodayUsageCard extends StatelessWidget {
     final p = V3Palette.of(context);
     final hasDailyData = controller.trafficUsage.isNotEmpty;
     final today = hasDailyData ? _formatGb(controller.todayTrafficGb) : '—';
-    final remaining = controller.isInitialLoading &&
-            controller.traffic.totalGb <= 0
+    final remaining = !controller.hasAccountSummary
         ? '—'
         : '${controller.traffic.remainGb.toStringAsFixed(1)} GB';
     return Padding(
@@ -1602,9 +1548,17 @@ class _ConnectionOrbState extends State<_ConnectionOrb>
     // Mounted mid-connect (silent start): join the breathe loop, but never
     // fire one-shots on mount. Reduced motion keeps the orb static — it still
     // swaps spinner/icon and color, just without the pulsing halo.
-    if (!v3ReducedMotion(context) &&
-        _isBusy(widget.status) &&
-        !_pulse.isAnimating) {
+    if (v3ReducedMotion(context)) {
+      _pulse
+        ..stop()
+        ..value = 0;
+      _ripple
+        ..stop()
+        ..value = 1;
+      _shake
+        ..stop()
+        ..value = 0;
+    } else if (_isBusy(widget.status) && !_pulse.isAnimating) {
       _pulse.repeat(reverse: true);
     }
   }
@@ -1674,12 +1628,7 @@ class _ConnectionOrbState extends State<_ConnectionOrb>
           controller.connectionStatus == ConnectionStatus.connected) {
         V3Toast.show(
           context,
-          v3Copy(
-            context,
-            zh: '连接成功',
-            en: 'Connected',
-            tw: '連線成功',
-          ),
+          v3Copy(context, zh: '连接成功', en: 'Connected', tw: '連線成功'),
           type: V3ToastType.success,
         );
       }
@@ -1715,10 +1664,12 @@ class _ConnectionOrbState extends State<_ConnectionOrb>
                       builder: (context, _) => CustomPaint(
                         painter: _OrbFxPainter(
                           breathe: _breathe.value,
-                          haloActive: _pulse.isAnimating,
+                          haloActive:
+                              !v3ReducedMotion(context) && _pulse.isAnimating,
                           ripple: _rippleEase.value,
                           rippleActive:
-                              _ripple.isAnimating || _ripple.value < 1.0,
+                              !v3ReducedMotion(context) &&
+                              (_ripple.isAnimating || _ripple.value < 1.0),
                           haloColor: p.warning,
                           rippleColor: p.success,
                           orbRadius: size / 2,
@@ -1731,7 +1682,7 @@ class _ConnectionOrbState extends State<_ConnectionOrb>
               AnimatedBuilder(
                 animation: _shake,
                 builder: (context, child) {
-                  final t = _shake.value;
+                  final t = v3ReducedMotion(context) ? 0.0 : _shake.value;
                   return Transform.translate(
                     offset: Offset(math.sin(t * math.pi * 3) * 4 * (1 - t), 0),
                     child: child,
@@ -1739,7 +1690,9 @@ class _ConnectionOrbState extends State<_ConnectionOrb>
                 },
                 child: TweenAnimationBuilder<Color?>(
                   tween: ColorTween(end: orbColor),
-                  duration: V3Motion.fast,
+                  duration: v3ReducedMotion(context)
+                      ? Duration.zero
+                      : V3Motion.fast,
                   curve: Curves.easeOut,
                   builder: (context, color, _) => SizedBox(
                     width: size,
@@ -1752,7 +1705,9 @@ class _ConnectionOrbState extends State<_ConnectionOrb>
                         onTap: locked ? null : runToggle,
                         child: Center(
                           child: AnimatedSwitcher(
-                            duration: V3Motion.fast,
+                            duration: v3ReducedMotion(context)
+                                ? Duration.zero
+                                : V3Motion.fast,
                             switchInCurve: V3Motion.ease,
                             switchOutCurve: V3Motion.ease.flipped,
                             transitionBuilder: (child, animation) =>
@@ -1760,7 +1715,9 @@ class _ConnectionOrbState extends State<_ConnectionOrb>
                                   opacity: animation,
                                   child: ScaleTransition(
                                     scale: Tween(
-                                      begin: 0.85,
+                                      begin: v3ReducedMotion(context)
+                                          ? 1.0
+                                          : 0.85,
                                       end: 1.0,
                                     ).animate(animation),
                                     child: child,
@@ -1777,9 +1734,7 @@ class _ConnectionOrbState extends State<_ConnectionOrb>
                                     ),
                                   )
                                 : Icon(
-                                    connected
-                                        ? AppIcons.stop
-                                        : AppIcons.power,
+                                    connected ? AppIcons.stop : AppIcons.power,
                                     key: ValueKey(
                                       connected ? 'orb-stop' : 'orb-power',
                                     ),
@@ -2155,7 +2110,7 @@ class _ModeSegment<T> extends StatelessWidget {
           Positioned.fill(
             child: IgnorePointer(
               child: AnimatedAlign(
-                duration: V3Motion.fast,
+                duration: v3ReducedMotion(context) ? Duration.zero : V3Motion.fast,
                 curve: V3Motion.ease,
                 alignment: Alignment(
                   values.length < 2
@@ -2227,7 +2182,7 @@ class _ModeSegment<T> extends StatelessWidget {
                             tween: ColorTween(
                               end: value == selected ? p.ink : p.inkMuted,
                             ),
-                            duration: V3Motion.fast,
+                            duration: v3ReducedMotion(context) ? Duration.zero : V3Motion.fast,
                             curve: V3Motion.ease,
                             builder: (context, color, _) => Row(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -2272,136 +2227,129 @@ class _ModeSegment<T> extends StatelessWidget {
   }
 }
 
-/// The session card: four gauges in one row on desktop, a 2x2 grid on
-/// phones. The reachability strip is appended on desktop only — a phone's
-/// slots are far too narrow for four sites.
+/// Full-width desktop metrics, wrapping to two rows at narrow widths or
+/// larger system text sizes.
 class _SessionMetrics extends StatelessWidget {
-  const _SessionMetrics({
-    required this.controller,
-    this.flat = false,
-    this.showCurve = false,
-  });
+  const _SessionMetrics({required this.controller, this.showCurve = false});
   final AppController controller;
 
-  /// Bare mode for the glass panel; [showCurve] adds the live sparkline.
-  final bool flat;
+  /// Adds the live upload/download sparkline above the readings.
   final bool showCurve;
 
   @override
   Widget build(BuildContext context) {
     final p = V3Palette.of(context);
     final content = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (showCurve) ...[
-            _SpeedSparkline(controller: controller, height: 64),
-            const SizedBox(height: 14),
-          ],
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final compact = constraints.maxWidth < 450;
-              // Traffic arrives through ValueNotifiers, not AppController.notifyListeners.
-              // Subscribe here so the displayed B/s changes without a page rebuild.
-              final download = ValueListenableBuilder<int>(
-                valueListenable: controller.downBpsNotifier,
-                builder: (context, bps, _) => _Metric(
-                  label: v3Copy(
-                    context,
-                    zh: '下载速度',
-                    en: 'Download speed',
-                    tw: '下載速度',
-                  ),
-                  value: _speed(bps),
-                  icon: AppIcons.arrowDown,
-                  color: p.successInk,
-                ),
-              );
-              final upload = ValueListenableBuilder<int>(
-                valueListenable: controller.upBpsNotifier,
-                builder: (context, bps, _) => _Metric(
-                  label: v3Copy(
-                    context,
-                    zh: '上传速度',
-                    en: 'Upload speed',
-                    tw: '上傳速度',
-                  ),
-                  value: _speed(bps),
-                  icon: AppIcons.arrowUp,
-                  color: p.lycheeInk,
-                ),
-              );
-              final session = ValueListenableBuilder<int>(
-                valueListenable: controller.sessionBytesNotifier,
-                builder: (context, bytes, _) => _Metric(
-                  label: v3Copy(
-                    context,
-                    zh: '本次流量',
-                    en: 'This session',
-                    tw: '本次流量',
-                  ),
-                  value: _bytes(bytes),
-                  icon: AppIcons.gauge,
-                  color: p.warningInk,
-                ),
-              );
-              final connections = ValueListenableBuilder<int>(
-                valueListenable: controller.connectionsCountNotifier,
-                builder: (context, count, _) => _Metric(
-                  label: v3Copy(
-                    context,
-                    zh: '活动连接',
-                    en: 'Connections',
-                    tw: '活動連線',
-                  ),
-                  value: '$count',
-                  icon: AppIcons.link,
-                  color: p.aquaInk,
-                ),
-              );
-              // One shared cell inset keeps the columns on the same grid:
-              // every label starts at the same offset from its divider.
-              Widget cell(Widget metric) => Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: metric,
-                ),
-              );
-              Widget divider() =>
-                  Container(width: 1, height: 38, color: p.line);
-              final gauge = compact
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(children: [cell(session), cell(connections)]),
-                        const SizedBox(height: 12),
-                        Row(children: [cell(download), cell(upload)]),
-                      ],
-                    )
-                  : Row(
-                      children: [
-                        cell(session),
-                        divider(),
-                        cell(connections),
-                        divider(),
-                        cell(download),
-                        divider(),
-                        cell(upload),
-                      ],
-                    );
-              // The gauges are the card's whole content: the four-site
-              // reachability strip is gone — it read a server-side story the
-              // app can't act on, and the gauges already carry the live truth.
-              return gauge;
-            },
-          ),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (showCurve) ...[
+          _SpeedSparkline(controller: controller, height: 32),
+          const SizedBox(height: 14),
         ],
-      );
-    return flat
-        ? content
-        : _DashboardCard(
-            padding: const EdgeInsets.all(V3Layout.cardPadding),
-            child: content,
-          );
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final compact =
+                constraints.maxWidth <
+                450 * MediaQuery.textScalerOf(context).scale(1);
+            // Traffic arrives through ValueNotifiers, not AppController.notifyListeners.
+            // Subscribe here so the displayed B/s changes without a page rebuild.
+            final download = ValueListenableBuilder<int>(
+              valueListenable: controller.downBpsNotifier,
+              builder: (context, bps, _) => _Metric(
+                label: v3Copy(
+                  context,
+                  zh: '下载速度',
+                  en: 'Download speed',
+                  tw: '下載速度',
+                ),
+                value: _speed(bps),
+                icon: AppIcons.arrowDown,
+                color: p.successInk,
+              ),
+            );
+            final upload = ValueListenableBuilder<int>(
+              valueListenable: controller.upBpsNotifier,
+              builder: (context, bps, _) => _Metric(
+                label: v3Copy(
+                  context,
+                  zh: '上传速度',
+                  en: 'Upload speed',
+                  tw: '上傳速度',
+                ),
+                value: _speed(bps),
+                icon: AppIcons.arrowUp,
+                color: p.lycheeInk,
+              ),
+            );
+            final session = ValueListenableBuilder<int>(
+              valueListenable: controller.sessionBytesNotifier,
+              builder: (context, bytes, _) => _Metric(
+                label: v3Copy(
+                  context,
+                  zh: '本次流量',
+                  en: 'This session',
+                  tw: '本次流量',
+                ),
+                value: _bytes(bytes),
+                icon: AppIcons.gauge,
+                color: p.warningInk,
+              ),
+            );
+            final connections = ValueListenableBuilder<int>(
+              valueListenable: controller.connectionsCountNotifier,
+              builder: (context, count, _) => _Metric(
+                label: v3Copy(
+                  context,
+                  zh: '活动连接',
+                  en: 'Connections',
+                  tw: '活動連線',
+                ),
+                value: '$count',
+                icon: AppIcons.link,
+                color: p.aquaInk,
+              ),
+            );
+            // One shared cell inset keeps the columns on the same grid:
+            // every label starts at the same offset from its divider.
+            Widget cell(Widget metric) => Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: metric,
+              ),
+            );
+            Widget divider() => Container(width: 1, height: 38, color: p.line);
+            final gauge = compact
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(children: [cell(session), cell(connections)]),
+                      const SizedBox(height: 12),
+                      Row(children: [cell(download), cell(upload)]),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      cell(session),
+                      divider(),
+                      cell(connections),
+                      divider(),
+                      cell(download),
+                      divider(),
+                      cell(upload),
+                    ],
+                  );
+            // The gauges are the card's whole content: the four-site
+            // reachability strip is gone — it read a server-side story the
+            // app can't act on, and the gauges already carry the live truth.
+            return gauge;
+          },
+        ),
+      ],
+    );
+    return _DashboardCard(
+      padding: const EdgeInsets.all(V3Layout.cardPadding),
+      child: content,
+    );
   }
 }
 
@@ -2478,6 +2426,15 @@ class _PlanSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = V3Palette.of(context);
+    if (!controller.hasAccountSummary) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(v3Copy(context, zh: '套餐信息待同步', en: 'Plan details pending',
+          tw: '方案資料待同步'), style: TextStyle(color: p.inkMuted, fontSize: 12)),
+        if (controller.isInitialLoading || controller.isRefreshingData) ...[
+          const SizedBox(height: 12), const V3SkeletonBlock(height: 8),
+        ],
+      ]);
+    }
     final plan = PlanPresentation.fromController(controller);
     final total = controller.traffic.totalGb;
     final used = controller.traffic.usedGb;

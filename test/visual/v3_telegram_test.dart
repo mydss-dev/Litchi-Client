@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:litchi_client/app/app_controller.dart';
+import 'package:litchi_client/config/app_config.dart';
+import 'package:litchi_client/config/panel_backend.dart';
 import 'package:litchi_client/shared/models/api_models.dart';
 import 'package:litchi_client/v3/app/v3_shell.dart';
 import 'package:litchi_client/v3/pages/v3_telegram_page.dart';
@@ -60,6 +62,22 @@ Future<void> _tap(WidgetTester tester, Finder finder, String what) async {
 }
 
 void main() {
+  setUp(() {
+    final oldType = AppConfig.panelType;
+    AppConfig.panelType = PanelType.xiaoV2board;
+    addTearDown(() => AppConfig.panelType = oldType);
+  });
+
+  testWidgets('XBoard bound account does not offer an unsupported unlink', (tester) async {
+    AppConfig.panelType = PanelType.xboard;
+    await _onPlatform(TargetPlatform.android, () async {
+      await _pumpAccount(tester, bound: true);
+      await _tap(tester, find.byKey(_telegramRow), 'Telegram row');
+      expect(find.text('已绑定，可接收账户通知'), findsOneWidget);
+      expect(find.text('解除绑定'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
   testWidgets('account shows Telegram directly and quiet when unbound',
       (tester) async {
     await _onPlatform(TargetPlatform.android, () async {

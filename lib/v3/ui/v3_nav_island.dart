@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -11,12 +10,14 @@ import '../app/v3_nav.dart';
 import '../theme/v3_motion.dart';
 import '../theme/v3_palette.dart';
 import 'v3_bottom_dock.dart';
+import 'v3_glass_surface.dart';
 
 /// The compact shell's bottom navigation slot.
 ///
 /// The drawing lives in [V3BottomDock]; this wrapper only decides whether the
-/// dock exists at all — a server that enables no primary destination still
-/// gets a shell without a dock, and the page keeps its full height.
+/// dock exists at all. The compact bar always carries its four destinations —
+/// feature gating is a page-level concern there (a closed destination shows its
+/// own unavailable state), not a reason to reshape the bar.
 class V3NavIsland extends StatelessWidget {
   const V3NavIsland({super.key, required this.controller});
 
@@ -24,9 +25,7 @@ class V3NavIsland extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final items = enabledNavItems(kMobilePrimary);
-    if (items.isEmpty) return const SizedBox.shrink();
-    return V3BottomDock(controller: controller, items: items);
+    return V3BottomDock(controller: controller, items: kMobilePrimary);
   }
 }
 
@@ -212,44 +211,33 @@ class V3RailPeekState extends State<V3RailPeek> {
         curve: V3Motion.ease,
         // -6px of the 150dp panel, the mockup's approach slide.
         offset: _visible ? Offset.zero : const Offset(-0.04, 0),
-        child: ClipRRect(
+        child: V3GlassSurface(
           borderRadius: BorderRadius.circular(V3Radius.field),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: p.glass,
-                borderRadius: BorderRadius.circular(V3Radius.field),
-                border: Border.all(color: p.glassBorder),
-                boxShadow: p.shadows,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // One row per rail item, at the rail's 52dp pitch, so the
-                  // labels read as captions of the glyphs beside them.
-                  for (final (index, item) in items.indexed)
-                    Container(
-                      height: 44,
-                      margin: index == items.length - 1
-                          ? null
-                          : const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.only(left: 14),
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        item.localizedLabel(context),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: p.ink,
-                        ),
-                      ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // One row per rail item, at the rail's 52dp pitch, so the
+              // labels read as captions of the glyphs beside them.
+              for (final (index, item) in items.indexed)
+                Container(
+                  height: 44,
+                  margin: index == items.length - 1
+                      ? null
+                      : const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.only(left: 14),
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    item.localizedLabel(context),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: p.ink,
                     ),
-                ],
-              ),
-            ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),

@@ -12,6 +12,7 @@ import '../../shared/services/url_opener.dart';
 import '../theme/v3_motion.dart';
 import '../theme/v3_palette.dart';
 import 'v3_components.dart';
+import 'v3_mobile_components.dart';
 import 'v3_layout.dart';
 import 'v3_locale_copy.dart';
 import 'v3_toast.dart';
@@ -272,8 +273,8 @@ class _V3NoticeBarState extends State<V3NoticeBar>
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 minimumSize: const Size(0, 34),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                textStyle: const TextStyle(fontSize: 12,
-                  fontWeight: FontWeight.w700)),
+                textStyle: V3MobileDesign.buttonLabel(context,
+                  fontSize: 12, fontWeight: FontWeight.w700)),
               child: Text(v3Copy(context,
                 zh: '重试', en: 'Retry', tw: '重試'))),
           ]))));
@@ -358,16 +359,16 @@ class _V3NoticeBarState extends State<V3NoticeBar>
                     const SizedBox(width: 10),
                     _NavButton(icon: AppIcons.chevronLeft,
                       tooltip: v3Copy(context, zh: '上一条', en: 'Previous', tw: '上一則'),
-                      size: _isTouchNavPlatform ? 44 : 32,
+                      size: _isTouchNavPlatform ? 48 : 32,
                       onPressed: () => _goTo(safeIndex - 1)),
                     SizedBox(width: 42, child: Text(
                       '${safeIndex + 1} / $_entryCount',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: p.inkMuted, fontSize: 10,
+                      style: TextStyle(color: p.inkMuted, fontSize: 11,
                         fontWeight: FontWeight.w600))),
                     _NavButton(icon: AppIcons.chevronRight,
                       tooltip: v3Copy(context, zh: '下一条', en: 'Next', tw: '下一則'),
-                      size: _isTouchNavPlatform ? 44 : 32,
+                      size: _isTouchNavPlatform ? 48 : 32,
                       onPressed: () => _goTo(safeIndex + 1)),
                   ],
                   if (isUpdatePage) ...[
@@ -383,8 +384,8 @@ class _V3NoticeBarState extends State<V3NoticeBar>
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                           minimumSize: const Size(0, 34),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          textStyle: const TextStyle(fontSize: 12,
-                            fontWeight: FontWeight.w700)),
+                          textStyle: V3MobileDesign.buttonLabel(context,
+                            fontSize: 12, fontWeight: FontWeight.w700)),
                         child: Text(_canInstallInPlace
                           ? v3Copy(context, zh: '立即更新',
                               en: 'Update now', tw: '立即更新')
@@ -429,9 +430,10 @@ class _NavButton extends StatelessWidget {
   final VoidCallback? onPressed;
 
   /// The lane keeps its slim 32px pager on desktop (mouse-first, hidden
-  /// under 520dp) and passes 44 on touch platforms (N19); the reader
-  /// dialog's pager meets the 44px touch target outright, matching the
-  /// carousel's fixed arrows.
+  /// under 520dp) and passes 48 on touch platforms; the reader dialog's
+  /// pager meets the 48dp touch target outright, matching the carousel's
+  /// fixed arrows. 48, not 44: there is no iOS build, and Material's floor
+  /// for a touch target is 48dp — 44 was Apple's number.
   final double size;
   final double iconSize;
 
@@ -570,7 +572,7 @@ class _V3NoticeDialogState extends State<V3NoticeDialog> {
                 _NavButton(icon: AppIcons.chevronLeft,
                   tooltip: v3Copy(context, zh: '上一条公告',
                     en: 'Previous notice', tw: '上一則公告'),
-                  size: 44, iconSize: 20,
+                  size: 48, iconSize: 20,
                   onPressed: _index > 0
                     ? () => setState(() => _index--) : null),
                 SizedBox(width: 46, child: Text(
@@ -581,7 +583,7 @@ class _V3NoticeDialogState extends State<V3NoticeDialog> {
                 _NavButton(icon: AppIcons.chevronRight,
                   tooltip: v3Copy(context, zh: '下一条公告',
                     en: 'Next notice', tw: '下一則公告'),
-                  size: 44, iconSize: 20,
+                  size: 48, iconSize: 20,
                   onPressed: _index < widget.notices.length - 1
                     ? () => setState(() => _index++) : null),
               ],

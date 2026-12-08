@@ -58,7 +58,7 @@ Future<void> _pumpGift(
       child: MaterialApp(
         locale: locale,
         supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: const [AppLocalizations.delegate, ...GlobalMaterialLocalizations.delegates],
         theme: V3Theme.light(),
         darkTheme: V3Theme.dark(),
         themeMode: mode,

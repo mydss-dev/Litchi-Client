@@ -106,8 +106,9 @@ void main() {
 
     final active = tester.widget<Text>(find.text('系统代理'));
     final inactive = tester.widget<Text>(find.text('TUN 模式'));
-    // The segmented capsule marks the selection with ink color, not weight.
-    expect(active.style?.color, V3Palette.light.lycheeInk);
+    // The segmented capsule marks the selection with ink color, not weight
+    // (coral never expresses selection; see v3_green_selection_contrast_test).
+    expect(active.style?.color, V3Palette.light.ink);
     expect(inactive.style?.color, V3Palette.light.inkMuted);
     debugDefaultTargetPlatformOverride = null;
     expect(tester.takeException(), isNull);
@@ -195,8 +196,8 @@ void main() {
     expect(find.text('安全状态'), findsOneWidget);
     expect(find.text('已连接 · 网络检测通过'), findsOneWidget);
     expect(find.text('01:26:18'), findsOneWidget);
-    // The visible label is the state; the spoken label is the action.
-    expect(find.text('已连接'), findsOneWidget);
+    // Both visible and spoken labels name the action.
+    expect(find.text('断开连接'), findsOneWidget);
     // Connected, so both direction tiles read their live rate.
     expect(find.text('3.0 MB/s'), findsOneWidget);
     expect(find.text('12.0 MB/s'), findsOneWidget);
@@ -269,11 +270,12 @@ void main() {
 
     final action = find.byKey(const ValueKey('v3-mobile-connect-pill'));
     final actionRect = tester.getRect(action);
-    // The sheet is full-bleed; the action keeps a 14dp gutter inside it.
-    expect(actionRect.left, 14);
-    expect(actionRect.right, 306);
+    // The sheet floats with a 12dp side margin; the action keeps a 14dp
+    // gutter inside it, plus the 1dp hairline stroke of the float card.
+    expect(actionRect.left, 27);
+    expect(actionRect.right, 293);
     expect(actionRect.height, greaterThanOrEqualTo(48));
-    expect(find.text('已连接'), findsOneWidget);
+    expect(find.text('断开连接'), findsOneWidget);
     expect(find.text('12.0 MB/s'), findsOneWidget);
   });
 }

@@ -100,7 +100,7 @@ class _V3TicketsPageState extends State<V3TicketsPage> {
     ];
     final scroll = SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: V3MobileDesign.pageInsets,
+      padding: V3MobileDesign.secondaryInsets(context),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         V3PageHeader(
           backPage: AppPage.account,
@@ -165,6 +165,11 @@ class _V3TicketsPageState extends State<V3TicketsPage> {
               en: 'New ticket', tw: '新增工單')))),
         const SizedBox(height: 14),
         if (skeleton) const _TicketsSkeleton()
+        // Keep already-loaded tickets visible on a failed refresh — cached
+        // data beats a blocking error when the server is unreachable. The
+        // failure is still named with a retry step right above the list.
+        else if (error != null && tickets.isNotEmpty)
+          _TicketInlineError(message: error, onRetry: controller.refreshTickets)
         else if (error != null)
           V3EmptyState(
             icon: AppIcons.error,
@@ -269,6 +274,8 @@ class _V3TicketsPageState extends State<V3TicketsPage> {
           // rounded surface, mirroring the orders list anatomy.
           if (skeleton)
             const _TicketsSkeleton()
+          else if (error != null && tickets.isNotEmpty)
+            _TicketInlineError(message: error, onRetry: controller.refreshTickets)
           else if (error != null)
             _TicketStateCard(child: V3EmptyState(icon: AppIcons.error,
               title: v3Copy(context, zh: '工单加载失败',
@@ -301,6 +308,43 @@ class _V3TicketsPageState extends State<V3TicketsPage> {
         ]),
       );
     });
+  }
+}
+
+/// A quiet failure banner for a refresh that failed while cached tickets are
+/// still on screen: names the error, keeps the list, offers one retry step.
+class _TicketInlineError extends StatelessWidget {
+  const _TicketInlineError({required this.message, required this.onRetry});
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = V3Palette.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(12, 9, 6, 9),
+      decoration: BoxDecoration(
+        color: p.danger.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(V3Radius.field),
+        border: Border.all(color: p.danger.withValues(alpha: .28)),
+      ),
+      child: Row(children: [
+        Icon(AppIcons.error, size: 15, color: p.dangerInk),
+        const SizedBox(width: 8),
+        Expanded(child: Text(message, maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: p.inkMuted, fontSize: 12, height: 1.3))),
+        TextButton(
+          onPressed: onRetry,
+          style: TextButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            foregroundColor: p.dangerInk,
+            textStyle: V3MobileDesign.buttonLabel(context, fontSize: 12)),
+          child: Text(v3Copy(context, zh: '重试', en: 'Retry', tw: '重試')),
+        ),
+      ]),
+    );
   }
 }
 

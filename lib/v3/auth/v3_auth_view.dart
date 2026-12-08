@@ -11,6 +11,7 @@ import '../theme/v3_palette.dart';
 import '../ui/v3_components.dart';
 import '../ui/v3_dropdown.dart';
 import '../ui/v3_locale_copy.dart';
+import '../ui/v3_mobile_components.dart';
 import '../ui/v3_toast.dart';
 import '../../shared/theme/app_icons.dart';
 
@@ -147,6 +148,7 @@ class _LoginFormState extends State<_LoginForm> {
   bool _busy = false;
   bool _obscure = true;
   bool _remember = true;
+  ({String email, String password})? _savedCredentials;
   String? _error;
 
   @override
@@ -173,7 +175,10 @@ class _LoginFormState extends State<_LoginForm> {
         setState(() => _email.text = saved.email);
         return;
       }
-      setState(() { _email.text = saved.email; _password.text = saved.password; });
+      setState(() {
+        if (_email.text.isEmpty) _email.text = saved.email;
+        _savedCredentials = saved;
+      });
     } catch (error) {
       SecureLogger.warn('Login autofill failed', error);
     }
@@ -183,29 +188,44 @@ class _LoginFormState extends State<_LoginForm> {
       value.startsWith('eyJ') && value.split('.').length == 3;
 
   @override
-  void dispose() { _email.dispose(); _password.dispose(); super.dispose(); }
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
 
   Future<void> _login() async {
     if (_busy) return;
     final email = _email.text.trim();
     final password = _password.text;
     if (email.isEmpty || password.isEmpty) {
-      setState(() => _error = v3Copy(context,
-        zh: '请输入邮箱和密码', en: 'Enter your email and password',
-        tw: '請輸入電子郵件與密碼'));
+      setState(
+        () => _error = v3Copy(
+          context,
+          zh: '请输入邮箱和密码',
+          en: 'Enter your email and password',
+          tw: '請輸入電子郵件與密碼',
+        ),
+      );
       return;
     }
-    setState(() { _busy = true; _error = null; });
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       final remember = _remember;
-      await AppScope.read(context).loginWithCredentials(email, password,
+      await AppScope.read(context).loginWithCredentials(
+        email,
+        password,
         onAuthenticated: (_) async {
           if (remember) {
             await CredentialsStorage.save(email: email, password: password);
           } else {
             await CredentialsStorage.clear();
           }
-        });
+        },
+      );
     } catch (error) {
       if (mounted) setState(() => _error = v3UserFacingError(context, error));
     } finally {
@@ -218,96 +238,231 @@ class _LoginFormState extends State<_LoginForm> {
     final p = V3Palette.of(context);
     final controller = AppScope.of(context);
     final registerOpen = controller.registerConfig.registerOpen;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(v3Copy(context, zh: '欢迎回来',
-        en: 'Welcome back', tw: '歡迎回來'),
-        style: Theme.of(context).textTheme.headlineLarge),
-      const SizedBox(height: 8),
-      Text(v3Copy(context, zh: '登录后继续连接你的 Litchi 网络。',
-        en: 'Sign in to continue using your Litchi network.',
-        tw: '登入後繼續連線至你的 Litchi 網路。'),
-        style: Theme.of(context).textTheme.bodySmall),
-      const SizedBox(height: 32),
-      _V3Field(controller: _email, label: v3Copy(context,
-            zh: '邮箱', en: 'EMAIL', tw: '電子郵件'), hint: 'name@example.com',
-        keyboardType: TextInputType.emailAddress,
-        textInputAction: TextInputAction.next),
-      const SizedBox(height: 16),
-      _V3Field(controller: _password, label: v3Copy(context,
-            zh: '密码', en: 'PASSWORD', tw: '密碼'), hint: '••••••••',
-        obscureText: _obscure,
-        trailing: IconButton(
-          tooltip: _obscure ? v3Copy(context, zh: '显示密码',
-              en: 'Show password', tw: '顯示密碼')
-            : v3Copy(context, zh: '隐藏密码',
-              en: 'Hide password', tw: '隱藏密碼'),
-          onPressed: () => setState(() => _obscure = !_obscure),
-          icon: Icon(_obscure ? AppIcons.hidden
-              : AppIcons.visible, size: 18, color: p.inkMuted)),
-        onSubmitted: (_) => _login()),
-      const SizedBox(height: 8),
-      Row(children: [
-        Expanded(child: _RememberToggle(value: _remember,
-          onChanged: (value) => setState(() => _remember = value))),
-        _InlineTextButton(label: v3Copy(context, zh: '忘记密码？',
-          en: 'Forgot password?', tw: '忘記密碼？'),
-          onPressed: () => controller.goToAuthScreen(AuthScreen.forgotPassword)),
-      ]),
-      if (_error != null) ...[
-        const SizedBox(height: 14),
-        Text(_error!, style: TextStyle(color: p.dangerInk, fontSize: 12)),
-      ],
-      const SizedBox(height: 20),
-      SizedBox(width: double.infinity, height: 52,
-        child: FilledButton(onPressed: _busy ? null : _login,
-          style: FilledButton.styleFrom(backgroundColor: p.lychee,
-            foregroundColor: p.onLychee,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(V3Radius.field))),
-          child: Text(_busy ? v3Copy(context, zh: '正在登录…',
-            en: 'Signing in…', tw: '正在登入…')
-            : v3Copy(context, zh: '进入 Litchi',
-              en: 'Sign in to Litchi', tw: '進入 Litchi')))),
-      const SizedBox(height: 18),
-      // Mobile footer gains the forgotten-password entry next to the register
-      // hand-off; desktop already surfaces it beside the remember toggle, so
-      // the desktop footer stays untouched (端分治: no desktop backport).
-      if (_isTouchPlatform)
-        Wrap(spacing: 2, runSpacing: 0,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          alignment: WrapAlignment.center,
-          children: [
-            Text(v3Copy(context, zh: '还没有账户？',
-              en: 'No account?', tw: '還沒有帳戶？'),
-              style: TextStyle(color: p.inkMuted, fontSize: 11)),
-            if (registerOpen)
-              _InlineTextButton(label: v3Copy(context, zh: '注册',
-                en: 'Register', tw: '註冊'), accent: true,
+    return AutofillGroup(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            v3Copy(context, zh: '欢迎回来', en: 'Welcome back', tw: '歡迎回來'),
+            style: Theme.of(context).textTheme.headlineLarge,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            v3Copy(
+              context,
+              zh: '登录后继续连接你的 Litchi 网络。',
+              en: 'Sign in to continue using your Litchi network.',
+              tw: '登入後繼續連線至你的 Litchi 網路。',
+            ),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 32),
+          _V3Field(
+            controller: _email,
+            label: v3Copy(context, zh: '邮箱', en: 'EMAIL', tw: '電子郵件'),
+            hint: 'name@example.com',
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.username, AutofillHints.email],
+            textInputAction: TextInputAction.next,
+          ),
+          const SizedBox(height: 16),
+          _V3Field(
+            controller: _password,
+            label: v3Copy(context, zh: '密码', en: 'PASSWORD', tw: '密碼'),
+            hint: '••••••••',
+            obscureText: _obscure,
+            autofillHints: const [AutofillHints.password],
+            trailing: IconButton(
+              tooltip: _obscure
+                  ? v3Copy(context, zh: '显示密码', en: 'Show password', tw: '顯示密碼')
+                  : v3Copy(
+                      context,
+                      zh: '隐藏密码',
+                      en: 'Hide password',
+                      tw: '隱藏密碼',
+                    ),
+              onPressed: () => setState(() => _obscure = !_obscure),
+              icon: Icon(
+                _obscure ? AppIcons.hidden : AppIcons.visible,
+                size: 18,
+                color: p.inkMuted,
+              ),
+            ),
+            onSubmitted: (_) => _login(),
+          ),
+          if (_savedCredentials != null)
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => setState(() {
+                      _email.text = _savedCredentials!.email;
+                      _password.text = _savedCredentials!.password;
+                      _savedCredentials = null;
+                    }),
+              child: Text(
+                v3Copy(
+                  context,
+                  zh: '使用已保存的账号密码',
+                  en: 'Use saved credentials',
+                  tw: '使用已儲存的帳號密碼',
+                ),
+              ),
+            ),
+          const SizedBox(height: 8),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final remember = _RememberToggle(
+                value: _remember,
+                onChanged: (value) => setState(() => _remember = value),
+              );
+              final forgot = _InlineTextButton(
+                label: v3Copy(
+                  context,
+                  zh: '忘记密码？',
+                  en: 'Forgot password?',
+                  tw: '忘記密碼？',
+                ),
                 onPressed: () =>
-                    controller.goToAuthScreen(AuthScreen.register))
-            else Text(v3Copy(context, zh: ' 暂未开放注册',
-              en: ' Registration is closed', tw: ' 暫未開放註冊'),
-              style: TextStyle(color: p.inkMuted, fontSize: 11)),
-            Text(v3Copy(context, zh: ' · ', en: '  ·  ', tw: ' · '),
-              style: TextStyle(color: p.inkMuted, fontSize: 11)),
-            _InlineTextButton(label: v3Copy(context, zh: '忘记密码',
-              en: 'Forgot password', tw: '忘記密碼'),
-              onPressed: () =>
-                  controller.goToAuthScreen(AuthScreen.forgotPassword)),
-          ])
-      else
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Text(v3Copy(context, zh: '还没有账户？',
-            en: 'No account?', tw: '還沒有帳戶？'),
-            style: TextStyle(color: p.inkMuted, fontSize: 11)),
-          if (registerOpen)
-            _InlineTextButton(label: v3Copy(context, zh: '注册',
-              en: 'Register', tw: '註冊'), accent: true,
-              onPressed: () => controller.goToAuthScreen(AuthScreen.register))
-          else Text(v3Copy(context, zh: ' 暂未开放注册',
-            en: ' Registration is closed', tw: ' 暫未開放註冊'),
-            style: TextStyle(color: p.inkMuted, fontSize: 11)),
-        ]),
-    ]);
+                    controller.goToAuthScreen(AuthScreen.forgotPassword),
+              );
+              if (_isTouchPlatform) return remember;
+              if (constraints.maxWidth < 340 ||
+                  MediaQuery.textScalerOf(context).scale(11) > 16) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [remember, forgot],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: remember),
+                  forgot,
+                ],
+              );
+            },
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 14),
+            Text(_error!, style: TextStyle(color: p.dangerInk, fontSize: 12)),
+          ],
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: FilledButton(
+              onPressed: _busy ? null : _login,
+              style: FilledButton.styleFrom(
+                backgroundColor: p.lychee,
+                foregroundColor: p.onLychee,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(V3Radius.field),
+                ),
+              ),
+              child: Text(
+                _busy
+                    ? v3Copy(
+                        context,
+                        zh: '正在登录…',
+                        en: 'Signing in…',
+                        tw: '正在登入…',
+                      )
+                    : v3Copy(
+                        context,
+                        zh: '进入 Litchi',
+                        en: 'Sign in to Litchi',
+                        tw: '進入 Litchi',
+                      ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          // Mobile footer gains the forgotten-password entry next to the register
+          // hand-off; desktop already surfaces it beside the remember toggle, so
+          // the desktop footer stays untouched (端分治: no desktop backport).
+          if (_isTouchPlatform)
+            Wrap(
+              spacing: 2,
+              runSpacing: 0,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.center,
+              children: [
+                Text(
+                  v3Copy(
+                    context,
+                    zh: '还没有账户？',
+                    en: 'No account?',
+                    tw: '還沒有帳戶？',
+                  ),
+                  style: TextStyle(color: p.inkMuted, fontSize: 11),
+                ),
+                if (registerOpen)
+                  _InlineTextButton(
+                    label: v3Copy(context, zh: '注册', en: 'Register', tw: '註冊'),
+                    accent: true,
+                    onPressed: () =>
+                        controller.goToAuthScreen(AuthScreen.register),
+                  )
+                else
+                  Text(
+                    v3Copy(
+                      context,
+                      zh: ' 暂未开放注册',
+                      en: ' Registration is closed',
+                      tw: ' 暫未開放註冊',
+                    ),
+                    style: TextStyle(color: p.inkMuted, fontSize: 11),
+                  ),
+                Text(
+                  v3Copy(context, zh: ' · ', en: '  ·  ', tw: ' · '),
+                  style: TextStyle(color: p.inkMuted, fontSize: 11),
+                ),
+                _InlineTextButton(
+                  label: v3Copy(
+                    context,
+                    zh: '忘记密码',
+                    en: 'Forgot password',
+                    tw: '忘記密碼',
+                  ),
+                  onPressed: () =>
+                      controller.goToAuthScreen(AuthScreen.forgotPassword),
+                ),
+              ],
+            )
+          else
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  v3Copy(
+                    context,
+                    zh: '还没有账户？',
+                    en: 'No account?',
+                    tw: '還沒有帳戶？',
+                  ),
+                  style: TextStyle(color: p.inkMuted, fontSize: 11),
+                ),
+                if (registerOpen)
+                  _InlineTextButton(
+                    label: v3Copy(context, zh: '注册', en: 'Register', tw: '註冊'),
+                    accent: true,
+                    onPressed: () =>
+                        controller.goToAuthScreen(AuthScreen.register),
+                  )
+                else
+                  Text(
+                    v3Copy(
+                      context,
+                      zh: ' 暂未开放注册',
+                      en: ' Registration is closed',
+                      tw: ' 暫未開放註冊',
+                    ),
+                    style: TextStyle(color: p.inkMuted, fontSize: 11),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
   }
 
   static bool get _isTouchPlatform =>
@@ -834,25 +989,46 @@ class _RememberToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = V3Palette.of(context);
-    return InkWell(onTap: () => onChanged(!value),
+    return InkWell(
+      onTap: () => onChanged(!value),
       borderRadius: BorderRadius.circular(V3Radius.control),
-      child: Padding(padding: const EdgeInsets.symmetric(
-          vertical: 12, horizontal: 2),
-        child: Row(children: [
-          // One Tab stop for the whole toggle: the row InkWell below owns
-          // focus and Enter/Space activation; the checkbox stays pointer-only
-          // so keyboard users do not stop twice for one control.
-          SizedBox(width: 18, height: 18,
-            child: ExcludeFocus(child: Checkbox(value: value,
-              onChanged: (next) => onChanged(next ?? false),
-              activeColor: p.lychee, side: BorderSide(color: p.line),
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              visualDensity: VisualDensity.compact))),
-          const SizedBox(width: 8),
-          Text(v3Copy(context, zh: '记住账号密码',
-            en: 'Remember credentials', tw: '記住帳號密碼'),
-            style: TextStyle(color: p.inkMuted, fontSize: 11)),
-        ])));
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
+        child: Row(
+          children: [
+            // One Tab stop for the whole toggle: the row InkWell below owns
+            // focus and Enter/Space activation; the checkbox stays pointer-only
+            // so keyboard users do not stop twice for one control.
+            SizedBox(
+              width: 18,
+              height: 18,
+              child: ExcludeFocus(
+                child: Checkbox(
+                  value: value,
+                  onChanged: (next) => onChanged(next ?? false),
+                  activeColor: p.lychee,
+                  side: BorderSide(color: p.line),
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                v3Copy(
+                  context,
+                  zh: '记住账号密码',
+                  en: 'Remember credentials',
+                  tw: '記住帳號密碼',
+                ),
+                style: TextStyle(color: p.inkMuted, fontSize: 11),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -876,16 +1052,25 @@ class _InlineTextButton extends StatelessWidget {
         minimumSize: Size(0, touch ? 44 : 32),
         tapTargetSize: touch
             ? MaterialTapTargetSize.padded : MaterialTapTargetSize.shrinkWrap,
-        textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+        textStyle: V3MobileDesign.buttonLabel(context,
+          fontSize: 11, fontWeight: FontWeight.w700)),
       child: Text(label));
   }
 }
 
 class _V3Field extends StatelessWidget {
-  const _V3Field({required this.controller, required this.label,
-    required this.hint, this.keyboardType, this.textInputAction,
+  const _V3Field({
+    required this.controller,
+    required this.label,
+    required this.hint,
+    this.keyboardType,
+    this.textInputAction,
     this.obscureText = false,
-    this.trailing, this.onSubmitted, this.enabled = true});
+    this.trailing,
+    this.onSubmitted,
+    this.enabled = true,
+    this.autofillHints,
+  });
   final TextEditingController controller;
   final String label;
   final String hint;
@@ -895,31 +1080,60 @@ class _V3Field extends StatelessWidget {
   final Widget? trailing;
   final ValueChanged<String>? onSubmitted;
   final bool enabled;
+  final Iterable<String>? autofillHints;
   @override
   Widget build(BuildContext context) {
     final p = V3Palette.of(context);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label, style: TextStyle(color: p.inkMuted, fontSize: 11,
-        fontWeight: FontWeight.w800, letterSpacing: 1.5)),
-      const SizedBox(height: 8),
-      TextField(controller: controller, keyboardType: keyboardType,
-        textInputAction: textInputAction,
-        obscureText: obscureText, onSubmitted: onSubmitted, enabled: enabled,
-        decoration: InputDecoration(
-          // The small label above is a visual sibling; feeding it to the
-          // decorator (never floating, hint keeps the resting look) merges it
-          // into the field's semantics so screen readers announce it.
-          labelText: label,
-          floatingLabelBehavior: FloatingLabelBehavior.never,
-          hintText: hint, suffixIcon: trailing,
-          filled: true, fillColor: p.surface,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(V3Radius.field),
-            borderSide: BorderSide(color: p.line)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(V3Radius.field),
-            borderSide: BorderSide(color: p.line)),
-          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(V3Radius.field),
-            borderSide: BorderSide(color: p.lychee, width: 1.5)))),
-    ]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            color: p.inkMuted,
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.5,
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: controller,
+          keyboardType: keyboardType,
+          autofillHints: autofillHints,
+          textInputAction: textInputAction,
+          obscureText: obscureText,
+          onSubmitted: onSubmitted,
+          enabled: enabled,
+          decoration: InputDecoration(
+            // The small label above is a visual sibling; feeding it to the
+            // decorator (never floating, hint keeps the resting look) merges it
+            // into the field's semantics so screen readers announce it.
+            labelText: label,
+            floatingLabelBehavior: FloatingLabelBehavior.never,
+            hintText: hint,
+            suffixIcon: trailing,
+            filled: true,
+            fillColor: p.surface,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 16,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(V3Radius.field),
+              borderSide: BorderSide(color: p.line),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(V3Radius.field),
+              borderSide: BorderSide(color: p.line),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(V3Radius.field),
+              borderSide: BorderSide(color: p.lychee, width: 1.5),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }

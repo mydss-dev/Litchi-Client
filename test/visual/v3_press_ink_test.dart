@@ -81,7 +81,8 @@ void main() {
             child: MaterialApp(
               debugShowCheckedModeBanner: false,
               locale: const Locale('zh'),
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              localizationsDelegates: const [AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates],
               supportedLocales: AppLocalizations.supportedLocales,
               theme: V3Theme.light(),
               darkTheme: V3Theme.dark(),
@@ -195,7 +196,8 @@ void main() {
             child: MaterialApp(
               debugShowCheckedModeBanner: false,
               locale: const Locale('zh'),
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              localizationsDelegates: const [AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates],
               supportedLocales: AppLocalizations.supportedLocales,
               theme: V3Theme.light(),
               darkTheme: V3Theme.dark(),

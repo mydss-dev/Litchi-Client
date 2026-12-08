@@ -15,8 +15,8 @@ import 'secure_logger.dart';
 /// Only the avatar is downloaded at runtime. The brand logo and tray icons are
 /// baked into the bundle at build time (from the same signed config's
 /// `logo_url`), so re-downloading the logo every launch would be redundant.
-/// The avatar is fetched before `runApp` so widgets do not paint a stale
-/// placeholder and then swap it out.
+/// The avatar is fetched during the visible startup stage before the account
+/// widgets mount, so it remains stable throughout the session.
 abstract final class BrandAssetCache {
   static const _timeout = Duration(seconds: 5);
   static const _maxBytes = 5 * 1024 * 1024;

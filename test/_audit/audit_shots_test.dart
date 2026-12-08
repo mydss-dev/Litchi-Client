@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -42,7 +41,10 @@ void main() {
     }
   });
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    for (final page in AppPage.values) {
+    // AppPage.more has no dock entry any more (the account hub owns its
+    // destinations); skip the legacy route's shot so retired pages do not
+    // resurface in the visual baseline.
+    for (final page in AppPage.values.where((p) => p != AppPage.more)) {
       testWidgets('audit ${mode.name} ${page.name}', (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         tester.view.devicePixelRatio = 3;
@@ -54,7 +56,7 @@ void main() {
           debugShowCheckedModeBanner: false, locale: const Locale('zh'),
           theme: V3Theme.light(), darkTheme: V3Theme.dark(), themeMode: mode, home: const V3Shell()))));
         await tester.pump(); await tester.pump(const Duration(milliseconds: 1200)); await tester.pump();
-        tester.takeException();
+        expect(tester.takeException(), isNull);
         await expectLater(find.byKey(const ValueKey('cap')), matchesGoldenFile('shots/${mode.name}_${page.index.toString().padLeft(2,'0')}_${page.name}.png'));
       });
     }

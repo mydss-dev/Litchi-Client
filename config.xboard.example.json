@@ -1,0 +1,11 @@
+{
+  "config_version": 1,
+  "panel_type": "xboard",
+  "app_name": "Litchi VPN",
+  "api_base_list": ["https://panel.example.com"],
+  "api_prefix": "/api/v1",
+  "logo_url": "https://cdn.example.com/logo.png",
+  "avatar_url": "https://cdn.example.com/avatar.png",
+  "invite_url_base": "https://panel.example.com",
+  "update_enabled": true
+}

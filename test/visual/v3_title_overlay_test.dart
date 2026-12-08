@@ -49,7 +49,7 @@ Future<void> _run(WidgetTester tester) async {
     MaterialApp(
       locale: const Locale('zh'),
       theme: V3Theme.light(),
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: const [AppLocalizations.delegate, ...GlobalMaterialLocalizations.delegates],
       supportedLocales: AppLocalizations.supportedLocales,
       home: AppScope(controller: controller, child: const V3Shell()),
     ),

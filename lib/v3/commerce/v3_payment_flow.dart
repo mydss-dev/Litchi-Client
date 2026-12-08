@@ -329,7 +329,7 @@ class _V3PaymentDialogState extends State<_V3PaymentDialog> {
                       style: TextStyle(
                         color: p.lycheeInk,
                         fontSize: 11,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w800,
                         letterSpacing: 1.8,
                       ),
                     ),
@@ -382,7 +382,7 @@ class _V3PaymentDialogState extends State<_V3PaymentDialog> {
                     style: TextStyle(
                       color: p.ink,
                       fontSize: 22,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ],

@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:material_ui/material_ui.dart';
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoListSection, CupertinoListTile;
 
 import '../../app/app_controller.dart';
 import '../../app/plan_presentation.dart';
@@ -9,13 +8,16 @@ import '../../config/app_config.dart';
 import '../theme/v3_motion.dart';
 import '../theme/v3_palette.dart';
 import '../ui/v3_account_labels.dart';
+import '../ui/v3_bottom_dock.dart';
 import '../ui/v3_components.dart';
+import '../ui/v3_account_loading.dart';
 import '../ui/v3_empty_state.dart';
 import '../ui/v3_layout.dart';
 import '../ui/v3_locale_copy.dart';
 import '../ui/v3_logout_confirmation.dart';
 import '../ui/v3_plan_labels.dart';
 import '../ui/v3_plan_renewal.dart';
+import '../ui/v3_mobile_components.dart';
 import '../ui/v3_mobile_plan_card.dart';
 import '../ui/v3_sheet.dart';
 import '../ui/v3_toast.dart';
@@ -120,6 +122,10 @@ class _V3AccountPageState extends State<V3AccountPage> {
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
+    if (!controller.hasAccountSummary) {
+      return V3AccountLoading(controller: controller,
+        title: v3Copy(context, zh: '我的', en: 'Account', tw: '我的'));
+    }
     if (_usesCompactAccountHub) {
       return _MobileAccountOverview(
         controller: controller,
@@ -381,15 +387,7 @@ class _MobileAccountOverview extends StatelessWidget {
     final plan = PlanPresentation.fromController(controller);
     void openInvite() => openV3Page(context, AppPage.invite);
 
-    Widget services(List<Widget> children) => CupertinoListSection.insetGrouped(
-      margin: EdgeInsets.zero,
-      backgroundColor: Colors.transparent,
-      separatorColor: p.line,
-      decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: p.line),
-      ),
+    Widget services(List<Widget> children) => V3MobileGroupCard(
       children: children,
     );
 
@@ -397,7 +395,8 @@ class _MobileAccountOverview extends StatelessWidget {
       decoration: BoxDecoration(color: p.canvas),
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 120),
+        padding: EdgeInsets.fromLTRB(
+            20, 14, 20, V3BottomDock.clearance(context)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           V3PrimaryPageHeader(
             title: v3Copy(context, zh: '我的', en: 'Account', tw: '我的'),
@@ -422,6 +421,42 @@ class _MobileAccountOverview extends StatelessWidget {
             onOpenUsage: isPageEnabled(AppPage.traffic)
                 ? () => openV3Page(context, AppPage.traffic) : null,
           ),
+          if (controller.dataLoadError != null) ...[
+            const SizedBox(height: 10),
+            // The identity card above still shows cached data, so the failure
+            // gets a compact inline row under it — not a full empty-state slab
+            // stranded at the page foot where the dock could swallow it.
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+              decoration: BoxDecoration(
+                color: p.danger.withValues(alpha: .08),
+                borderRadius: BorderRadius.circular(V3Radius.field),
+                border: Border.all(color: p.danger.withValues(alpha: .28)),
+              ),
+              child: Row(children: [
+                Icon(AppIcons.error, size: 15, color: p.dangerInk),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    controller.dataLoadError!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.inkMuted, fontSize: 12, height: 1.3),
+                  ),
+                ),
+                TextButton(
+                  onPressed: onRefresh,
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    foregroundColor: p.dangerInk,
+                    textStyle: V3MobileDesign.buttonLabel(context, fontSize: 12),
+                  ),
+                  child: Text(v3Copy(context,
+                    zh: '重试', en: 'Retry', tw: '重試')),
+                ),
+              ]),
+            ),
+          ],
           if (inviteEnabled) ...[
             const SizedBox(height: 18),
             _MobileInviteBanner(onTap: openInvite),
@@ -436,52 +471,58 @@ class _MobileAccountOverview extends StatelessWidget {
           const SizedBox(height: 4),
           services([
             if (isPageEnabled(AppPage.tickets))
-              _MobileServiceTile(
+              V3MobileListRow(
                 key: hubRowKey(AppPage.tickets),
                 icon: AppIcons.message,
-                title: v3Copy(context, zh: '工单支持',
+                label: v3Copy(context, zh: '工单支持',
                   en: 'Ticket support', tw: '工單支援'),
                 onTap: () => openV3Page(context, AppPage.tickets),
               ),
             if (walletVisible)
-              _MobileServiceTile(
+              V3MobileListRow(
                 key: const ValueKey('v3-account-wallet-service'),
                 icon: AppIcons.wallet,
-                title: v3Copy(context, zh: '我的钱包',
+                label: v3Copy(context, zh: '我的钱包',
                   en: 'Wallet', tw: '我的錢包'),
                 onTap: () => Navigator.of(context).push<void>(
                   MaterialPageRoute<void>(builder: (_) => const _MobileWalletPage())),
               ),
             if (ordersEnabled)
-              _MobileServiceTile(
+              V3MobileListRow(
                 key: hubRowKey(AppPage.orders),
                 icon: AppIcons.receipt,
-                title: v3Copy(context, zh: '订单记录',
+                label: v3Copy(context, zh: '订单记录',
                   en: 'Orders', tw: '訂單紀錄'),
                 onTap: () => openV3Page(context, AppPage.orders),
               ),
-            _MobileServiceTile(
+            V3MobileListRow(
               key: hubRowKey(AppPage.settings),
               icon: AppIcons.settings,
-              title: v3Copy(context, zh: '应用设置',
+              label: v3Copy(context, zh: '应用设置',
                 en: 'Settings', tw: '應用設定'),
               onTap: () => openV3Page(context, AppPage.settings),
             ),
             // Redemption lives on the shop page's redeem strip under the same
             // no-plan gate; duplicating it here gave the same entry twice.
           ]),
-          if (controller.dataLoadError != null) ...[
-            const SizedBox(height: 12),
-            V3EmptyState(
-              icon: AppIcons.error,
-              title: v3Copy(context, zh: '账户加载失败',
-                en: 'Could not load account', tw: '帳戶載入失敗'),
-              subtitle: controller.dataLoadError!,
-              actionLabel: v3Copy(context, zh: '重试',
-                en: 'Retry', tw: '重試'),
-              onAction: controller.refreshData,
-            ),
-          ],
+          // Quiet footer: version stamp plus a support pointer, so the page
+          // doesn't end in a large blank slab on tall screens.
+          Padding(
+            padding: const EdgeInsets.only(top: 22, bottom: 4),
+            child: Column(children: [
+              Text('Litchi Client · ${AppConfig.currentVersion}',
+                style: TextStyle(color: p.inkMuted, fontSize: 11)),
+              const SizedBox(height: 5),
+              Text(
+                v3Copy(context,
+                  zh: '遇到问题？可从工单支持联系客服',
+                  en: 'Need help? Reach support via Tickets',
+                  tw: '遇到問題？可從工單支援聯繫客服'),
+                style: TextStyle(color: p.inkMuted.withValues(alpha: .8),
+                  fontSize: 11),
+              ),
+            ]),
+          ),
         ]),
       ),
     );
@@ -529,39 +570,6 @@ class _MobileSurface extends StatelessWidget {
 /// Account-only Apple-style service rows. Do not change the rows used by
 /// manage-account sheets or any desktop navigation.
 /// Account service row, scoped to the approved grouped mobile list.
-/// A mature Cupertino row with the approved V3 monochrome icon tile.
-class _MobileServiceTile extends StatelessWidget {
-  const _MobileServiceTile({super.key, required this.icon,
-    required this.title, required this.onTap});
-  final IconData icon;
-  final String title;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = V3Palette.of(context);
-    return CupertinoListTile.notched(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-      leadingSize: 34,
-      leading: Container(
-        width: 34, height: 34,
-        decoration: BoxDecoration(
-          color: p.surfaceRaised,
-          borderRadius: BorderRadius.circular(11)),
-        alignment: Alignment.center,
-        child: Icon(icon, size: 18, color: p.inkMuted),
-      ),
-      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: p.ink, fontSize: 14,
-          fontWeight: FontWeight.w600)),
-      trailing: Icon(AppIcons.chevronRight,
-        size: 16, color: p.inkMuted.withValues(alpha: .70)),
-      onTap: onTap,
-    );
-  }
-}
-
-
 /// One mobile account card for identity, subscription and usage metrics.
 class _MobileIdentityCard extends StatelessWidget {
   const _MobileIdentityCard({required this.controller, required this.plan,
@@ -736,7 +744,8 @@ class _MobileWalletPage extends StatelessWidget {
     return Scaffold(
       backgroundColor: p.canvas,
       body: SafeArea(child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
+        padding: EdgeInsets.fromLTRB(
+            18, 12, 18, V3MobileDesign.secondaryInsets(context).bottom),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           V3PageHeader(
             title: v3Copy(context, zh: '我的钱包', en: 'Wallet', tw: '我的錢包'),
@@ -744,6 +753,51 @@ class _MobileWalletPage extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           _MobileWalletCard(controller: controller),
+          const SizedBox(height: 20),
+          _MobileGroupLabel(v3Copy(context,
+            zh: '收支与佣金明细',
+            en: 'TRANSACTIONS', tw: '收支與佣金明細')),
+          const SizedBox(height: 4),
+          _MobileSurface(
+            padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 18),
+            child: Column(children: [
+              Icon(AppIcons.receipt, size: 30, color: p.inkMuted),
+              const SizedBox(height: 10),
+              Text(
+                v3Copy(context,
+                  zh: '暂无流水记录',
+                  en: 'No transactions yet', tw: '暫無流水紀錄'),
+                style: TextStyle(color: p.ink, fontSize: 13,
+                  fontWeight: FontWeight.w700)),
+              const SizedBox(height: 5),
+              Text(
+                v3Copy(context,
+                  zh: '充值、提现和佣金结算的流水会显示在这里。',
+                  en: 'Top-ups, withdrawals and commission payouts land here.',
+                  tw: '儲值、提領和佣金結算的流水會顯示在這裡。'),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: p.inkMuted, fontSize: 11, height: 1.4)),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: p.surfaceRaised,
+                  borderRadius: BorderRadius.circular(V3Radius.field),
+                ),
+                child: Text(
+                  v3Copy(context,
+                    zh: '佣金说明：被邀请人产生有效消费后，佣金按规则结算至累计佣金。',
+                    en: 'Commission settles to your total after invitees make '
+                        'qualifying purchases.',
+                    tw: '佣金說明：被邀請人產生有效消費後，佣金按規則結算至累計佣金。'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: p.inkMuted.withValues(alpha: .85),
+                    fontSize: 10.5, height: 1.4)),
+              ),
+            ]),
+          ),
         ]),
       )),
     );
@@ -784,7 +838,7 @@ class _MobileWalletCard extends StatelessWidget {
         ]),
         const SizedBox(height: 12),
         Row(children: [
-          if (AppConfig.panelFeatures.wallet) ...[
+          if (AppConfig.canRecharge) ...[
             Expanded(child: _MobileWalletAction(
               icon: AppIcons.add,
               label: v3Copy(context, zh: '充值',
@@ -851,10 +905,13 @@ class _MobileWalletAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = V3Palette.of(context);
+    // Emphasized = primary CTA: brand coral, matching every other primary
+    // action (ink reads as a bright white slab in dark mode).
+    final fg = emphasized ? p.onLychee : p.ink;
     return SizedBox(
       height: 43,
       child: Material(
-        color: emphasized ? p.ink : p.surfaceRaised,
+        color: emphasized ? p.lychee : p.surfaceRaised,
         borderRadius: BorderRadius.circular(13),
         child: InkWell(
           borderRadius: BorderRadius.circular(13),
@@ -866,13 +923,13 @@ class _MobileWalletAction extends StatelessWidget {
                 SizedBox(width: 14, height: 14,
                     child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: emphasized ? p.surface : p.ink))
+                        color: emphasized ? p.onLychee : p.ink))
               else
-                Icon(icon, color: emphasized ? p.surface : p.ink, size: 16),
+                Icon(icon, color: fg, size: 16),
               const SizedBox(width: 4),
               Flexible(child: Text(label,
                 maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: emphasized ? p.surface : p.ink,
+                style: TextStyle(color: fg,
                     fontSize: 11, fontWeight: FontWeight.w700))),
             ]),
           ),
@@ -960,14 +1017,9 @@ class _MobilePreference extends StatelessWidget {
           ],
         )),
         const SizedBox(width: 8),
-        Switch(
-          value: value,
-          onChanged: onChanged,
-          activeThumbColor: p.surface,
-          activeTrackColor: p.ink,
-          inactiveTrackColor: p.line,
-          inactiveThumbColor: p.surface,
-        ),
+        // Shared switch, not a bare Material Switch: the fork's raw skin left
+        // a bright track on the off state, reading as "everything on".
+        V3Switch(value: value, onChanged: onChanged),
       ]),
     );
   }
@@ -1014,7 +1066,7 @@ class _AccountSummaryPanel extends StatelessWidget {
                   style: TextStyle(
                     color: p.onLychee,
                     fontSize: 18,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
@@ -1077,7 +1129,7 @@ class _AccountSummaryPanel extends StatelessWidget {
                       style: TextStyle(
                         color: p.inkMuted,
                         fontSize: 11,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w800,
                         letterSpacing: 1.5,
                       ),
                     ),
@@ -1277,7 +1329,7 @@ class _WalletPanel extends StatelessWidget {
             style: TextStyle(
               color: p.inkMuted,
               fontSize: 11,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w800,
               letterSpacing: 1.5,
             ),
           ),
@@ -1331,7 +1383,7 @@ class _WalletPanel extends StatelessWidget {
           const SizedBox(height: 20),
           Row(
             children: [
-              if (AppConfig.panelFeatures.wallet) ...[
+              if (AppConfig.canRecharge) ...[
                 Expanded(
                   child: _WalletActionButton(
                     icon: AppIcons.card,
@@ -1508,7 +1560,7 @@ class _PreferencesPanel extends StatelessWidget {
                 style: TextStyle(
                   color: p.inkMuted,
                   fontSize: 11,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w800,
                   letterSpacing: 1.5,
                 ),
               ),

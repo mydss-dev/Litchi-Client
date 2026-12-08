@@ -1,0 +1,14 @@
+<resources>
+    <!-- Dark-mode counterparts. Everything here mirrors values/styles.xml
+         except the status-bar icon polarity: the app's night canvas is
+         #0B0E11, so the icons must go light or they vanish. -->
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+    </style>
+
+    <style name="NormalTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#00000000</item>
+        <item name="android:navigationBarColor">#00000000</item>
+    </style>
+</resources>

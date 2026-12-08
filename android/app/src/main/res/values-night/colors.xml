@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Night canvas, matching V3Palette.dark.canvas (#0B0E11). The splash
+         must not flash white before Flutter's first frame. -->
+    <color name="litchi_launch_background">#FF0B0E11</color>
+</resources>

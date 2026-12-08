@@ -1,21 +1,12 @@
-import 'package:flutter/widgets.dart';
-
-/// Corner-radius tokens.
+/// Native window chrome radius — the desktop window's outer corner.
 ///
-/// Controls stay tighter than cards so the desktop UI feels precise instead
-/// of overly soft/mobile-like. Large hero/window surfaces keep extra radius.
-class AppRadius {
-  AppRadius._();
-
-  static const double xs = 6; // tags / tiny badges
-  static const double sm = 8; // compact controls / menu items
-  static const double md = 10; // buttons / inputs / icon boxes
-  static const double user = 12; // user / compact cards
-  static const double lg = 14; // large controls / dialogs
-  static const double card = 16; // standard cards
-  static const double window = 18; // desktop window chrome
-  static const double xl = 18; // hero/auth surfaces
-  static const double pill = 999; // capsules / circles
-
-  static BorderRadius all(double r) => BorderRadius.circular(r);
+/// Deliberately separate from `V3Radius`: every UI surface (controls, fields,
+/// cards, panels) must use `V3Radius`, whose scale is fixed by
+/// `docs/LITCHI_DESIGN_SYSTEM_V1.md`. This file used to carry a second, older
+/// radius scale (`xs`…`xl`) whose names overlapped `V3Radius` with different
+/// numbers; nothing outside the window frame ever read those values.
+abstract final class AppRadius {
+  /// Outer corner of the desktop window where the app paints the frame.
+  /// macOS keeps its native corner, so it never reaches this value.
+  static const double window = 18;
 }

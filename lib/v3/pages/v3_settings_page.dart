@@ -9,6 +9,7 @@ import '../../l10n/generated/app_localizations_zh.dart';
 import '../../shared/models/app_models.dart';
 import '../theme/v3_palette.dart';
 import '../ui/v3_components.dart';
+import '../ui/v3_data_refresh_notice.dart';
 import '../ui/v3_dropdown.dart';
 import '../ui/v3_layout.dart';
 import '../ui/v3_locale_copy.dart';
@@ -46,6 +47,9 @@ class _V3SettingsPageState extends State<V3SettingsPage> {
   // nodes page's per-row busy pattern) and the result surfaces as a V3Toast,
   // instead of a banner line that shifted every section down and never left.
   String? _pending;
+  String? _failedId;
+  String? _failure;
+  VoidCallback? _retry;
   late final Future<String> _coreVersionFuture = _loadCoreVersion();
 
   Future<String> _loadCoreVersion() async {
@@ -64,15 +68,25 @@ class _V3SettingsPageState extends State<V3SettingsPage> {
     if (_pending != null) return;
     final overlay = Overlay.of(context, rootOverlay: true);
     final l = _copy(context);
-    final failureSuffix = _hint(l,
+    final failureSuffix = _hint(
+      l,
       zh: '。请重试或重新连接。',
       en: '. Retry or reconnect.',
-      tw: '。請重試或重新連線。');
-    final failureText = _hint(l,
+      tw: '。請重試或重新連線。',
+    );
+    final failureText = _hint(
+      l,
       zh: '设置未能完成，请重试或修复网络。',
       en: 'Settings could not be applied. Retry or reconnect.',
-      tw: '設定未能完成，請重試或重新連線。');
-    setState(() => _pending = id);
+      tw: '設定未能完成，請重試或重新連線。',
+    );
+    setState(() {
+      _pending = id;
+      if (_failedId == id) {
+        _failure = null;
+        _retry = null;
+      }
+    });
     String? error;
     try {
       error = await action();
@@ -82,10 +96,17 @@ class _V3SettingsPageState extends State<V3SettingsPage> {
     if (!mounted) return;
     // Same voice as every other V3 surface: transient overlay feedback (M3
     // snackbar guidance), resolved on the root overlay so it outlives scroll.
-    V3Toast.showInOverlay(overlay,
-      error == null ? success : '$error$failureSuffix',
-      type: error == null ? V3ToastType.success : V3ToastType.error);
-    setState(() => _pending = null);
+    if (error == null) {
+      V3Toast.showInOverlay(overlay, success, type: V3ToastType.success);
+    }
+    setState(() {
+      _pending = null;
+      if (error != null) {
+        _failedId = id;
+        _failure = '$error$failureSuffix';
+        _retry = () => _apply(id, action, success);
+      }
+    });
   }
 
   @override
@@ -95,28 +116,56 @@ class _V3SettingsPageState extends State<V3SettingsPage> {
     final l = _copy(context);
     final desktopTools = v3HasDesktopSystemTools(defaultTargetPlatform);
     final currentNetwork = controller.networkMode == NetworkMode.system
-        ? l.systemProxy : l.tunMode;
-    final phone = !kIsWeb && (defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS);
-    Widget group({required Widget child, EdgeInsetsGeometry padding = EdgeInsets.zero}) =>
-        phone ? V3MobileCard(padding: padding, child: child)
-            : V3Panel(padding: padding, child: child);
+        ? l.systemProxy
+        : l.tunMode;
+    final phone =
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
+    Widget group({
+      required Widget child,
+      EdgeInsetsGeometry padding = EdgeInsets.zero,
+    }) => phone
+        ? V3MobileCard(padding: padding, child: child)
+        : V3Panel(padding: padding, child: child);
     final scroll = SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: phone ? V3MobileDesign.pageInsets : V3Layout.pageInsets,
+      padding: phone
+          ? V3MobileDesign.secondaryInsets(context)
+          : V3Layout.pageInsets,
       child: V3WaveColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           V3PageHeader(
-              backPage: AppPage.account,
-            title: v3Copy(context,
-              zh: '设置中心', en: 'Settings', tw: '設定中心'),
-            subtitle: v3Copy(context,
+            backPage: AppPage.account,
+            title: v3Copy(context, zh: '设置中心', en: 'Settings', tw: '設定中心'),
+            subtitle: v3Copy(
+              context,
               zh: '外观 · 代理 · 网络 · 关于',
               en: 'Appearance · Proxy · Network · About',
-              tw: '外觀 · 代理 · 網路 · 關於'),
+              tw: '外觀 · 代理 · 網路 · 關於',
+            ),
           ),
           const SizedBox(height: 18),
+          if (_failure != null) ...[
+            Semantics(
+              liveRegion: true,
+              child: V3RefreshNoticeBody(
+                message:
+                    '${switch (_failedId) {
+                      'dns' => l.dns,
+                      'killSwitch' => l.connectionProtection,
+                      'autoStart' => l.launchAtStartup,
+                      'silentStart' => l.silentStartup,
+                      'autoUpdate' => l.automaticUpdates,
+                      _ => l.systemSettings,
+                    }}：$_failure',
+                color: p.dangerInk,
+                onRetry: _pending == null ? _retry : null,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           AbsorbPointer(
             absorbing: _pending != null,
             child: Column(
@@ -125,182 +174,227 @@ class _V3SettingsPageState extends State<V3SettingsPage> {
                 V3SectionLabel(l.systemSettings),
                 const SizedBox(height: 10),
                 group(
-                  child: Column(children: [
-                    if (desktopTools) _SettingRow(
-                      icon: AppIcons.power,
-                      title: l.launchAtStartup,
-                      description: _hint(l,
-                        zh: '登录系统时自动启动 Litchi。',
-                        en: 'Start Litchi automatically when you sign in.',
-                        tw: '登入系統時自動啟動 Litchi。'),
-                      busy: _pending == 'autoStart',
-                      control: V3Switch(value: controller.autoStart,
-                        onChanged: (v) => _apply('autoStart', () async {
-                          controller.setAutoStart(v);
-                          return null;
-                        }, l.settingsUpdated)),
-                    ),
-                    if (desktopTools) _SettingRow(
-                      icon: AppIcons.hidden,
-                      title: l.silentStartup,
-                      description: _hint(l,
-                        zh: '启动时隐藏主窗口。',
-                        en: 'Hide the main window at startup.',
-                        tw: '啟動時隱藏主視窗。'),
-                      busy: _pending == 'silentStart',
-                      control: V3Switch(value: controller.silentStart,
-                        onChanged: (v) => _apply('silentStart', () async {
-                          controller.setSilentStart(v);
-                          return null;
-                        }, l.settingsUpdated)),
-                    ),
-                    _SettingRow(
-                      icon: AppIcons.download,
-                      title: l.automaticUpdates,
-                      description: _hint(l,
-                        zh: '在后台检查是否有新版本。',
-                        en: 'Check for new versions in the background.',
-                        tw: '在背景檢查是否有新版本。'),
-                      last: true,
-                      busy: _pending == 'autoUpdate',
-                      control: V3Switch(value: controller.autoUpdate,
-                        onChanged: (v) => _apply('autoUpdate', () async {
-                          controller.setAutoUpdate(v);
-                          return null;
-                        }, l.settingsUpdated)),
-                    ),
-                  ]),
+                  child: Column(
+                    children: [
+                      if (desktopTools)
+                        _SettingRow(
+                          icon: AppIcons.power,
+                          title: l.launchAtStartup,
+                          description: _hint(
+                            l,
+                            zh: '登录系统时自动启动 Litchi。',
+                            en: 'Start Litchi automatically when you sign in.',
+                            tw: '登入系統時自動啟動 Litchi。',
+                          ),
+                          busy: _pending == 'autoStart',
+                          control: V3Switch(
+                            value: controller.autoStart,
+                            onChanged: (v) => _apply('autoStart', () async {
+                              controller.setAutoStart(v);
+                              return null;
+                            }, l.settingsUpdated),
+                          ),
+                        ),
+                      if (desktopTools)
+                        _SettingRow(
+                          icon: AppIcons.hidden,
+                          title: l.silentStartup,
+                          description: _hint(
+                            l,
+                            zh: '启动时隐藏主窗口。',
+                            en: 'Hide the main window at startup.',
+                            tw: '啟動時隱藏主視窗。',
+                          ),
+                          busy: _pending == 'silentStart',
+                          control: V3Switch(
+                            value: controller.silentStart,
+                            onChanged: (v) => _apply('silentStart', () async {
+                              controller.setSilentStart(v);
+                              return null;
+                            }, l.settingsUpdated),
+                          ),
+                        ),
+                      _SettingRow(
+                        icon: AppIcons.download,
+                        title: l.automaticUpdates,
+                        description: _hint(
+                          l,
+                          zh: '在后台检查是否有新版本。',
+                          en: 'Check for new versions in the background.',
+                          tw: '在背景檢查是否有新版本。',
+                        ),
+                        last: true,
+                        busy: _pending == 'autoUpdate',
+                        control: V3Switch(
+                          value: controller.autoUpdate,
+                          onChanged: (v) => _apply('autoUpdate', () async {
+                            controller.setAutoUpdate(v);
+                            return null;
+                          }, l.settingsUpdated),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 22),
                 V3SectionLabel(l.appearance),
                 const SizedBox(height: 10),
                 group(
-                  child: Column(children: [
-                    _SettingField(
-                      icon: AppIcons.sleep,
-                      title: _hint(l, zh: '主题', en: 'Theme', tw: '主題'),
-                      description: _hint(l,
-                        zh: '跟随系统外观，或手动选择浅色和深色界面。',
-                        en: 'Follow your system appearance or choose light/dark.',
-                        tw: '跟隨系統外觀，或手動選擇淺色與深色介面。'),
-                      control: V3MobileSegmented(
-                        key: const ValueKey('v3-theme-select'),
-                        labels: [
-                          l.followSystem, l.lightMode, l.darkMode,
-                        ],
-                        icons: const [
-                          AppIcons.devices, AppIcons.daylight, AppIcons.sleep,
-                        ],
-                        selectedIndex: switch (controller.themeMode) {
-                          ThemeMode.system => 0,
-                          ThemeMode.light => 1,
-                          ThemeMode.dark => 2,
-                        },
-                        onChanged: (i) => controller.setThemeMode(
-                          switch (i) {
+                  child: Column(
+                    children: [
+                      _SettingField(
+                        icon: AppIcons.sleep,
+                        title: _hint(l, zh: '主题', en: 'Theme', tw: '主題'),
+                        description: _hint(
+                          l,
+                          zh: '跟随系统外观，或手动选择浅色和深色界面。',
+                          en: 'Follow your system appearance or choose light/dark.',
+                          tw: '跟隨系統外觀，或手動選擇淺色與深色介面。',
+                        ),
+                        control: V3MobileSegmented(
+                          key: const ValueKey('v3-theme-select'),
+                          labels: [l.followSystem, l.lightMode, l.darkMode],
+                          icons: const [
+                            AppIcons.devices,
+                            AppIcons.daylight,
+                            AppIcons.sleep,
+                          ],
+                          selectedIndex: switch (controller.themeMode) {
+                            ThemeMode.system => 0,
+                            ThemeMode.light => 1,
+                            ThemeMode.dark => 2,
+                          },
+                          onChanged: (i) => controller.setThemeMode(switch (i) {
                             0 => ThemeMode.system,
                             1 => ThemeMode.light,
                             _ => ThemeMode.dark,
-                          },
+                          }),
                         ),
                       ),
-                    ),
-                    _SettingField(
-                      icon: AppIcons.language,
-                      title: l.language,
-                      description: _hint(l,
-                        zh: '选择界面语言；跟随系统将使用设备的语言。',
-                        en: 'Choose an interface language or follow your device.',
-                        tw: '選擇介面語言；跟隨系統將使用裝置語言。'),
-                      last: true,
-                      control: V3Dropdown<AppLocalePreference>(
-                        key: const ValueKey('v3-language-select'),
-                        value: controller.language,
-                        items: AppLocalePreference.values,
-                        label: (v) => switch (v) {
-                          AppLocalePreference.system => l.followSystem,
-                          AppLocalePreference.simplifiedChinese => l.simplifiedChinese,
-                          AppLocalePreference.traditionalChinese => l.traditionalChinese,
-                          AppLocalePreference.english => l.english,
-                        },
-                        onChanged: controller.setLanguage,
+                      _SettingField(
+                        icon: AppIcons.language,
+                        title: l.language,
+                        description: _hint(
+                          l,
+                          zh: '选择界面语言；跟随系统将使用设备的语言。',
+                          en: 'Choose an interface language or follow your device.',
+                          tw: '選擇介面語言；跟隨系統將使用裝置語言。',
+                        ),
+                        last: true,
+                        control: V3Dropdown<AppLocalePreference>(
+                          key: const ValueKey('v3-language-select'),
+                          value: controller.language,
+                          items: AppLocalePreference.values,
+                          label: (v) => switch (v) {
+                            AppLocalePreference.system => l.followSystem,
+                            AppLocalePreference.simplifiedChinese =>
+                              l.simplifiedChinese,
+                            AppLocalePreference.traditionalChinese =>
+                              l.traditionalChinese,
+                            AppLocalePreference.english => l.english,
+                          },
+                          onChanged: controller.setLanguage,
+                        ),
                       ),
-                    ),
-                  ]),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 22),
                 V3SectionLabel(l.connectionSettings),
                 const SizedBox(height: 10),
                 group(
-                  child: Column(children: [
-                    // Read-only mirror row: the Connect page's segments own
-                    // proxy mode, so this row only names the current mode and
-                    // where switching happens — no second control to drift.
-                    _SettingRow(
-                      icon: AppIcons.shield,
-                      title: v3Copy(context,
-                        zh: '代理模式', en: 'Network mode', tw: '代理模式'),
-                      description: _hint(l,
-                        zh: '在连接页切换',
-                        en: 'Switch on the Connect page',
-                        tw: '在連線頁切換'),
-                      control: Text(
-                        currentNetwork,
-                        style: TextStyle(
-                          color: p.inkMuted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
+                  child: Column(
+                    children: [
+                      // Read-only mirror row: the Connect page's segments own
+                      // proxy mode, so this row only names the current mode and
+                      // where switching happens — no second control to drift.
+                      _SettingRow(
+                        icon: AppIcons.shield,
+                        title: v3Copy(
+                          context,
+                          zh: '代理模式',
+                          en: 'Network mode',
+                          tw: '代理模式',
+                        ),
+                        description: _hint(
+                          l,
+                          zh: '在连接页切换',
+                          en: 'Switch on the Connect page',
+                          tw: '在連線頁切換',
+                        ),
+                        control: Text(
+                          currentNetwork,
+                          style: TextStyle(
+                            color: p.inkMuted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                    ),
-                    _SettingRow(
-                      icon: AppIcons.server,
-                      title: l.dns,
-                      description: _hint(l,
-                        zh: '使用系统 DNS，或选择其他解析服务。',
-                        en: 'Use system DNS or choose another resolver.',
-                        tw: '使用系統 DNS，或選擇其他解析服務。'),
-                      last: !desktopTools,
-                      busy: _pending == 'dns',
-                      control: V3Dropdown<DnsMode>(
-                        key: const ValueKey('v3-dns-select'),
-                        value: controller.dnsMode,
-                        items: const [DnsMode.system, DnsMode.cloudflare, DnsMode.google],
-                        label: (v) => switch (v) {
-                          DnsMode.system => l.systemDns,
-                          DnsMode.cloudflare => 'Cloudflare',
-                          DnsMode.google => 'Google',
-                        },
-                        onChanged: (v) => _apply(
-                          'dns',
-                          () => controller.setDnsMode(v),
-                          l.settingsUpdated,
+                      _SettingRow(
+                        icon: AppIcons.server,
+                        title: l.dns,
+                        description: _hint(
+                          l,
+                          zh: '使用系统 DNS，或选择其他解析服务。',
+                          en: 'Use system DNS or choose another resolver.',
+                          tw: '使用系統 DNS，或選擇其他解析服務。',
                         ),
-                        width: 168,
+                        last: !desktopTools,
+                        busy: _pending == 'dns',
+                        control: V3Dropdown<DnsMode>(
+                          key: const ValueKey('v3-dns-select'),
+                          value: controller.dnsMode,
+                          items: const [
+                            DnsMode.system,
+                            DnsMode.cloudflare,
+                            DnsMode.google,
+                          ],
+                          label: (v) => switch (v) {
+                            DnsMode.system => l.systemDns,
+                            DnsMode.cloudflare => 'Cloudflare',
+                            DnsMode.google => 'Google',
+                          },
+                          onChanged: (v) => _apply(
+                            'dns',
+                            () => controller.setDnsMode(v),
+                            l.settingsUpdated,
+                          ),
+                          // No fixed width: on phones the dropdown drops below
+                          // the copy and spans the row, matching the language
+                          // select above.
+                        ),
                       ),
-                    ),
-                    if (desktopTools) _SettingRow(
-                      // Round-3 audit F37: one icon family per surface —
-                      // every content glyph here is rounded; the outlined
-                      // variant mixed families inside the same panel.
-                      icon: AppIcons.shield,
-                      title: l.connectionProtection,
-                      description: _hint(l,
-                        zh: '节点意外断开时暂停联网，防止流量绕过代理直接暴露；重新连接后自动恢复。',
-                        en: 'Pauses internet if the node drops unexpectedly '
-                            'so traffic cannot bypass the proxy; resumes '
-                            'automatically on reconnect.',
-                        tw: '節點意外斷開時暫停連網，防止流量繞過代理直接暴露；重新連線後自動恢復。'),
-                      last: true,
-                      busy: _pending == 'killSwitch',
-                      control: V3Switch(
-                        value: controller.killSwitch,
-                        onChanged: (v) => _apply(
-                          'killSwitch',
-                          () => controller.setKillSwitch(v), l.settingsUpdated),
-                      ),
-                    ),
-                  ]),
+                      if (desktopTools)
+                        _SettingRow(
+                          // Round-3 audit F37: one icon family per surface —
+                          // every content glyph here is rounded; the outlined
+                          // variant mixed families inside the same panel.
+                          icon: AppIcons.shield,
+                          title: l.connectionProtection,
+                          description: _hint(
+                            l,
+                            zh: '节点意外断开时暂停联网，防止流量绕过代理直接暴露；重新连接后自动恢复。',
+                            en:
+                                'Pauses internet if the node drops unexpectedly '
+                                'so traffic cannot bypass the proxy; resumes '
+                                'automatically on reconnect.',
+                            tw: '節點意外斷開時暫停連網，防止流量繞過代理直接暴露；重新連線後自動恢復。',
+                          ),
+                          last: true,
+                          busy: _pending == 'killSwitch',
+                          control: V3Switch(
+                            key: const ValueKey('v3-kill-switch'),
+                            value: controller.killSwitch,
+                            onChanged: (v) => _apply(
+                              'killSwitch',
+                              () => controller.setKillSwitch(v),
+                              l.settingsUpdated,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
                 if (desktopTools) ...[
                   const SizedBox(height: 22),
@@ -323,41 +417,65 @@ class _V3SettingsPageState extends State<V3SettingsPage> {
                 const SizedBox(height: 10),
                 group(
                   padding: const EdgeInsets.all(20),
-                  child: Row(children: [
-                    Expanded(child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(l.appVersion,
-                          style: TextStyle(color: p.inkMuted, fontSize: 11)),
-                        const SizedBox(height: 6),
-                        Text(AppConfig.currentVersion.trim().isEmpty
-                            ? '—' : AppConfig.currentVersion,
-                          style: TextStyle(color: p.ink,
-                            fontSize: 14, fontWeight: FontWeight.w800)),
-                      ],
-                    )),
-                    Container(width: 1, height: 38, color: p.line),
-                    const SizedBox(width: 18),
-                    Expanded(child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(l.coreVersion,
-                          style: TextStyle(color: p.inkMuted, fontSize: 11)),
-                        const SizedBox(height: 6),
-                        FutureBuilder<String>(
-                          future: _coreVersionFuture,
-                          builder: (context, snapshot) {
-                            final version = snapshot.data?.trim() ?? '';
-                            return Text(snapshot.connectionState !=
-                                    ConnectionState.done ? l.loading
-                                  : version.isEmpty ? '—' : version,
-                              style: TextStyle(color: p.ink,
-                                fontSize: 14, fontWeight: FontWeight.w800));
-                          },
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l.appVersion,
+                              style: TextStyle(color: p.inkMuted, fontSize: 11),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              AppConfig.currentVersion.trim().isEmpty
+                                  ? '—'
+                                  : AppConfig.currentVersion,
+                              style: TextStyle(
+                                color: p.ink,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    )),
-                  ]),
+                      ),
+                      Container(width: 1, height: 38, color: p.line),
+                      const SizedBox(width: 18),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l.coreVersion,
+                              style: TextStyle(color: p.inkMuted, fontSize: 11),
+                            ),
+                            const SizedBox(height: 6),
+                            FutureBuilder<String>(
+                              future: _coreVersionFuture,
+                              builder: (context, snapshot) {
+                                final version = snapshot.data?.trim() ?? '';
+                                return Text(
+                                  snapshot.connectionState !=
+                                          ConnectionState.done
+                                      ? l.loading
+                                      : version.isEmpty
+                                      ? '—'
+                                      : version,
+                                  style: TextStyle(
+                                    color: p.ink,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -488,9 +606,10 @@ class _SettingRow extends StatelessWidget {
         // of the copy, so every row reads "title left / control right". On a
         // narrow pane the control drops below the copy, left-aligned.
         // Switches always ride the title line (iOS/Android list convention);
-        // only wide controls such as dropdowns drop below on narrow panes,
-        // and then they span the row instead of floating at half width.
-        if (control is V3Switch || constraints.maxWidth >= 168 + 12 + 150) {
+        // dropdowns only ride it when the description still has ~260dp of
+        // breathing room — on a 412dp phone a 168dp dropdown beside the copy
+        // squeezed the text into three broken lines.
+        if (control is V3Switch || constraints.maxWidth >= 460) {
           return Row(children: [
             Expanded(child: copy),
             const SizedBox(width: 12),
@@ -542,7 +661,7 @@ class _RecoveryPanel extends StatelessWidget {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(title, style: TextStyle(color: p.ink,
-              fontSize: 12, fontWeight: FontWeight.w900)),
+              fontSize: 12, fontWeight: FontWeight.w800)),
             const SizedBox(height: 5),
             Text('${l.diagnosticProxyPort(controller.activeProxyPort)} · $label',
               style: TextStyle(color: p.inkMuted, fontSize: 12)),

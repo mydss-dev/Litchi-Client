@@ -9,6 +9,8 @@ import '../../shared/models/app_models.dart';
 import '../theme/v3_motion.dart';
 import '../theme/v3_palette.dart';
 import '../ui/v3_components.dart';
+import '../ui/v3_data_refresh_notice.dart';
+import '../ui/v3_mobile_components.dart';
 import '../ui/v3_empty_state.dart';
 import '../ui/v3_layout.dart';
 import '../ui/v3_locale_copy.dart';
@@ -241,7 +243,8 @@ class _V3InvitePageState extends State<V3InvitePage> {
 
     return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
+      padding: EdgeInsets.fromLTRB(
+          12, 12, 12, V3MobileDesign.secondaryInsets(context).bottom),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         V3PageHeader(
           backPage: AppPage.account,
@@ -258,7 +261,8 @@ class _V3InvitePageState extends State<V3InvitePage> {
             icon: Icon(AppIcons.refresh, size: 19, color: p.inkMuted)),
         ),
         const SizedBox(height: 14),
-        if (controller.isInitialLoading ||
+        if (codeCount > 0) V3DataRefreshNotice(controller: controller),
+        if ((controller.isInitialLoading && codeCount == 0) ||
             (_refreshing != null && codeCount == 0))
           const _InviteSkeleton()
         else if (controller.dataLoadError != null && codeCount == 0)
@@ -328,37 +332,28 @@ class _V3InvitePageState extends State<V3InvitePage> {
               ]),
           ),
           const SizedBox(height: 12),
-          V3Panel(padding: const EdgeInsets.all(15),
-            child: Column(children: [
-              for (var row = 0; row < 2; row++) ...[
-                if (row > 0) const SizedBox(height: 17),
-                Row(children: [
-                  for (var col = 0; col < 2; col++) ...[
-                    if (col > 0) const SizedBox(width: 12),
-                    Expanded(child: Builder(builder: (context) {
-                      final t = metrics[row * 2 + col];
-                      return Column(crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(children: [
-                            Icon(t.$1, color: t.$4, size: 16),
-                            const SizedBox(width: 6),
-                            Expanded(child: Text(t.$2, maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: p.inkMuted, fontSize: 11))),
-                          ]),
-                          const SizedBox(height: 7),
-                          Text(t.$3, maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: p.ink, fontSize: 16,
-                              fontWeight: FontWeight.w700)),
-                        ]);
-                    })),
-                  ],
-                ]),
-              ],
-            ]),
-          ),
+          // 2×2 independent tiles — the same template as the traffic page's
+          // metric grid, so both data pages read as one system. Long money
+          // figures scale down inside the tile instead of crowding the pair.
+          Column(children: [
+            for (var row = 0; row < 2; row++) ...[
+              if (row > 0) const SizedBox(height: 10),
+              Row(children: [
+                for (var col = 0; col < 2; col++) ...[
+                  if (col > 0) const SizedBox(width: 10),
+                  Expanded(child: Builder(builder: (context) {
+                    final t = metrics[row * 2 + col];
+                    return V3StatTile(
+                      icon: t.$1,
+                      label: t.$2,
+                      value: t.$3,
+                      accent: t.$4,
+                    );
+                  })),
+                ],
+              ]),
+            ],
+          ]),
           const SizedBox(height: 12),
           V3Panel(padding: const EdgeInsets.all(15),
             child: Column(
@@ -506,7 +501,8 @@ class _V3InvitePageState extends State<V3InvitePage> {
             ),
           ),
           const SizedBox(height: 18),
-          if (controller.isInitialLoading ||
+          if (codes.isNotEmpty) V3DataRefreshNotice(controller: controller),
+          if ((controller.isInitialLoading && codes.isEmpty) ||
               (_refreshing != null && codes.isEmpty))
             // First load (or a retry while nothing is on screen yet): skeleton
             // rows in the shape of the page's three bands, so neither the
@@ -1076,7 +1072,7 @@ class _InviteStageCard extends StatelessWidget {
               color: hasCode ? p.ink : p.inkMuted,
               fontSize: hasCode ? 28 : 14,
               height: 1.2,
-              fontWeight: hasCode ? FontWeight.w900 : FontWeight.w600,
+              fontWeight: hasCode ? FontWeight.w800 : FontWeight.w600,
               letterSpacing: hasCode ? .8 : 0,
             ),
           ),
@@ -1436,7 +1432,7 @@ class _ReferralLedger extends StatelessWidget {
                   style: TextStyle(
                     color: p.inkMuted,
                     fontSize: 11,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                     letterSpacing: 1.1,
                   ),
                 ),
@@ -1528,7 +1524,7 @@ class _ReferralLedger extends StatelessWidget {
                           style: TextStyle(
                             color: p.successInk,
                             fontSize: 11,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),

@@ -12,6 +12,12 @@ abstract final class V3MobileDesign {
   static const double pageInset = 16;
   static const pageInsets = EdgeInsets.fromLTRB(pageInset, 12, pageInset, 28);
 
+  /// Insets for secondary (no-dock) pages: the standard page insets, but the
+  /// bottom grows to the system gesture-bar inset plus 24dp, so the last card
+  /// never sits flush against Android's navigation pill.
+  static EdgeInsets secondaryInsets(BuildContext context) => pageInsets
+      .copyWith(bottom: MediaQuery.viewPaddingOf(context).bottom + 24);
+
   static bool isDark(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark;
 
@@ -33,11 +39,32 @@ abstract final class V3MobileDesign {
       elevation: 0,
       shadowColor: Colors.transparent,
       minimumSize: const Size(64, 48),
-      textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      textStyle: buttonLabel(
+        context,
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+      ),
       shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(V3Radius.field)),
+        borderRadius: BorderRadius.circular(V3Radius.field),
+      ),
     );
   }
+
+  /// Label style for buttons and chips: starts from the ambient
+  /// DefaultTextStyle so the themed fontFamily survives. ButtonStyle's
+  /// textStyle reaches Material.textStyle verbatim — a bare TextStyle(size,
+  /// weight) would drop the theme font chain and CJK labels render as tofu
+  /// on hosts without a full system fallback.
+  static TextStyle buttonLabel(
+    BuildContext context, {
+    double? fontSize,
+    FontWeight? fontWeight,
+    double? letterSpacing,
+  }) => DefaultTextStyle.of(context).style.copyWith(
+    fontSize: fontSize,
+    fontWeight: fontWeight,
+    letterSpacing: letterSpacing,
+  );
 
   static const double cardRadius = V3Radius.card;
   static const double cellRadius = V3Radius.control;
@@ -46,6 +73,9 @@ abstract final class V3MobileDesign {
 
   /// Bottom scroll padding on primary tabs so the last card clears the
   /// floating dock (the shell uses extendBody).
+  /// Legacy static clearance. Prefer [V3BottomDock.clearance], which adds the
+  /// system gesture inset — the static value under-pads three-button-nav
+  /// phones and lets the last card slide behind the dock.
   static const double dockClearance = 112;
 }
 
@@ -140,32 +170,51 @@ class V3MobileHubTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(children: [
-                  Icon(icon, size: 16, color: p.inkMuted),
-                  const SizedBox(width: 6),
-                  Expanded(child: Text(title,
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: p.inkMuted,
-                      fontSize: 11, fontWeight: FontWeight.w600))),
-                ]),
+                Row(
+                  children: [
+                    Icon(icon, size: 16, color: p.inkMuted),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.inkMuted,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(child: Text(value,
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: p.ink,
-                      fontSize: 15, fontWeight: FontWeight.w700,
-                      fontFeatures: const [FontFeature.tabularFigures()]))),
-                  Icon(AppIcons.chevronRight, size: 17,
-                    color: p.inkMuted),
-                ]),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.ink,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    Icon(AppIcons.chevronRight, size: 17, color: p.inkMuted),
+                  ],
+                ),
                 const SizedBox(height: 6),
-                Text(subtitle,
-                  maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.inkMuted, fontSize: 10)),
-                if (footer != null) ...[
-                  const SizedBox(height: 8),
-                  footer!,
-                ],
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.inkMuted, fontSize: 11),
+                ),
+                if (footer != null) ...[const SizedBox(height: 8), footer!],
               ],
             ),
           ),
@@ -204,42 +253,54 @@ class V3MobileSegmented extends StatelessWidget {
         color: p.surfaceRaised,
         borderRadius: BorderRadius.circular(V3Radius.field),
       ),
-      child: Row(children: [
-        for (var i = 0; i < labels.length; i++)
-          Expanded(
-            child: Semantics(
-              button: true,
-              selected: selectedIndex == i,
-              child: Material(
-                color: selectedIndex == i
-                    ? p.surface : Colors.transparent,
-                borderRadius: BorderRadius.circular(V3Radius.control),
-                child: InkWell(
+      child: Row(
+        children: [
+          for (var i = 0; i < labels.length; i++)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: selectedIndex == i,
+                child: Material(
+                  color: selectedIndex == i ? p.surface : Colors.transparent,
                   borderRadius: BorderRadius.circular(V3Radius.control),
-                  onTap: () => onChanged(i),
-                  child: Center(child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (icons != null && i < icons!.length) ...[
-                        Icon(icons![i], size: 14,
-                          color: selectedIndex == i ? p.ink : p.inkMuted),
-                        const SizedBox(width: 5),
-                      ],
-                      Flexible(child: Text(labels[i],
-                        maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: selectedIndex == i ? p.ink : p.inkMuted,
-                          fontSize: 13,
-                          fontWeight: selectedIndex == i
-                              ? FontWeight.w700 : FontWeight.w500,
-                        ))),
-                    ],
-                  )),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(V3Radius.control),
+                    onTap: () => onChanged(i),
+                    child: Center(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (icons != null && i < icons!.length) ...[
+                            Icon(
+                              icons![i],
+                              size: 14,
+                              color: selectedIndex == i ? p.ink : p.inkMuted,
+                            ),
+                            const SizedBox(width: 5),
+                          ],
+                          Flexible(
+                            child: Text(
+                              labels[i],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: selectedIndex == i ? p.ink : p.inkMuted,
+                                fontSize: 13,
+                                fontWeight: selectedIndex == i
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-      ]),
+        ],
+      ),
     );
   }
 }
@@ -267,12 +328,14 @@ class V3MobileGroupCard extends StatelessWidget {
     final rows = <Widget>[];
     for (var i = 0; i < children.length; i++) {
       if (i > 0) {
-        rows.add(Divider(
-          height: 1,
-          thickness: 1,
-          indent: 68,
-          color: p.line.withValues(alpha: .7),
-        ));
+        rows.add(
+          Divider(
+            height: 1,
+            thickness: 1,
+            indent: 68,
+            color: p.line.withValues(alpha: .7),
+          ),
+        );
       }
       rows.add(children[i]);
     }
@@ -333,34 +396,41 @@ class V3MobileSearchField extends StatelessWidget {
           borderRadius: BorderRadius.circular(V3Radius.field),
           border: Border.all(color: p.line),
         ),
-        child: Row(children: [
-          const SizedBox(width: 14),
-          Icon(AppIcons.search, size: 18, color: p.inkMuted),
-          const SizedBox(width: 9),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              onChanged: onChanged,
-              style: TextStyle(color: p.ink, fontSize: 13),
-              decoration: InputDecoration(
-                hintText: hintText,
-                hintStyle: TextStyle(
-                  color: p.inkMuted.withValues(alpha: .72), fontSize: 13),
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
+        child: Row(
+          children: [
+            const SizedBox(width: 14),
+            Icon(AppIcons.search, size: 18, color: p.inkMuted),
+            const SizedBox(width: 9),
+            Expanded(
+              child: TextField(
+                controller: controller,
+                onChanged: onChanged,
+                style: TextStyle(color: p.ink, fontSize: 13),
+                decoration: InputDecoration(
+                  // The shell paints its own container; the theme's filled fill
+                  // would stack a second rounded slab inside it.
+                  filled: false,
+                  hintText: hintText,
+                  hintStyle: TextStyle(
+                    color: p.inkMuted.withValues(alpha: .72),
+                    fontSize: 13,
+                  ),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
               ),
             ),
-          ),
-          if (trailing != null) ...[
-            const SizedBox(width: 4),
-            trailing!,
-            const SizedBox(width: 6),
-          ] else
-            const SizedBox(width: 10),
-        ]),
+            if (trailing != null) ...[
+              const SizedBox(width: 4),
+              trailing!,
+              const SizedBox(width: 6),
+            ] else
+              const SizedBox(width: 10),
+          ],
+        ),
       ),
     );
   }
@@ -398,17 +468,25 @@ class V3MobileFilterPill extends StatelessWidget {
             borderRadius: BorderRadius.circular(V3Radius.field),
             border: Border.all(color: p.line),
           ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (icon != null) ...[
-              Icon(icon, size: 16, color: p.ink),
-              const SizedBox(width: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 16, color: p.ink),
+                const SizedBox(width: 7),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  color: p.ink,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 5),
+              Icon(AppIcons.chevronDown, size: 14, color: p.inkMuted),
             ],
-            Text(label,
-              style: TextStyle(color: p.ink, fontSize: 13,
-                fontWeight: FontWeight.w600)),
-            const SizedBox(width: 5),
-            Icon(AppIcons.chevronDown, size: 14, color: p.inkMuted),
-          ]),
+          ),
         ),
       ),
     );
@@ -443,21 +521,31 @@ class V3MobileStatusChip extends StatelessWidget {
       V3ChipTone.neutral => p.inkMuted,
     };
     return Container(
-      height: 26,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      constraints: const BoxConstraints(minHeight: 26),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: ink.withValues(alpha: tone == V3ChipTone.neutral ? .08 : .10),
         borderRadius: BorderRadius.circular(99),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (icon != null) ...[
-          Icon(icon, size: 12, color: ink),
-          const SizedBox(width: 5),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 12, color: ink),
+            const SizedBox(width: 5),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: ink,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
         ],
-        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: ink, fontSize: 11,
-            fontWeight: FontWeight.w700)),
-      ]),
+      ),
     );
   }
 }
@@ -525,7 +613,11 @@ class V3MobileListRow extends StatelessWidget {
             if (trailing != null) ...[const SizedBox(width: 8), trailing!],
             if (onTap != null) ...[
               const SizedBox(width: 6),
-              Icon(AppIcons.chevronRight, size: AppIconSize.sm, color: p.inkMuted),
+              Icon(
+                AppIcons.chevronRight,
+                size: AppIconSize.sm,
+                color: p.inkMuted,
+              ),
             ],
           ],
         ),

@@ -94,6 +94,13 @@ class V3NavItem {
 // account hub already carries the same destinations; 更多's two extras (site
 // notices and gift-card redemption) moved onto 我的 as well. The legacy route
 // stays parseable, but nothing in the compact shell links to it.
+//
+// These four are NOT feature-gated: the compact bar always renders all four
+// regardless of `panelFeatures`. A bar that loses a tab on one panel and keeps
+// it on another makes the same build feel unstable, and a tab appearing
+// mid-session (after a remote-config refresh) reads as a glitch. When a
+// destination is closed server-side, its page renders the "not available"
+// empty state instead — the tab stays where the user learned to find it.
 
 const List<V3NavItem> kMobilePrimary = [
   V3NavItem(
@@ -244,6 +251,9 @@ const Key kAccountCardKey = ValueKey('v3-rail-account-card');
 const Key kWindowGiftCardKey = ValueKey('v3-window-gift-card');
 
 /// The enabled subset of [items], in declaration order.
+///
+/// Used for feature-gated lists only: the desktop rail, the compact 更多 hub.
+/// [kMobilePrimary] deliberately bypasses it — see the compact IA note above.
 List<V3NavItem> enabledNavItems(List<V3NavItem> items) =>
     items.where((item) => item.isEnabled).toList();
 
@@ -253,7 +263,7 @@ List<V3NavItem> enabledNavItems(List<V3NavItem> items) =>
 /// A page with no tab of its own highlights 我的, the tab that leads to every
 /// secondary destination (§13.3).
 int? selectedPrimaryIndex(AppPage current) {
-  final primary = enabledNavItems(kMobilePrimary);
+  final primary = kMobilePrimary;
   if (primary.isEmpty) return null;
   int? indexOf(AppPage page) {
     final index = primary.indexWhere((item) => item.page == page);

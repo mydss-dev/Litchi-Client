@@ -44,8 +44,11 @@ void main() {
       final style = theme.segmentedButtonTheme.style!;
       final selected = {WidgetState.selected};
       final unselected = <WidgetState>{};
-      expect(style.backgroundColor!.resolve(selected), p.lycheeSoft);
-      expect(style.foregroundColor!.resolve(selected), p.lycheeInk);
+      // One selection language app-wide: a raised surface thumb with ink
+      // label — coral never means "selected" (see the theme comment; the
+      // hand-drawn pickers on traffic and shop pages share this skin).
+      expect(style.backgroundColor!.resolve(selected), p.surface);
+      expect(style.foregroundColor!.resolve(selected), p.ink);
       // Selection reads through the pink fill and lycheeInk foreground, not
       // the border: the side stays the quiet hairline in both states (round-2
       // audit — a pink group outline disagreed with the hand-drawn hairline
@@ -53,8 +56,9 @@ void main() {
       expect(style.side!.resolve(selected)!.color, p.hairline);
       expect(style.side!.resolve(unselected)!.color, p.hairline);
       expect(style.backgroundColor!.resolve(unselected), p.surfaceRaised);
-      expect(style.foregroundColor!.resolve(unselected), p.ink);
-      expect(_contrast(p.lycheeInk, p.lycheeSoft),
+      expect(style.foregroundColor!.resolve(unselected), p.inkMuted);
+      // The quiet state stays readable on the raised track.
+      expect(_contrast(p.ink, p.surfaceRaised),
         greaterThanOrEqualTo(4.5));
     });
 

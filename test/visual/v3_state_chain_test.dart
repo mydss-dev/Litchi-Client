@@ -39,7 +39,7 @@ class _EmptyPlansController extends VisualV3Controller {
 
 // Same for the node surfaces: their error branch is judged on an empty fleet.
 class _EmptyNodesController extends VisualV3Controller {
-  _EmptyNodesController(super.page, {super.loadError});
+  _EmptyNodesController(super.page, {super.initialLoading, super.loadError});
 
   @override
   List<NodeModel> get nodes => const [];
@@ -148,7 +148,7 @@ void main() {
   testWidgets('nodes overview opens on row skeletons while the first load runs', (
     tester,
   ) async {
-    final controller = VisualV3Controller(AppPage.nodes, initialLoading: true);
+    final controller = _EmptyNodesController(AppPage.nodes, initialLoading: true);
     await _pump(tester, controller, const V3NodesPage());
 
     expect(find.byType(V3NodeSkeletonRow), findsNWidgets(3));
@@ -169,7 +169,7 @@ void main() {
   testWidgets('node picker opens on row skeletons while the first load runs', (
     tester,
   ) async {
-    final controller = VisualV3Controller(AppPage.nodes, initialLoading: true);
+    final controller = _EmptyNodesController(AppPage.nodes, initialLoading: true);
     await _pump(tester, controller, const V3NodePicker());
 
     expect(find.byType(V3NodeSkeletonRow), findsNWidgets(3));
@@ -208,8 +208,11 @@ void main() {
     await _pump(tester, controller, const V3TicketsPage());
     await tester.pump();
 
-    expect(find.byType(V3EmptyState), findsOneWidget);
+    // Cached tickets stay visible on a failed refresh: the failure is named
+    // inline with a retry instead of blanking the list (offline-first).
+    expect(find.textContaining('工单服务暂不可用'), findsOneWidget);
     expect(find.byIcon(AppIcons.error), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
 
     // The page's mount-time refresh already ran once; the retry adds another.
     final before = controller.refreshTicketsCalls;

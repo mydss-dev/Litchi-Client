@@ -1,0 +1,10 @@
+{
+  "config_version": 1,
+  "panel_type": "xboard",
+  "api_base_list": ["https://api-xiao.top"],
+  "api_prefix": "/api/v1",
+  "invite_url_base": "https://litchia.cfd",
+  "panel_features": {
+    "telegram": false
+  }
+}

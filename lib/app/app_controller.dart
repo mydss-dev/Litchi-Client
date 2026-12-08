@@ -305,6 +305,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   int? get expiredAt => _subscription.expiredAt;
   String? get dataLoadError => _dataLoadError;
   bool get isInitialLoading => _isInitialLoading;
+  bool get isRefreshingData => _dataRefreshInFlight;
   bool get hasAccountSummary => _hasAccountSummary;
   bool get hasConfirmedNoPlan => _confirmedNoPlan && !hasPlan;
   String get currencySymbol => _wallet.currencySymbol;
@@ -426,7 +427,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     final sw = Stopwatch()..start();
     try {
       _dataLoadError = null;
-      await _loadAllData(sessionEpoch);
+      // Watchdog: a hung socket (no bytes, no exception) would otherwise pin
+      // the initial skeleton forever. TimeoutException classifies as network.
+      await _loadAllData(sessionEpoch)
+          .timeout(const Duration(seconds: 20));
       if (!_isSessionCurrent(sessionEpoch)) return;
       // Keep any partial-load errors recorded by the snapshot.
       _isInitialLoading = false;
@@ -734,7 +738,14 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       AppConfig.effectiveApiBases,
       forceRebuild: true,
     );
-    if (!isPageEnabled(_page)) _page = AppPage.dashboard;
+    // A page whose features just got closed server-side would otherwise be
+    // stranded, so the shell falls back to 连接. Shop is the exception: it owns
+    // a permanent tab in the compact bar, so it is always reachable and renders
+    // its own unavailable state — teleporting the user out of the page they are
+    // reading (mid-purchase, typically) is worse than showing the state there.
+    if (_page != AppPage.shop && !isPageEnabled(_page)) {
+      _page = AppPage.dashboard;
+    }
     unawaited(refreshRegisterConfigCache());
     unawaited(_checkForUpdate());
     notifyListeners();
@@ -753,8 +764,13 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Shop stays navigable while its feature is off: its tab is permanent in
+  /// the compact bar, and the page itself explains that plans are unavailable.
+  /// Every other restricted destination remains unreachable without its flag —
+  /// those have no permanent entry point, so allowing the call would only land
+  /// the user on a page the shell gives them no way to be on.
   void goToPage(AppPage page) {
-    if (!isPageEnabled(page) || _page == page) return;
+    if ((page != AppPage.shop && !isPageEnabled(page)) || _page == page) return;
     _page = page;
     notifyListeners();
   }
@@ -1015,7 +1031,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     _dataLoadError = null;
     notifyListeners();
     try {
-      await _loadAllData(sessionEpoch);
+      // Same watchdog as the auto-login refresh: a dead connection must not
+      // strand pages on their skeletons.
+      await _loadAllData(sessionEpoch)
+          .timeout(const Duration(seconds: 20));
       if (!_isSessionCurrent(sessionEpoch)) return;
       // Do not erase a genuine partial-load warning from _applySnapshot.
     } catch (e) {
@@ -1037,6 +1056,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       }
     } finally {
       _dataRefreshInFlight = false;
+      if (!_disposed) notifyListeners();
     }
     notifyListeners();
   }

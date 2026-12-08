@@ -31,7 +31,7 @@ class V3MorePage extends StatelessWidget {
     final items = enabledNavItems(kMobileMore);
     return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: V3MobileDesign.pageInsets,
+      padding: V3MobileDesign.secondaryInsets(context),
       child: V3WaveColumn(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

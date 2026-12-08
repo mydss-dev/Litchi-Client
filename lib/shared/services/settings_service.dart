@@ -62,10 +62,14 @@ abstract final class SettingsService {
         p.getString(_key('network_mode')),
       ),
       dnsMode: DnsMode.fromStorageKey(p.getString(_key('dns_mode'))),
-      themeMode: switch (p.getString(_key('theme_mode')) ?? 'light') {
+      // Follow the system appearance until the user picks something else.
+      // A first run that hard-codes light ignores Android's night mode and
+      // flashes the wrong palette on every launch until the user finds 设置.
+      themeMode: switch (p.getString(_key('theme_mode')) ?? 'system') {
         'dark' => ThemeMode.dark,
+        'light' => ThemeMode.light,
         'system' => ThemeMode.system,
-        _ => ThemeMode.light,
+        _ => ThemeMode.system,
       },
       wasConnected: p.getBool(_key('was_connected')) ?? false,
       lastNodeId: p.getString(_key('last_node_id')) ?? '',

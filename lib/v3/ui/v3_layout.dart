@@ -74,7 +74,7 @@ class V3WorkspaceCard extends StatelessWidget {
 /// The entrance animation a workspace page is running right now, provided by
 /// the shell while the page surfaces from its Offstage stack. Cards hang
 /// [V3Entrance]s off this one clock: a single timeline, staggered intervals
-/// -- DLSS5's `.t2-panel > *` cascade (60ms a step) instead of every card
+/// -- a short cascade instead of every card
 /// carrying its own controller.
 class V3PageEntrance extends InheritedWidget {
   const V3PageEntrance({
@@ -91,10 +91,7 @@ class V3PageEntrance extends InheritedWidget {
 }
 
 /// One card in a page's landing wave: it fades in and rises while the page
-/// entrance runs, [index] steps (60ms each) behind the first card. DLSS5's
-/// signature move -- the page is not one slab that slams in, the content
-/// lands in sequence, the way Fluent's entrance transitions and Apple's
-/// spring-loaded views stage content. Outside a page entrance (dialogs,
+/// entrance runs, [index] steps behind the first card. Outside a page entrance (dialogs,
 /// fallback sheets, tests that mount a page bare) and under reduced motion
 /// it is a passthrough.
 class V3Entrance extends StatefulWidget {
@@ -103,11 +100,9 @@ class V3Entrance extends StatefulWidget {
   final int index;
   final Widget child;
 
-  /// The page clock's window: 420ms of rise plus 60ms of stagger per step,
-  /// capped at eight steps so very long pages still finish inside a second.
-  static const int _totalMs = 900;
-  static const int _riseMs = 420;
-  static const int _stepMs = 60;
+  static const int _totalMs = V3Motion.pageEntranceMs;
+  static const int _riseMs = V3Motion.cardEntranceMs;
+  static const int _stepMs = V3Motion.cardStaggerMs;
 
   /// Stages a page's top-level children into the landing wave: each child
   /// becomes a [V3Entrance] in list order. Pure spacing (a one-dimensional
@@ -163,14 +158,16 @@ class _V3EntranceState extends State<V3Entrance> {
       return;
     }
     _disposeAnim();
-    final startMs = (widget.index * V3Entrance._stepMs)
-        .clamp(0, V3Entrance._totalMs - V3Entrance._riseMs);
+    final startMs = (widget.index * V3Entrance._stepMs).clamp(
+      0,
+      V3Entrance._totalMs - V3Entrance._riseMs,
+    );
     _anim = CurvedAnimation(
       parent: parent,
       curve: Interval(
         startMs / V3Entrance._totalMs,
         (startMs + V3Entrance._riseMs) / V3Entrance._totalMs,
-        curve: V3Motion.spring,
+        curve: V3Motion.ease,
       ),
     );
   }
@@ -189,17 +186,16 @@ class _V3EntranceState extends State<V3Entrance> {
   @override
   Widget build(BuildContext context) {
     final anim = _anim;
-    if (anim == null) return widget.child;
-    // 0.02 of the pane is DLSS5's 14px card lift, scaled; opacity rides the
-    // same interval so the two stay in phase. Interval's endpoint shortcut
-    // returns exactly 1.0 at rest, so settled pixels are identical.
+    // A small card rise shares the fade's interval; the page itself stays put.
     return FadeTransition(
-      opacity: anim,
+      opacity: anim ?? const AlwaysStoppedAnimation(1.0),
       child: SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(0, 0.02),
-          end: Offset.zero,
-        ).animate(anim),
+        position: anim == null
+            ? const AlwaysStoppedAnimation(Offset.zero)
+            : Tween<Offset>(
+                begin: const Offset(0, 0.01),
+                end: Offset.zero,
+              ).animate(anim),
         child: widget.child,
       ),
     );
