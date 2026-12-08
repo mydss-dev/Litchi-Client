@@ -273,7 +273,6 @@ function UpgradePage({ active }: { active: boolean }) {
     <div className="wizard-actions"><span /><Button disabled={!pair || !payload || reading} onClick={() => setStep(1)}>下一步：修改配置<ArrowRight size={15} /></Button></div>
     </>}
     {step === 1 && <>
-    <div className="wizard-heading"><span className="wizard-icon"><FileJson size={22} /></span><h2>修改配置</h2></div>
     {payload && <><Field id="edit-name" label="应用名称"><Input id="edit-name" value={String(payload.app_name || '')} onChange={e => change('app_name', e.target.value)} /></Field>
     <Field id="edit-logo" label="应用图标"><IconPreview url={String(payload.logo_url || '')}><Input id="edit-logo" value={String(payload.logo_url || '')} onChange={e => change('logo_url', e.target.value)} /></IconPreview></Field>
     <Field id="edit-api" label="API 地址"><textarea id="edit-api" className="upgrade-textarea" value={(payload.api_base_list as string[]).join('\n')} onChange={e => change('api_base_list', e.target.value.split('\n'))} placeholder="每行一个 HTTPS 地址" /></Field>
@@ -286,7 +285,6 @@ function UpgradePage({ active }: { active: boolean }) {
     <div className="wizard-actions"><Button variant="ghost" onClick={() => setStep(0)}><ArrowLeft size={15} />返回上一步</Button><Button disabled={!pair || busy || !payload} onClick={() => void publish()}>{busy ? '签名中…' : '下一步：下载与检测'}<ArrowRight size={16} /></Button></div>
     </>}
     {step === 2 && <>
-      <div className="wizard-heading"><span className="wizard-icon"><FileJson size={22} /></span><h2>下载与检测</h2></div>
       <div className="wizard-file"><FileJson size={20} /><div><strong>config.json</strong><p>配置版本 {String(payload?.config_version || '')}</p></div><Button variant="outline" size="sm" disabled={!signedFile} onClick={() => { downloadJson('config.json', signedFile); setDownloadedConfig(true) }}>{downloadedConfig ? '再次下载' : '下载文件'}</Button></div>
       <Separator className="simple-separator" />
       <Field id="upgrade-upload" label="上传后的配置地址"><div className="api-address-item file-input-control"><Input id="upgrade-upload" type="url" value={configUrl} readOnly />{downloadedConfig && active && <SignedFileProbe key={`${configUrl}|${signedFile}|${checkAttempt}`} url={configUrl} expected={signedFile} publicKey={publicKey} onResult={setValid} pollInterval={5000} showStatus={false} />}</div></Field>
