@@ -112,7 +112,8 @@ function SignedFileProbe({ url, expected, publicKey, requiredUrl, onResult }: { 
       try {
         const response = await fetch('/api/check-file', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim(), publicKey, expectedPayload: JSON.parse(expected).payload_b64 }), signal: request.signal, credentials: 'omit', cache: 'no-store' })
         if (!response.ok) throw new Error(`检测服务暂不可用（HTTP ${response.status}）`)
-        const checked: { valid: boolean; message: string } = await response.json()
+        let checked: { valid: boolean; message: string }
+        try { checked = await response.json() } catch { throw new Error('检测服务返回异常，暂时无法验证文件') }
         if (!checked.valid) throw new Error(checked.message || '文件检测失败')
         if (request.signal.aborted) return
         setState('success'); setMessage('文件与签名检测通过'); report.current(true)
@@ -217,8 +218,10 @@ function UpgradePage() {
     setReading(true); setPayload(null); setError(''); setNotice('')
     try {
       const response = await fetch('/api/check-file', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'read-config', url: configUrl.trim(), publicKey }), signal: request.signal, credentials: 'omit', cache: 'no-store' })
-      const result = await response.json()
-      if (!response.ok || !result.valid) throw new Error(result.message || '配置读取失败')
+      if (!response.ok) throw new Error(`配置读取服务暂不可用（HTTP ${response.status}）`)
+      let result
+      try { result = await response.json() } catch { throw new Error('配置读取服务返回异常，暂时无法读取配置') }
+      if (!result?.valid) throw new Error(result?.message || '配置读取失败')
       const envelope = result.envelope
       if (!await crypto.subtle.verify('Ed25519', pair.publicKey, decode(envelope.signature), decode(envelope.payload_b64))) throw new Error('原配置签名与密钥不匹配')
       const data = JSON.parse(new TextDecoder().decode(decode(envelope.payload_b64)))
