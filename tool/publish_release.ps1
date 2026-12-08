@@ -22,14 +22,14 @@ param(
 # signing key (see .github/workflows/publish.yml).
 $ErrorActionPreference = 'Stop'
 $signer = Join-Path $PSScriptRoot 'sign_update_manifest.dart'
-$privateKey = $env:UPDATE_PRIVATE_KEY
-$publicKey = $env:UPDATE_PUBLIC_KEY
+$privateKey = $env:SIGNING_PRIVATE_KEY
+$publicKey = $env:SIGNING_PUBLIC_KEY
 
 if ([string]::IsNullOrWhiteSpace($privateKey)) {
-  throw 'Set UPDATE_PRIVATE_KEY before signing the update manifest.'
+  throw 'Set SIGNING_PRIVATE_KEY before signing the update manifest.'
 }
 if ([string]::IsNullOrWhiteSpace($publicKey)) {
-  throw 'Set UPDATE_PUBLIC_KEY before signing the update manifest.'
+  throw 'Set SIGNING_PUBLIC_KEY before signing the update manifest.'
 }
 if ($privateKey -notmatch '^[A-Za-z0-9_-]+$' -or $publicKey -notmatch '^[A-Za-z0-9_-]+$') {
   throw 'Signing keys must be base64url strings without padding.'

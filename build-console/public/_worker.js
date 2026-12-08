@@ -1,3 +1,5 @@
+import { handleBuild } from './build-api.js'
+
 class CheckError extends Error {
   constructor(code, message) { super(message); this.code = code }
 }
@@ -51,6 +53,11 @@ function bytes(value) {
 }
 export default {
   async fetch(request, env) {
+    if (new URL(request.url).pathname.startsWith('/api/builds')) return handleBuild(request, env, async input => {
+      const response = await this.fetch(new Request(new URL('/api/check-file', request.url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: input.configUrl, publicKey: input.publicKey, expectedPayload: input.expectedPayload }) }), env)
+      const checked = await response.json()
+      if (!checked.valid) throw new Error(checked.message || '配置验证失败')
+    })
     if (new URL(request.url).pathname !== '/api/check-file') return env.ASSETS.fetch(request)
     if (request.method !== 'POST') return json({ valid: false, message: '仅支持 POST' }, 405)
     if (request.headers.get('Origin') && request.headers.get('Origin') !== new URL(request.url).origin) return json({ valid: false, message: '不允许跨站调用' }, 403)

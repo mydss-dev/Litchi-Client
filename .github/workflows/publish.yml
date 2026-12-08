@@ -8,17 +8,17 @@ name: Publish
 #
 # Public values are stored as Repository Variables:
 #   CDN_BASE_URL
-#   UPDATE_PUBLIC_KEY
+#   SIGNING_PUBLIC_KEY
 #
 # Private values used by this workflow are stored as Repository Secrets:
-#   UPDATE_PRIVATE_KEY
+#   SIGNING_PRIVATE_KEY
 #   R2_ACCOUNT_ID
 #   R2_ACCESS_KEY_ID
 #   R2_SECRET_ACCESS_KEY
 #   R2_BUCKET
 #
-# Remote Config uses a separate Ed25519 keypair. Its private key stays local and
-# is never used by this workflow.
+# Config and update manifests share one Ed25519 keypair. Website builds never
+# receive its private seed; this optional automated publisher uses SIGNING_PRIVATE_KEY.
 
 on:
   workflow_dispatch:
@@ -110,33 +110,33 @@ jobs:
         if: steps.resolve.outputs.skip == '0'
         shell: pwsh
         env:
-          UPDATE_PRIVATE_KEY: ${{ secrets.UPDATE_PRIVATE_KEY }}
-          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+          SIGNING_PRIVATE_KEY: ${{ secrets.SIGNING_PRIVATE_KEY }}
+          SIGNING_PUBLIC_KEY: ${{ vars.SIGNING_PUBLIC_KEY }}
         run: |
-          $privKey = [Environment]::GetEnvironmentVariable('UPDATE_PRIVATE_KEY')
-          $pubKey = [Environment]::GetEnvironmentVariable('UPDATE_PUBLIC_KEY')
+          $privKey = [Environment]::GetEnvironmentVariable('SIGNING_PRIVATE_KEY')
+          $pubKey = [Environment]::GetEnvironmentVariable('SIGNING_PUBLIC_KEY')
           if ([string]::IsNullOrWhiteSpace($privKey)) {
-            Write-Output '::error::UPDATE_PRIVATE_KEY (Repository Secret) is missing or empty'
+            Write-Output '::error::SIGNING_PRIVATE_KEY (Repository Secret) is missing or empty'
             exit 1
           }
           if ([string]::IsNullOrWhiteSpace($pubKey)) {
-            Write-Output '::error::UPDATE_PUBLIC_KEY (Repository Variable) is missing or empty'
+            Write-Output '::error::SIGNING_PUBLIC_KEY (Repository Variable) is missing or empty'
             exit 1
           }
           if ($privKey.Length -ne 43) {
-            Write-Output "::error::UPDATE_PRIVATE_KEY must be 43 base64url chars (32-byte Ed25519 key); got $($privKey.Length)"
+            Write-Output "::error::SIGNING_PRIVATE_KEY must be 43 base64url chars (32-byte Ed25519 key); got $($privKey.Length)"
             exit 1
           }
           if ($pubKey.Length -ne 43) {
-            Write-Output "::error::UPDATE_PUBLIC_KEY must be 43 base64url chars (32-byte Ed25519 key); got $($pubKey.Length)"
+            Write-Output "::error::SIGNING_PUBLIC_KEY must be 43 base64url chars (32-byte Ed25519 key); got $($pubKey.Length)"
             exit 1
           }
           if ($privKey -notmatch '^[A-Za-z0-9_-]+$') {
-            Write-Output '::error::UPDATE_PRIVATE_KEY must be base64url without padding (invalid character present)'
+            Write-Output '::error::SIGNING_PRIVATE_KEY must be base64url without padding (invalid character present)'
             exit 1
           }
           if ($pubKey -notmatch '^[A-Za-z0-9_-]+$') {
-            Write-Output '::error::UPDATE_PUBLIC_KEY must be base64url without padding (invalid character present)'
+            Write-Output '::error::SIGNING_PUBLIC_KEY must be base64url without padding (invalid character present)'
             exit 1
           }
 

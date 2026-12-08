@@ -6,23 +6,21 @@ import 'package:flutter/foundation.dart';
 import 'secure_logger.dart';
 import 'signed_payload_verifier.dart';
 
-/// Independent trust root for the signed update manifest (`update.json`).
-///
-/// The update manifest is verified exclusively against [publicKeyBase64Url] and,
-/// during signing-key rotation, [previousPublicKeyBase64Url]. It must NEVER fall
-/// back to the remote-config key — doing so would re-join the two trust roots
-/// that P0-2 separates.
+/// Verifies update.json with the same signing key as remote configuration.
+/// Builds supply a single SIGNING_PUBLIC_KEY for both verification paths.
 abstract final class UpdateManifestVerifier {
   /// Current Ed25519 public key (base64url, unpadded) that verifies the update
-  /// manifest. Set at build time via `--dart-define=UPDATE_PUBLIC_KEY=...`.
+  /// manifest. New builds supply only `--dart-define=SIGNING_PUBLIC_KEY=...`.
   /// Manifest-based updates are disabled until this is a valid 32-byte key.
-  static const publicKeyBase64Url = String.fromEnvironment('UPDATE_PUBLIC_KEY');
+  static const publicKeyBase64Url = String.fromEnvironment(
+    'SIGNING_PUBLIC_KEY',
+  );
 
   /// Previous update-signing Ed25519 public key, accepted alongside
   /// [publicKeyBase64Url] during key rotation. Empty when no rotation is in
   /// progress.
   static const previousPublicKeyBase64Url = String.fromEnvironment(
-    'UPDATE_PREVIOUS_PUBLIC_KEY',
+    'SIGNING_PREVIOUS_PUBLIC_KEY',
   );
 
   static const _timeout = Duration(seconds: 5);
@@ -68,8 +66,7 @@ abstract final class UpdateManifestVerifier {
   /// Verifies a signed manifest [body] against [publicKeysBase64Url] (defaults
   /// to the compiled update-signing trust keys).
   ///
-  /// Exposed for tests to lock in trust-domain isolation: an update manifest
-  /// must verify only with the update-signing key, never the remote-config key.
+  /// Tests may provide explicit keys; production uses only the unified signing key.
   @visibleForTesting
   static Future<Map<String, dynamic>?> verifyAndParse(
     String body, {

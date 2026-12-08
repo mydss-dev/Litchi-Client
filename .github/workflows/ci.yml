@@ -77,8 +77,7 @@ jobs:
 
           $cdnBase = "${{ vars.CDN_BASE_URL }}".Trim()
           $configUrl = if ($cdnBase) { $cdnBase.TrimEnd('/') + '/config.json' } else { '' }
-          $configKey = "${{ vars.CONFIG_PUBLIC_KEY }}"
-          $updateKey = "${{ vars.UPDATE_PUBLIC_KEY }}"
+          $configKey = "${{ vars.SIGNING_PUBLIC_KEY }}"
 
           if ("${{ github.ref }}" -like 'refs/tags/v*') {
             if ([string]::IsNullOrWhiteSpace($cdnBase)) {
@@ -88,13 +87,12 @@ jobs:
               throw 'vars.CDN_BASE_URL must be an absolute HTTPS URL'
             }
             if (-not (Test-Ed25519Key $configKey)) {
-              throw 'vars.CONFIG_PUBLIC_KEY must be a 32-byte base64url Ed25519 public key'
+              throw 'vars.SIGNING_PUBLIC_KEY must be a 32-byte base64url Ed25519 public key'
             }
           }
 
           "config_url=$configUrl" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "config_key=$configKey" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "update_key=$updateKey" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Generate brand assets from signed config
         id: branding
@@ -102,7 +100,7 @@ jobs:
         run: |
           $configUrl = "${{ steps.config.outputs.config_url }}".Trim()
           $configKey = "${{ steps.config.outputs.config_key }}".Trim()
-          $prevConfigKey = "${{ vars.CONFIG_PREVIOUS_PUBLIC_KEY }}".Trim()
+          $prevConfigKey = "${{ vars.SIGNING_PREVIOUS_PUBLIC_KEY }}".Trim()
           if ($configUrl -and $configKey) {
             $args = @('run', 'tool/apply_branding.dart', $configUrl, "--public-key=$configKey")
             if ($prevConfigKey) { $args += "--public-key=$prevConfigKey" }
@@ -119,19 +117,15 @@ jobs:
         run: |
           $configUrl = "${{ steps.config.outputs.config_url }}"
           $configKey = "${{ steps.config.outputs.config_key }}"
-          $prevConfigKey = if ("${{ vars.CONFIG_PREVIOUS_PUBLIC_KEY }}") { "${{ vars.CONFIG_PREVIOUS_PUBLIC_KEY }}" } else { "" }
-          $updateKey = "${{ steps.config.outputs.update_key }}"
-          $prevUpdateKey = if ("${{ vars.UPDATE_PREVIOUS_PUBLIC_KEY }}") { "${{ vars.UPDATE_PREVIOUS_PUBLIC_KEY }}" } else { "" }
+          $prevConfigKey = if ("${{ vars.SIGNING_PREVIOUS_PUBLIC_KEY }}") { "${{ vars.SIGNING_PREVIOUS_PUBLIC_KEY }}" } else { "" }
           $version = "${{ github.ref_name }}" -replace '^v', ''
           if ($version -notmatch '^\d+\.\d+\.\d+') { $version = "0.0.0" }
           flutter build windows --release `
             "--build-name=$version" `
             "--dart-define=APP_VERSION=$version" `
             "--dart-define=CONFIG_URL=$configUrl" `
-            "--dart-define=CONFIG_PUBLIC_KEY=$configKey" `
-            "--dart-define=CONFIG_PREVIOUS_PUBLIC_KEY=$prevConfigKey" `
-            "--dart-define=UPDATE_PUBLIC_KEY=$updateKey" `
-            "--dart-define=UPDATE_PREVIOUS_PUBLIC_KEY=$prevUpdateKey"
+            "--dart-define=SIGNING_PUBLIC_KEY=$configKey" `
+            "--dart-define=SIGNING_PREVIOUS_PUBLIC_KEY=$prevConfigKey"
 
       - name: Bundle Windows runtime
         shell: pwsh
@@ -245,8 +239,7 @@ jobs:
           cdn_base="${{ vars.CDN_BASE_URL }}"
           config_url=""
           if [ -n "$cdn_base" ]; then config_url="${cdn_base%/}/config.json"; fi
-          config_key="${{ vars.CONFIG_PUBLIC_KEY }}"
-          update_key="${{ vars.UPDATE_PUBLIC_KEY }}"
+          config_key="${{ vars.SIGNING_PUBLIC_KEY }}"
 
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             if [ -z "$cdn_base" ]; then
@@ -257,14 +250,13 @@ jobs:
               *) echo "::error::vars.CDN_BASE_URL must be an absolute HTTPS URL"; exit 1;;
             esac
             if [ "$(decode_len "$config_key")" != "32" ]; then
-              echo "::error::vars.CONFIG_PUBLIC_KEY must be a 32-byte base64url Ed25519 public key"; exit 1
+              echo "::error::vars.SIGNING_PUBLIC_KEY must be a 32-byte base64url Ed25519 public key"; exit 1
             fi
           fi
 
           {
             echo "config_url=$config_url"
             echo "config_key=$config_key"
-            echo "update_key=$update_key"
           } >> "$GITHUB_OUTPUT"
 
       - name: Build pinned sing-box libbox AAR
@@ -282,7 +274,7 @@ jobs:
         run: |
           config_url="${{ steps.config.outputs.config_url }}"
           config_key="${{ steps.config.outputs.config_key }}"
-          prev_config_key="${{ vars.CONFIG_PREVIOUS_PUBLIC_KEY }}"
+          prev_config_key="${{ vars.SIGNING_PREVIOUS_PUBLIC_KEY }}"
           if [ -n "$config_url" ] && [ -n "$config_key" ]; then
             args=(run tool/apply_branding.dart "$config_url" "--public-key=$config_key")
             if [ -n "$prev_config_key" ]; then args+=("--public-key=$prev_config_key"); fi
@@ -328,11 +320,8 @@ jobs:
         run: |
           config_url="${{ steps.config.outputs.config_url }}"
           config_key="${{ steps.config.outputs.config_key }}"
-          prev_config_key="${{ vars.CONFIG_PREVIOUS_PUBLIC_KEY }}"
-          update_key="${{ steps.config.outputs.update_key }}"
-          prev_update_key="${{ vars.UPDATE_PREVIOUS_PUBLIC_KEY }}"
+          prev_config_key="${{ vars.SIGNING_PREVIOUS_PUBLIC_KEY }}"
           prev_config_key="${prev_config_key:-}"
-          prev_update_key="${prev_update_key:-}"
           version="${GITHUB_REF_NAME#v}"
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then version="0.0.0"; fi
           IFS='.' read -r major minor patch_extra <<< "$version"
@@ -345,10 +334,8 @@ jobs:
             "--build-number=$version_code" \
             "--dart-define=APP_VERSION=$version" \
             "--dart-define=CONFIG_URL=$config_url" \
-            "--dart-define=CONFIG_PUBLIC_KEY=$config_key" \
-            "--dart-define=CONFIG_PREVIOUS_PUBLIC_KEY=$prev_config_key" \
-            "--dart-define=UPDATE_PUBLIC_KEY=$update_key" \
-            "--dart-define=UPDATE_PREVIOUS_PUBLIC_KEY=$prev_update_key"
+            "--dart-define=SIGNING_PUBLIC_KEY=$config_key" \
+            "--dart-define=SIGNING_PREVIOUS_PUBLIC_KEY=$prev_config_key"
           cp build/app/outputs/flutter-apk/app-release.apk \
             "$RUNNER_TEMP/android-universal.apk"
           flutter build apk --release --split-per-abi \
@@ -356,20 +343,16 @@ jobs:
             "--build-number=$version_code" \
             "--dart-define=APP_VERSION=$version" \
             "--dart-define=CONFIG_URL=$config_url" \
-            "--dart-define=CONFIG_PUBLIC_KEY=$config_key" \
-            "--dart-define=CONFIG_PREVIOUS_PUBLIC_KEY=$prev_config_key" \
-            "--dart-define=UPDATE_PUBLIC_KEY=$update_key" \
-            "--dart-define=UPDATE_PREVIOUS_PUBLIC_KEY=$prev_update_key"
+            "--dart-define=SIGNING_PUBLIC_KEY=$config_key" \
+            "--dart-define=SIGNING_PREVIOUS_PUBLIC_KEY=$prev_config_key"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             flutter build appbundle --release \
               "--build-name=$version" \
               "--build-number=$version_code" \
               "--dart-define=APP_VERSION=$version" \
               "--dart-define=CONFIG_URL=$config_url" \
-              "--dart-define=CONFIG_PUBLIC_KEY=$config_key" \
-              "--dart-define=CONFIG_PREVIOUS_PUBLIC_KEY=$prev_config_key" \
-              "--dart-define=UPDATE_PUBLIC_KEY=$update_key" \
-              "--dart-define=UPDATE_PREVIOUS_PUBLIC_KEY=$prev_update_key"
+              "--dart-define=SIGNING_PUBLIC_KEY=$config_key" \
+              "--dart-define=SIGNING_PREVIOUS_PUBLIC_KEY=$prev_config_key"
           fi
 
       - name: Verify the core includes arm64
@@ -469,8 +452,7 @@ jobs:
           cdn_base="${{ vars.CDN_BASE_URL }}"
           config_url=""
           if [ -n "$cdn_base" ]; then config_url="${cdn_base%/}/config.json"; fi
-          config_key="${{ vars.CONFIG_PUBLIC_KEY }}"
-          update_key="${{ vars.UPDATE_PUBLIC_KEY }}"
+          config_key="${{ vars.SIGNING_PUBLIC_KEY }}"
 
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             if [ -z "$cdn_base" ]; then
@@ -481,14 +463,13 @@ jobs:
               *) echo "::error::vars.CDN_BASE_URL must be an absolute HTTPS URL"; exit 1;;
             esac
             if [ "$(decode_len "$config_key")" != "32" ]; then
-              echo "::error::vars.CONFIG_PUBLIC_KEY must be a 32-byte base64url Ed25519 public key"; exit 1
+              echo "::error::vars.SIGNING_PUBLIC_KEY must be a 32-byte base64url Ed25519 public key"; exit 1
             fi
           fi
 
           {
             echo "config_url=$config_url"
             echo "config_key=$config_key"
-            echo "update_key=$update_key"
           } >> "$GITHUB_OUTPUT"
 
       - name: Generate brand assets from signed config
@@ -496,7 +477,7 @@ jobs:
         run: |
           config_url="${{ steps.config.outputs.config_url }}"
           config_key="${{ steps.config.outputs.config_key }}"
-          prev_config_key="${{ vars.CONFIG_PREVIOUS_PUBLIC_KEY }}"
+          prev_config_key="${{ vars.SIGNING_PREVIOUS_PUBLIC_KEY }}"
           if [ -n "$config_url" ] && [ -n "$config_key" ]; then
             args=(run tool/apply_branding.dart "$config_url" "--public-key=$config_key")
             if [ -n "$prev_config_key" ]; then args+=("--public-key=$prev_config_key"); fi
@@ -511,21 +492,16 @@ jobs:
         run: |
           config_url="${{ steps.config.outputs.config_url }}"
           config_key="${{ steps.config.outputs.config_key }}"
-          prev_config_key="${{ vars.CONFIG_PREVIOUS_PUBLIC_KEY }}"
-          update_key="${{ steps.config.outputs.update_key }}"
-          prev_update_key="${{ vars.UPDATE_PREVIOUS_PUBLIC_KEY }}"
+          prev_config_key="${{ vars.SIGNING_PREVIOUS_PUBLIC_KEY }}"
           prev_config_key="${prev_config_key:-}"
-          prev_update_key="${prev_update_key:-}"
           version="${GITHUB_REF_NAME#v}"
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then version="0.0.0"; fi
           flutter build macos --release \
             "--build-name=$version" \
             "--dart-define=APP_VERSION=$version" \
             "--dart-define=CONFIG_URL=$config_url" \
-            "--dart-define=CONFIG_PUBLIC_KEY=$config_key" \
-            "--dart-define=CONFIG_PREVIOUS_PUBLIC_KEY=$prev_config_key" \
-            "--dart-define=UPDATE_PUBLIC_KEY=$update_key" \
-            "--dart-define=UPDATE_PREVIOUS_PUBLIC_KEY=$prev_update_key"
+            "--dart-define=SIGNING_PUBLIC_KEY=$config_key" \
+            "--dart-define=SIGNING_PREVIOUS_PUBLIC_KEY=$prev_config_key"
 
       - name: Bundle sing-box core (universal)
         run: bash tool/bundle_macos_singbox.sh "build/macos/Build/Products/Release/Client.app"

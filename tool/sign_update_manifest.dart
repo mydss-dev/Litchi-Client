@@ -39,13 +39,13 @@ Future<void> main(List<String> args) async {
         exitCode = 64;
         return;
       }
-      final privateKey = Platform.environment['UPDATE_PRIVATE_KEY'];
-      final publicKey = Platform.environment['UPDATE_PUBLIC_KEY'];
+      final privateKey = Platform.environment['SIGNING_PRIVATE_KEY'];
+      final publicKey = Platform.environment['SIGNING_PUBLIC_KEY'];
       if (privateKey == null ||
           privateKey.isEmpty ||
           publicKey == null ||
           publicKey.isEmpty) {
-        stderr.writeln('Set UPDATE_PRIVATE_KEY and UPDATE_PUBLIC_KEY.');
+        stderr.writeln('Set SIGNING_PRIVATE_KEY and SIGNING_PUBLIC_KEY.');
         exitCode = 64;
         return;
       }
@@ -69,6 +69,6 @@ Usage:
   dart run tool/sign_update_manifest.dart sign <payload.json> <private_key> <public_key>
   dart run tool/sign_update_manifest.dart sign-env <payload.json>
 
-sign-env reads UPDATE_PRIVATE_KEY and UPDATE_PUBLIC_KEY.
+sign-env reads SIGNING_PRIVATE_KEY and SIGNING_PUBLIC_KEY.
 ''');
 }

@@ -1,0 +1,38 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { handleBuild } from './public/build-api.js'
+const env = { BUILD_GITHUB_TOKEN: 'server-only-token', BUILD_ACCESS_TOKEN: 'access-test', BUILD_REPOSITORY: 'owner/repo' }
+const req = (path, options = {}) => new Request('https://console.example' + path, { ...options, headers: { Authorization: 'Bearer access-test', ...options.headers } })
+test('fails closed when credentials missing', async () => assert.equal((await handleBuild(req('/api/builds'), {}, () => {})).status, 503))
+test('rejects wrong password and foreign origin', async () => {
+  assert.equal((await handleBuild(req('/api/builds', { headers: { Authorization: 'Bearer wrong' } }), env, () => {})).status, 401)
+  assert.equal((await handleBuild(req('/api/builds', { headers: { Origin: 'https://other.example' } }), env, () => {})).status, 403)
+})
+test('rejects private keys in request', async () => {
+  const response = await handleBuild(req('/api/builds', { method: 'POST', body: JSON.stringify({ privateKey: 'never-send' }) }), env, () => {})
+  assert.equal(response.status, 400)
+  assert.match((await response.json()).message, /私钥/)
+})
+test('dispatches verified config only, deduplicates and returns real artifact state', async () => {
+  const original = globalThis.fetch
+  const input = { requestId: '12345678-1234-1234-1234-123456789abc', configUrl: 'https://cdn.example/config.json', publicKey: 'A'.repeat(43), expectedPayload: Buffer.from(JSON.stringify({app_name:'Client',config_version:1})).toString('base64url'), platforms: ['windows'] }
+  let verified = false, dispatches = 0
+  globalThis.fetch = async (url, options) => {
+    assert.equal(options.headers.Authorization, 'Bearer server-only-token')
+    if (url.endsWith('/dispatches')) { dispatches++; const body = JSON.parse(options.body); assert.equal(body.inputs.public_key, input.publicKey); assert.equal(body.inputs.config_url, input.configUrl); return new Response(null, {status:204}) }
+    return Response.json({workflow_runs:[]})
+  }
+  try {
+    assert.equal((await handleBuild(req('/api/builds',{method:'POST',body:JSON.stringify(input)}),env,async () => {verified=true})).status,202)
+    assert.equal(verified,true); assert.equal(dispatches,1)
+    globalThis.fetch = async url => url.includes('/artifacts') ? Response.json({artifacts:[{id:7,name:'console-windows-' + input.requestId,expired:false,size_in_bytes:100}]}) : Response.json({workflow_runs:[{id:9,display_title:'console:' + input.requestId,status:'completed',conclusion:'success'}]})
+    const state=await (await handleBuild(req('/api/builds/' + input.requestId),env,()=>{})).json()
+    assert.equal(state.conclusion,'success'); assert.equal(state.artifacts[0].platform,'windows')
+    assert.equal((await handleBuild(req('/api/builds',{method:'POST',body:JSON.stringify(input)}),env,()=>{})).status,202)
+    assert.equal(dispatches,1)
+  } finally { globalThis.fetch=original }
+})
+test('does not dispatch when config verification fails', async () => {
+  const response=await handleBuild(req('/api/builds',{method:'POST',body:JSON.stringify({requestId:'12345678-1234-1234-1234-123456789abc',configUrl:'https://cdn.example/config.json',publicKey:'A'.repeat(43),expectedPayload:'e30',platforms:['android']})}),env,async()=>{throw new Error('signature mismatch')})
+  assert.equal(response.status,400)
+})

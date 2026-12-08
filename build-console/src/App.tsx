@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, CircleCheck, CircleX, Clock3, LoaderCircle, ChevronDown, Circle, FileJson, Image, KeyRound, Layers3, LockKeyhole, Monitor, Moon, Plus, ShieldCheck, Smartphone, Sun, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, CircleCheck, CircleX, Clock3, LoaderCircle, ChevronDown, FileJson, Image, KeyRound, Layers3, LockKeyhole, Monitor, Moon, Plus, ShieldCheck, Smartphone, Sun, Trash2 } from 'lucide-react'
 import { Popover } from '@base-ui/react/popover'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -10,6 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
 import { Separator } from '@/components/ui/separator'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { BuildJob } from './BuildJob'
 import { initialConfig, isHttps, normalizeConfig, validateConfig } from './build-config'
 import type { BuildConfig, Platform } from './build-config'
 
@@ -321,6 +322,7 @@ export default function App() {
   const [savedKeys, setSavedKeys] = useState(false)
   const [showPrivate, setShowPrivate] = useState(false)
   const [configValid, setConfigValid] = useState(false)
+  const [buildReady, setBuildReady] = useState(false)
   function selectKeyMode(mode: 'new' | 'existing') {
     if (mode === keyMode) return
     keyOperation.current++
@@ -367,6 +369,7 @@ export default function App() {
   useEffect(() => { document.documentElement.classList.toggle('dark', dark) }, [dark])
   function update<K extends keyof BuildConfig>(key: K, value: BuildConfig[K]) {
     setGenerated(null)
+    setBuildReady(false)
     setConfigValid(false)
     setDownloaded([])
     setSavedKeys(false)
@@ -407,7 +410,7 @@ export default function App() {
   return <div className="simple-app">
     <header className="simple-header"><a href="#" className="simple-brand" onClick={e => { e.preventDefault(); window.scrollTo({ top: 0 }) }}><span><Layers3 size={20} /></span>Litchi Build</a><nav className="site-nav" aria-label="主导航" style={{ '--nav-index': ['build', 'upgrade', 'features', 'about'].indexOf(page) } as React.CSSProperties}><span className="site-nav-pill" aria-hidden="true" />{[['build', '开始打包'], ['upgrade', '更新配置'], ['features', '功能介绍'], ['about', '关于项目']].map(([id, title]) => <button type="button" key={id} aria-current={page === id ? 'page' : undefined} onClick={() => { setPage(id); window.scrollTo({ top: 0 }) }}>{title}</button>)}</nav><Button variant="ghost" size="icon" onClick={() => setDark(!dark)} aria-label="切换深浅主题">{dark ? <Sun size={18} /> : <Moon size={18} />}</Button></header>
     <main className="simple-main"><section hidden={page !== 'build'}><div className="simple-title"><h1>打包你的客户端</h1><p>配置应用，保存密钥，检测文件，最后生成安装包。</p></div>
-    <nav className="wizard-nav" aria-label="打包步骤"><ol>{stepTitles.map((title, i) => { const completed = i === 0 && !!result || i === 1 && !!generated && savedKeys; const reachable = i === 0 || i === 1 && !!result || i === 2 && !!generated && savedKeys || i === step; return <li key={title} className={i === step ? 'is-current' : completed ? 'is-complete' : ''}><button type="button" disabled={!reachable} onClick={() => go(i)} aria-current={i === step ? 'step' : undefined} aria-label={`${title}${completed ? '，已完成' : i === step ? '，当前步骤' : !reachable ? '，尚未完成前置步骤' : ''}`}><span>{completed && i !== step ? <Check size={15} /> : i + 1}</span><strong>{title}</strong></button></li> })}</ol></nav>
+    <nav className="wizard-nav" aria-label="打包步骤"><ol>{stepTitles.map((title, i) => { const completed = i === 0 && !!result || i === 1 && !!generated && savedKeys || i === 2 && configValid || i === 3 && buildReady; const reachable = i === 0 || i === 1 && !!result || i === 2 && !!generated && savedKeys || i === 3 && !!generated && savedKeys || i === 4 && buildReady || i === step; return <li key={title} className={i === step ? 'is-current' : completed ? 'is-complete' : ''}><button type="button" disabled={!reachable} onClick={() => go(i)} aria-current={i === step ? 'step' : undefined} aria-label={`${title}${completed ? '，已完成' : i === step ? '，当前步骤' : !reachable ? '，尚未完成前置步骤' : ''}`}><span>{completed && i !== step ? <Check size={15} /> : i + 1}</span><strong>{title}</strong></button></li> })}</ol></nav>
     <div ref={stepRef} tabIndex={-1} className="wizard-content" key={step}>
     {step === 0 && <Card className="simple-form-card"><CardContent><form onSubmit={e => { e.preventDefault(); submit() }} noValidate>
       <div className="simple-section-heading"><h2>品牌配置</h2><span>名称与图标</span></div>
@@ -454,20 +457,10 @@ export default function App() {
       <Field id="config-url" label="配置文件地址"><div className="api-address-item file-input-control"><Input id="config-url" type="url" value={configUrl} placeholder="https://example.com/config.json" onChange={e => { setConfigUrl(e.target.value); setConfigValid(false) }} />{generated && <SignedFileProbe key={`${configUrl}|${generated.keys.publicKey}`} url={configUrl} expected={generated.configFile} publicKey={generated.keys.publicKey} onResult={setConfigValid} />}</div></Field>
       <div className="wizard-actions"><Button variant="ghost" onClick={() => go(1)}><ArrowLeft size={15} />返回上一步</Button><Button variant="ghost" onClick={() => go(3)}>跳过检测，进入下一步</Button><Button disabled={!configValid} onClick={() => go(3)}>下一步：构建<ArrowRight size={15} /></Button></div>
     </CardContent></Card>}
-    {step === 3 && <Card className="simple-form-card"><CardContent>
-      <div className="wizard-heading"><span className="wizard-icon"><Layers3 size={22} /></span><h2>构建与下载</h2><p>构建完成后，在这里下载各平台安装包。</p></div>
-      <div className="wizard-build-lock"><LockKeyhole size={19} /><div><strong>{configValid ? '文件检测已通过' : '已跳过检测，文件尚未验证'}</strong><p>构建服务尚未接通，尚未创建构建任务。</p></div></div>
-      <div className="wizard-build-summary"><strong>{result?.app_name || config.app_name}</strong><span>版本待构建确定</span></div>
-      <Button className="wizard-full-button" disabled>开始构建<ArrowRight size={16} /></Button>
-      <div className="wizard-build-stages" aria-label="构建进度">{['等待提交', '打包中', '可下载'].map((text, i) => <span key={text}><Circle size={13} />{text}{i < 2 && <ArrowRight size={13} />}</span>)}</div>
-      <Separator className="simple-separator" />
-      <div className="simple-section-heading"><h2>安装包下载</h2><span>尚无生成文件</span></div>
-      {platforms.filter(p => (result || config).platforms.includes(p.id)).map(({ id, name, ext, icon: Icon }) => <div key={id} className="simple-result-file"><Icon size={21} /><div><strong>{name} 安装包</strong><p>{(result || config).app_name}{ext}</p></div><Button variant="outline" disabled><ArrowDownToLine size={15} />等待构建</Button></div>)}
-      <p className="simple-hint">最终更新配置中的下载地址、文件大小与校验值，以实际构建产物为准。</p>
-      <div className="wizard-actions"><Button variant="ghost" onClick={() => go(2)}><ArrowLeft size={15} />返回上传检测</Button>{result?.update_enabled && <Button disabled={!generated} onClick={() => go(4)}>下一步：更新配置<ArrowRight size={15} /></Button>}</div>
-    </CardContent></Card>}
     {step === 4 && generated && result?.update_enabled && <><UpdateSetup keys={generated.keys} targets={result.platforms} configUrl={configUrl} /><div className="wizard-actions"><Button variant="ghost" onClick={() => go(3)}><ArrowLeft size={15} />返回构建</Button></div></>}
-    </div></section>
+    </div>
+    {generated && result && <div hidden={step !== 3}><Card className="simple-form-card"><CardContent><div className="wizard-heading"><h2>构建与下载</h2><p>提交真实构建任务，完成后下载安装包。</p></div><BuildJob configUrl={configUrl} publicKey={generated.keys.publicKey} configFile={generated.configFile} targets={result.platforms} verified={configValid} onComplete={setBuildReady} /><div className="wizard-actions"><Button variant="ghost" onClick={() => go(2)}>返回上传检测</Button>{result.update_enabled && <Button disabled={!buildReady} onClick={() => go(4)}>下一步：更新配置</Button>}</div></CardContent></Card></div>}
+    </section>
     <section hidden={page !== 'upgrade'}><UpgradePage active={page === 'upgrade'} /></section>
     <section hidden={page !== 'features'}><div className="simple-title"><h1>功能介绍</h1><p>你的品牌，你的配置，你的客户端。</p></div><Card className="simple-form-card"><CardContent className="info-content"><h2>品牌与面板</h2><p>自定义应用名称、图标和头像，支持 Xiao-V2Board、V2Board 与 Xboard，可配置多个 API 地址。</p><h2>多平台打包</h2><p>目标平台包含 Windows、Android、macOS。网站真实构建服务仍在接入中。</p><h2>配置热更新</h2><p>使用原密钥签署新的 config.json，替换原地址文件。无需重新安装即可更新支持的远程配置，不能替换客户端程序代码。</p><h2>客户端升级</h2><p>新版安装包发布后，生成并签署 update.json。客户端开启更新检查后，从配置同目录读取并验证更新信息。</p><h2>本地签名</h2><p>私钥仅在当前页面内存中使用，不上传服务器。配置与更新文件共用一组 Ed25519 密钥。</p></CardContent></Card></section>
     <section hidden={page !== 'about'}><div className="simple-title"><h1>关于项目</h1><p>Litchi Build · 客户端自助打包工具</p></div><Card className="simple-form-card"><CardContent className="info-content"><h2>让配置与交付更直接</h2><p>为 Litchi 客户端配置品牌与面板，生成签名文件，并管理后续配置与版本更新。</p><h2>更新由你决定</h2><p>配置地址、签名密钥和版本发布由使用者控制。项目源码的修复需要重新构建对应客户端，才会进入安装包。</p><h2>当前进度</h2><p>已提供本地签名与文件检测。构建任务和产物发布尚未接通，不会生成虚假的安装包或下载结果。</p></CardContent></Card></section>

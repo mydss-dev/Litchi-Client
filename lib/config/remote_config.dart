@@ -12,35 +12,37 @@ import '../shared/services/signed_payload_verifier.dart';
 /// Fetches brand/API config from OSS and applies it to [AppConfig].
 ///
 /// Configuration is supplied at build time via `--dart-define=CONFIG_URL`
-/// and `--dart-define=CONFIG_PUBLIC_KEY`; there is nothing to edit in this
+/// and `--dart-define=SIGNING_PUBLIC_KEY`; there is nothing to edit in this
 /// file.
 abstract final class RemoteConfigService {
   /// Self-hosted setup: pass these at build time via
-  /// --dart-define=CONFIG_URL=... --dart-define=CONFIG_PUBLIC_KEY=...
+  /// --dart-define=CONFIG_URL=... --dart-define=SIGNING_PUBLIC_KEY=...
   ///
   /// [configUrl] is the HTTPS URL of the signed remote config (`config.json`),
   /// which lives at the R2 bucket root alongside `update.json`. The client
   /// derives the update-manifest URL as its sibling of [configUrl].
   ///
   /// [publicKeyBase64Url] is the Ed25519 public key (base64url, unpadded) that
-  /// verifies the remote config only — never the update manifest. Both the URL
-  /// and the key must be set for remote config to be enabled; a missing or
+  /// verifies both remote configuration and update manifests in unified mode.
+  /// Both the URL and the key must be set for remote config to be enabled; a missing or
   /// invalid key disables it entirely (fail closed).
   ///
   /// Generate the keypair once with:
   ///   dart run tool/sign_remote_config.dart generate
   ///
-  /// Store the public key in a CI variable (CONFIG_PUBLIC_KEY) and keep
+  /// Store the public key in a CI variable (SIGNING_PUBLIC_KEY) and keep
   /// the private key offline.
   static const configUrl = String.fromEnvironment('CONFIG_URL');
-  static const publicKeyBase64Url = String.fromEnvironment('CONFIG_PUBLIC_KEY');
+  static const publicKeyBase64Url = String.fromEnvironment(
+    'SIGNING_PUBLIC_KEY',
+  );
 
   /// Previous Ed25519 public key, accepted alongside [publicKeyBase64Url]
   /// during key rotation so configs signed with the outgoing key keep verifying
   /// while new releases (which bake in the incoming key) roll out. Empty when
   /// no rotation is in progress.
   static const previousPublicKeyBase64Url = String.fromEnvironment(
-    'CONFIG_PREVIOUS_PUBLIC_KEY',
+    'SIGNING_PREVIOUS_PUBLIC_KEY',
   );
 
   // ── Internal settings ─────────────────────────────────────────────────────
