@@ -94,15 +94,20 @@ type ProbeState = 'idle' | 'loading' | 'success' | 'error'
 function ProbeStatus({ state, message, endpoint }: { state: ProbeState; message: string; endpoint?: string }) {
   return <Popover.Root><Popover.Trigger openOnHover delay={150} closeDelay={120} type="button" className={`api-inline-status api-status-${state}`} aria-label={message}><span role="status" aria-label={message}>{state === 'loading' ? <LoaderCircle size={17} className="api-status-spinner" /> : state === 'success' ? <CircleCheck size={17} /> : state === 'error' ? <CircleX size={17} /> : <Clock3 size={17} />}</span></Popover.Trigger><Popover.Portal><Popover.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={12} className="api-error-positioner"><Popover.Popup className="api-error-popup"><Popover.Title className="api-error-title">{message}</Popover.Title>{endpoint && <code>{endpoint}</code>}</Popover.Popup></Popover.Positioner></Popover.Portal></Popover.Root>
 }
-function SignedFileProbe({ url, expected, publicKey, requiredUrl, onResult }: { url: string; expected: string; publicKey: string; requiredUrl?: string; onResult: (valid: boolean) => void }) {
+function SignedFileProbe({ url, expected, publicKey, requiredUrl, onResult, pollInterval = 0 }: { url: string; expected: string; publicKey: string; requiredUrl?: string; onResult: (valid: boolean) => void; pollInterval?: number }) {
   const [state, setState] = useState<ProbeState>('idle')
   const [message, setMessage] = useState('等待填写文件地址')
   const report = useRef(onResult)
   useEffect(() => { report.current = onResult }, [onResult])
   useEffect(() => {
-    const request = new AbortController()
+    let request = new AbortController()
     let timeout: number | undefined
-    const timer = window.setTimeout(async () => {
+    let retry: number | undefined
+    let stopped = false
+    const check = async () => {
+      if (stopped) return
+      request = new AbortController()
+      let passed = false
       report.current(false)
       if (!url.trim()) { setState('idle'); setMessage('等待填写文件地址'); return }
       if (!isHttps(url.trim())) { setState('error'); setMessage('请填写 HTTPS 文件直链'); return }
@@ -116,14 +121,19 @@ function SignedFileProbe({ url, expected, publicKey, requiredUrl, onResult }: { 
         try { checked = await response.json() } catch { throw new Error('检测服务返回异常，暂时无法验证文件') }
         if (!checked.valid) throw new Error(checked.message || '文件检测失败')
         if (request.signal.aborted) return
+        passed = true
         setState('success'); setMessage('文件与签名检测通过'); report.current(true)
       } catch (error) {
         if (request.signal.aborted && timeout === undefined) return
         setState('error'); setMessage(request.signal.aborted ? '文件请求超时' : error instanceof TypeError ? '无法连接检测服务，尚未验证文件' : error instanceof Error ? error.message : '文件检测失败')
-      } finally { window.clearTimeout(timeout) }
-    }, 900)
-    return () => { window.clearTimeout(timer); window.clearTimeout(timeout); timeout = undefined; request.abort() }
-  }, [url, expected, publicKey, requiredUrl])
+      } finally {
+        window.clearTimeout(timeout)
+        if (!stopped && !passed && pollInterval > 0) retry = window.setTimeout(() => void check(), pollInterval)
+      }
+    }
+    const timer = window.setTimeout(() => void check(), 900)
+    return () => { stopped = true; window.clearTimeout(timer); window.clearTimeout(retry); window.clearTimeout(timeout); timeout = undefined; request.abort() }
+  }, [url, expected, publicKey, requiredUrl, pollInterval])
   return <ProbeStatus state={state} message={message} endpoint={state === 'error' ? url : undefined} />
 }
 function IconPreview({ url, children }: { url: string; children: ReactNode }) {
@@ -169,7 +179,7 @@ function UpdateSetup({ keys, targets, configUrl }: { keys: SigningKeys; targets:
   const requiredUrl = isHttps(configUrl) ? new URL('update.json', configUrl).href : ''
   return <Card className="simple-form-card"><CardContent><div className="wizard-heading"><h2>生成更新配置</h2><p>填写所选平台的安装包链接，签名后上传 update.json。</p></div><p className="simple-hint">真实构建尚未接通，当前需填写实际版本及校验值；接通后由构建结果带入。</p><Field id="setup-version" label="安装包版本"><Input id="setup-version" value={version} placeholder="1.2.3" onChange={e => { changed(); setVersion(e.target.value) }} /></Field>{platforms.filter(p => targets.includes(p.id)).map(p => <div key={p.id} className="release-platform"><h3>{p.name}</h3><Field id={`setup-url-${p.id}`} label="下载链接"><Input id={`setup-url-${p.id}`} value={urls[p.id] || ''} placeholder={`https://example.com/client${p.ext}`} onChange={e => { changed(); setUrls(v => ({ ...v, [p.id]: e.target.value })) }} /></Field><Field id={`setup-hash-${p.id}`} label="SHA256"><Input id={`setup-hash-${p.id}`} value={hashes[p.id] || ''} placeholder="安装包的64位 SHA256" onChange={e => { changed(); setHashes(v => ({ ...v, [p.id]: e.target.value })) }} /></Field></div>)}{error && <p className="simple-error" role="alert">{error}</p>}<Button disabled={busy} className="wizard-full-button" onClick={() => void generate()}>{busy ? '签名中…' : '生成并下载 update.json'}</Button>{file && <Field id="setup-upload" label="上传后的更新配置地址"><div className="api-address-item file-input-control"><Input id="setup-upload" value={url} placeholder={requiredUrl || 'https://example.com/update.json'} onChange={e => { setUrl(e.target.value); setValid(false) }} /><SignedFileProbe key={`${url}|${file}`} url={url} expected={file} publicKey={keys.publicKey} requiredUrl={requiredUrl} onResult={setValid} /></div></Field>}{valid && <p className="simple-hint" role="status">更新配置检测通过</p>}</CardContent></Card>
 }
-function UpgradePage() {
+function UpgradePage({ active }: { active: boolean }) {
   const [step, setStep] = useState(0)
   const [signedFile, setSignedFile] = useState('')
   const [downloadedConfig, setDownloadedConfig] = useState(false)
@@ -244,14 +254,14 @@ function UpgradePage() {
       const currentOperation = operation.current
       const signed = await signJson(payload, pair)
       if (currentOperation !== operation.current) return
-      setSignedFile(signed); setDownloadedConfig(false); setValid(false); setStep(1)
+      setSignedFile(signed); setDownloadedConfig(false); setValid(false); setStep(2)
       setNotice('')
     } catch (e) { setError(e instanceof Error ? e.message : '签名失败') } finally { setBusy(false) }
   }
-  function invalidate() { operation.current++; readRequest.current?.abort(); setSignedFile(''); setValid(false); setStep(0) }
+  function invalidate() { operation.current++; readRequest.current?.abort(); setSignedFile(''); setValid(false) }
   function change(key: string, value: unknown) { invalidate(); setPayload(p => p ? { ...p, [key]: value } : p); setError(''); setNotice('') }
   return <><div className="simple-title"><h1>更新配置</h1><p>沿用原密钥，修改并发布新的客户端配置。</p></div>
-    <nav className="wizard-nav" aria-label="配置更新步骤"><ol>{['填写配置', '生成新配置', '上传与检测'].map((title, i) => <li key={title}><button type="button" aria-current={step === i ? 'step' : undefined} disabled={i > step} onClick={() => setStep(i)}><span>{i + 1}</span>{title}</button></li>)}</ol></nav>
+    <nav className="wizard-nav" aria-label="配置更新步骤"><ol>{['导入与读取', '修改配置', '下载与检测'].map((title, i) => <li key={title}><button type="button" aria-current={step === i ? 'step' : undefined} disabled={i > step} onClick={() => setStep(i)}><span>{i + 1}</span>{title}</button></li>)}</ol></nav>
     <Card className="simple-form-card"><CardContent>
     {step === 0 && <>
     {!pair && <Field id="upgrade-key" label="原密钥备份"><Input id="upgrade-key" type="file" accept=".json,application/json" disabled={loadingKeys} onChange={e => { void loadKeys(e.target.files?.[0]); e.target.value = '' }} /></Field>}
@@ -260,6 +270,10 @@ function UpgradePage() {
     <p className="simple-hint">私钥仅在本页内存中使用，不上传；刷新或关闭页面即清除。</p>
     <Separator className="simple-separator" />
     <Field id="upgrade-config" label="原配置地址"><div className="config-read-control"><Input id="upgrade-config" type="url" value={configUrl} placeholder="https://example.com/config.json" onChange={e => { invalidate(); setConfigUrl(e.target.value); setPayload(null); setError('') }} /><Button variant="outline" disabled={!pair || reading || !isHttps(configUrl.trim())} onClick={() => void loadConfig()}>{reading ? '读取中…' : '读取配置'}</Button></div></Field>
+    <div className="wizard-actions"><span /><Button disabled={!pair || !payload || reading} onClick={() => setStep(1)}>下一步：修改配置<ArrowRight size={15} /></Button></div>
+    </>}
+    {step === 1 && <>
+    <div className="wizard-heading"><span className="wizard-icon"><FileJson size={22} /></span><h2>修改配置</h2></div>
     {payload && <><Field id="edit-name" label="应用名称"><Input id="edit-name" value={String(payload.app_name || '')} onChange={e => change('app_name', e.target.value)} /></Field>
     <Field id="edit-logo" label="应用图标"><IconPreview url={String(payload.logo_url || '')}><Input id="edit-logo" value={String(payload.logo_url || '')} onChange={e => change('logo_url', e.target.value)} /></IconPreview></Field>
     <Field id="edit-api" label="API 地址"><textarea id="edit-api" className="upgrade-textarea" value={(payload.api_base_list as string[]).join('\n')} onChange={e => change('api_base_list', e.target.value.split('\n'))} placeholder="每行一个 HTTPS 地址" /></Field>
@@ -269,18 +283,15 @@ function UpgradePage() {
     <Field id="edit-avatar" label="头像地址" optional><IconPreview url={String(payload.avatar_url || '')}><Input id="edit-avatar" value={String(payload.avatar_url || '')} onChange={e => change('avatar_url', e.target.value)} /></IconPreview></Field>
     <Field id="edit-invite" label="邀请地址" optional><Input id="edit-invite" value={String(payload.invite_url_base || '')} onChange={e => change('invite_url_base', e.target.value)} /></Field>
     </div></details></>}
-    <div className="config-update-submit"><Button className="wizard-full-button" disabled={!pair || busy || !payload} onClick={() => void publish()}>{busy ? '签名中…' : '下一步：生成新配置'}<ArrowRight size={16} /></Button></div>
-    </>}
-    {step === 1 && <>
-      <div className="wizard-heading"><span className="wizard-icon"><FileJson size={22} /></span><h2>保存新的配置文件</h2></div>
-      <div className="simple-section-heading"><h2>需要保存的文件</h2><span>配置版本 {String(payload?.config_version || '')}</span></div>
-      <div className="wizard-file"><FileJson size={20} /><div><strong>config.json</strong><p>签名应用配置，下载后替换原文件。</p></div><Button variant="outline" size="sm" disabled={!signedFile} onClick={() => { downloadJson('config.json', signedFile); setDownloadedConfig(true) }}>{downloadedConfig ? '再次下载' : '下载文件'}</Button></div>
-      <div className="wizard-actions"><Button variant="ghost" onClick={() => setStep(0)}><ArrowLeft size={15} />返回修改</Button><Button disabled={!downloadedConfig} onClick={() => { setStep(2); setValid(false); setCheckAttempt(v => v + 1) }}>下一步：上传检测<ArrowRight size={15} /></Button></div>
+    <div className="wizard-actions"><Button variant="ghost" onClick={() => setStep(0)}><ArrowLeft size={15} />返回上一步</Button><Button disabled={!pair || busy || !payload} onClick={() => void publish()}>{busy ? '签名中…' : '下一步：下载与检测'}<ArrowRight size={16} /></Button></div>
     </>}
     {step === 2 && <>
-      <div className="wizard-heading"><span className="wizard-icon"><ShieldCheck size={22} /></span><h2>上传文件，检测配置</h2><p>将 config.json 替换到原配置地址。</p></div>
-      <Field id="upgrade-upload" label="配置文件地址"><div className="api-address-item file-input-control"><Input id="upgrade-upload" type="url" value={configUrl} readOnly /><SignedFileProbe key={`${configUrl}|${signedFile}|${checkAttempt}`} url={configUrl} expected={signedFile} publicKey={publicKey} onResult={setValid} /></div></Field>
-      <div className="wizard-actions"><Button variant="ghost" onClick={() => setStep(1)}><ArrowLeft size={15} />返回上一步</Button><Button disabled={!valid}><ShieldCheck size={15} />{valid ? '检测通过' : '等待检测通过'}</Button></div>
+      <div className="wizard-heading"><span className="wizard-icon"><FileJson size={22} /></span><h2>下载与检测</h2></div>
+      <div className="wizard-file"><FileJson size={20} /><div><strong>config.json</strong><p>配置版本 {String(payload?.config_version || '')}</p></div><Button variant="outline" size="sm" disabled={!signedFile} onClick={() => { downloadJson('config.json', signedFile); setDownloadedConfig(true) }}>{downloadedConfig ? '再次下载' : '下载文件'}</Button></div>
+      <Separator className="simple-separator" />
+      <Field id="upgrade-upload" label="上传后的配置地址"><div className="api-address-item file-input-control"><Input id="upgrade-upload" type="url" value={configUrl} readOnly />{downloadedConfig && active && <SignedFileProbe key={`${configUrl}|${signedFile}|${checkAttempt}`} url={configUrl} expected={signedFile} publicKey={publicKey} onResult={setValid} pollInterval={5000} />}</div></Field>
+      {valid ? <div className="config-update-success" role="status"><CircleCheck size={22} /><strong>配置更新成功</strong></div> : downloadedConfig ? <p className="simple-hint" role="status">上传替换原文件后自动检测，每次检查间隔 5 秒。</p> : null}
+      <div className="wizard-actions"><Button variant="ghost" onClick={() => { setStep(1); setValid(false); setCheckAttempt(v => v + 1) }}><ArrowLeft size={15} />返回修改</Button></div>
     </>}
     {error && <p className="simple-error" role="alert">{error}</p>}{notice && <p className="simple-hint" role="status">{notice}</p>}
   </CardContent></Card></>
@@ -450,7 +461,7 @@ export default function App() {
     </CardContent></Card>}
     {step === 4 && generated && result?.update_enabled && <><UpdateSetup keys={generated.keys} targets={result.platforms} configUrl={configUrl} /><div className="wizard-actions"><Button variant="ghost" onClick={() => go(3)}><ArrowLeft size={15} />返回构建</Button></div></>}
     </div></section>
-    <section hidden={page !== 'upgrade'}><UpgradePage /></section>
+    <section hidden={page !== 'upgrade'}><UpgradePage active={page === 'upgrade'} /></section>
     <section hidden={page !== 'features'}><div className="simple-title"><h1>功能介绍</h1><p>你的品牌，你的配置，你的客户端。</p></div><Card className="simple-form-card"><CardContent className="info-content"><h2>品牌与面板</h2><p>自定义应用名称、图标和头像，支持 Xiao-V2Board、V2Board 与 Xboard，可配置多个 API 地址。</p><h2>多平台打包</h2><p>目标平台包含 Windows、Android、macOS。网站真实构建服务仍在接入中。</p><h2>配置热更新</h2><p>使用原密钥签署新的 config.json，替换原地址文件。无需重新安装即可更新支持的远程配置，不能替换客户端程序代码。</p><h2>客户端升级</h2><p>新版安装包发布后，生成并签署 update.json。客户端开启更新检查后，从配置同目录读取并验证更新信息。</p><h2>本地签名</h2><p>私钥仅在当前页面内存中使用，不上传服务器。配置与更新文件共用一组 Ed25519 密钥。</p></CardContent></Card></section>
     <section hidden={page !== 'about'}><div className="simple-title"><h1>关于项目</h1><p>Litchi Build · 客户端自助打包工具</p></div><Card className="simple-form-card"><CardContent className="info-content"><h2>让配置与交付更直接</h2><p>为 Litchi 客户端配置品牌与面板，生成签名文件，并管理后续配置与版本更新。</p><h2>更新由你决定</h2><p>配置地址、签名密钥和版本发布由使用者控制。项目源码的修复需要重新构建对应客户端，才会进入安装包。</p><h2>当前进度</h2><p>已提供本地签名与文件检测。构建任务和产物发布尚未接通，不会生成虚假的安装包或下载结果。</p></CardContent></Card></section>
     <footer className="simple-footer">Litchi Build<span>配置你的品牌，交付你的客户端。</span></footer></main>

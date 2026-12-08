@@ -633,6 +633,7 @@ select.upgrade-textarea { min-height: 43px; }
 .simple-field input[data-slot=input][type=file]:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .simple-field input[data-slot=input][type=file]:disabled { cursor: not-allowed; opacity: .5; }
 .simple-field input[data-slot=input][type=file]:disabled::file-selector-button { cursor: not-allowed; }
+.config-update-success { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 18px; margin: 18px 0; border: 1px solid color-mix(in oklch, var(--api-success) 24%, transparent); border-radius: 12px; background: color-mix(in oklch, var(--api-success) 7%, var(--glass-control)); color: var(--api-success); }
 .config-update-submit { margin-top: 24px; }
 .config-update-submit > .wizard-full-button { margin: 0; }
 .key-import-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
