@@ -13,6 +13,9 @@ def run(*args):
     executable = shutil.which(args[0])
     if not executable:
         raise FileNotFoundError('Required build tool not found: ' + args[0])
+    # Dart's hook runner checks the .exe suffix case-sensitively on Windows.
+    if os.name == 'nt' and executable.lower().endswith('.exe'):
+        executable = executable[:-4] + '.exe'
     subprocess.run([executable, *args[1:]], check=True)
 
 
