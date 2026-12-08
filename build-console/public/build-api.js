@@ -13,6 +13,7 @@ export async function handleBuild(request, env, verifyConfig) {
       return response.status === 204 ? null : response.json()
     }
     if (url.pathname === '/api/builds' && request.method === 'POST') {
+      if (!/^https:\/\/[a-z0-9-]+\.r2\.dev\/?$/.test(env.R2_PUBLIC_BASE_URL || '')) return reply({message:'R2 公共下载地址尚未配置，暂不能提交构建。'},503)
       const reader = request.body?.getReader()
       if (!reader) return reply({ message: '缺少构建参数' }, 400)
       let size = 0, text = ''; const decoder = new TextDecoder()
@@ -36,18 +37,31 @@ export async function handleBuild(request, env, verifyConfig) {
     const runs = await api(`/actions/workflows/${workflow}/runs?event=workflow_dispatch&per_page=100`)
     const run = runs.workflow_runs.find(r => r.display_title === `console:${match[1]}`)
     if (!run) return reply({status:'pending',conclusion:null,artifacts:[]})
-    const artifacts = await api(`/actions/runs/${run.id}/artifacts?per_page=100`)
-    const files = artifacts.artifacts.filter(a => !a.expired && /^console-(windows|android|macos)-/.test(a.name))
-    if (match[2]) {
-      const artifact = files.find(a => String(a.id) === match[2])
-      if (!artifact) return reply({message:'产物不存在或已过期。'},404)
-      const redirect = await fetch(`${base}/actions/artifacts/${artifact.id}/zip`, {redirect:'manual',signal:AbortSignal.timeout(15000),headers:{Authorization:`Bearer ${env.BUILD_GITHUB_TOKEN}`,'User-Agent':'Litchi-Build-Console',Accept:'application/vnd.github+json'}})
-      const location = redirect.headers.get('Location')
-      if (redirect.status !== 302 || !location || new URL(location).protocol !== 'https:') throw new Error('无法获取下载地址。')
-      const download = await fetch(location,{signal:AbortSignal.timeout(120000)})
-      if (!download.ok) throw new Error('产物下载失败。')
-      return new Response(download.body,{headers:{'Content-Type':'application/zip','Content-Disposition':`attachment; filename="${artifact.name}.zip"`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
-    }
-    return reply({runId:run.id,status:run.status,conclusion:run.conclusion,artifacts:files.map(a=>({id:a.id,name:a.name,size:a.size_in_bytes,platform:a.name.split('-')[1]}))})
+    const jobs = await api(`/actions/runs/${run.id}/jobs?per_page=100`)
+    const publicBase = (env.R2_PUBLIC_BASE_URL || '').replace(/\/$/, '')
+    if (!/^https:\/\/[a-z0-9-]+\.r2\.dev$/.test(publicBase)) return reply({message:'R2 公共下载地址尚未配置。'},503)
+    const states = await Promise.all(jobs.jobs.filter(j => /^package \((windows|android|macos)\)$/.test(j.name)).map(async j => {
+      const platform = j.name.match(/\((windows|android|macos)\)/)[1]
+      const upload = j.steps?.find(s => s.name === 'Upload verified packages to R2')
+      const packaging = j.steps?.find(s => s.name === 'Package verified channel')
+      const state = {platform, status:j.status, conclusion:j.conclusion, phase:upload?.conclusion === 'failure' ? 'upload_failed' : upload?.status === 'in_progress' ? 'uploading' : packaging?.status === 'in_progress' ? 'building' : j.status === 'completed' ? 'failed' : 'queued', packages:[]}
+      if (upload?.conclusion === 'success') {
+        try {
+          const response = await fetch(`${publicBase}/console/${match[1]}/${platform}/build-manifest.json`, {signal:AbortSignal.timeout(10000),cache:'no-store'})
+          if (!response.ok) throw new Error('manifest unavailable')
+          const manifest = await response.json()
+          if (manifest.request_id !== match[1] || manifest.platform !== platform || !Array.isArray(manifest.packages) || !manifest.packages.length) throw new Error('manifest mismatch')
+          state.packages = manifest.packages.map(p => {
+            if (!/^[A-Za-z0-9._-]+\.(exe|apk|dmg)$/.test(p.filename) || !Number.isSafeInteger(p.size) || p.size <= 0 || !/^[a-f0-9]{64}$/.test(p.sha256)) throw new Error('invalid package')
+            return {name:p.filename,size:p.size,sha256:p.sha256,url:`${publicBase}/console/${match[1]}/${platform}/${encodeURIComponent(p.filename)}`}
+          })
+          state.phase = 'ready'
+        } catch { state.phase = 'verifying' }
+      }
+      return state
+    }))
+    // Legacy GitHub artifact downloads are deliberately disabled, not proxied.
+    if (match[2]) return reply({message:'下载已迁移到 R2，请使用安装包直链。'},410)
+    return reply({runId:run.id,status:run.status,conclusion:run.conclusion,platforms:states,artifacts:states.flatMap(s => s.packages.map((p,i)=>({...p,id:`${s.platform}-${i}`,platform:s.platform})))})
   } catch (error) { return reply({message:error instanceof SyntaxError ? '构建参数不是有效 JSON。' : error.message || '构建请求失败。'},400) }
 }

@@ -27,7 +27,7 @@ test('pinned HTTPS lookup supports single and all-address Node callbacks', async
     assert.equal(checked, 2)
   } finally { https.get = original }
 })
-const env = { BUILD_GITHUB_TOKEN: 'server-only-token', BUILD_REPOSITORY: 'owner/repo' }
+const env = { BUILD_GITHUB_TOKEN: 'server-only-token', BUILD_REPOSITORY: 'owner/repo', R2_PUBLIC_BASE_URL: 'https://pub-test.r2.dev' }
 const req = (path, options = {}) => new Request('https://console.example' + path, options)
 test('fails closed when credentials missing', async () => assert.equal((await handleBuild(req('/api/builds'), {}, () => {})).status, 503))
 test('rejects foreign origin', async () => {
@@ -62,12 +62,35 @@ test('dispatches verified config only, deduplicates and returns real artifact st
   try {
     assert.equal((await handleBuild(req('/api/builds',{method:'POST',body:JSON.stringify(input)}),env,async () => {verified=true})).status,202)
     assert.equal(verified,true); assert.equal(dispatches,1)
-    globalThis.fetch = async url => url.includes('/artifacts') ? Response.json({artifacts:[{id:7,name:'console-windows-' + input.requestId,expired:false,size_in_bytes:100}]}) : Response.json({workflow_runs:[{id:9,display_title:'console:' + input.requestId,status:'completed',conclusion:'success'}]})
+    globalThis.fetch = async (url, options) => {
+      if (url.startsWith(env.R2_PUBLIC_BASE_URL)) {
+        assert.equal(options.headers, undefined, 'GitHub credentials must never reach R2')
+        return Response.json({request_id:input.requestId,platform:'windows',packages:[{filename:'client.exe',size:100,sha256:'a'.repeat(64),url:'https://untrusted.example/ignored'}]})
+      }
+      if (url.includes('/jobs?')) return Response.json({jobs:[{name:'package (windows)',status:'completed',conclusion:'success',steps:[{name:'Upload verified packages to R2',conclusion:'success'}]},{name:'package (macos)',status:'completed',conclusion:'failure',steps:[]}]})
+      return Response.json({workflow_runs:[{id:9,display_title:'console:' + input.requestId,status:'completed',conclusion:'failure'}]})
+    }
     const state=await (await handleBuild(req('/api/builds/' + input.requestId),env,()=>{})).json()
-    assert.equal(state.conclusion,'success'); assert.equal(state.artifacts[0].platform,'windows')
+    assert.equal(state.conclusion,'failure'); assert.equal(state.artifacts[0].platform,'windows')
+    assert.equal(state.artifacts[0].url, `${env.R2_PUBLIC_BASE_URL}/console/${input.requestId}/windows/client.exe`)
+    assert.equal(state.platforms[1].phase,'failed')
+    assert.equal((await handleBuild(req(`/api/builds/${input.requestId}/artifacts/7`),env,()=>{})).status,410)
     assert.equal((await handleBuild(req('/api/builds',{method:'POST',body:JSON.stringify(input)}),env,()=>{})).status,202)
     assert.equal(dispatches,1)
   } finally { globalThis.fetch=original }
+})
+test('requires configured R2 before dispatch', async () => {
+  const response = await handleBuild(req('/api/builds',{method:'POST',body:'{}'}),{...env,R2_PUBLIC_BASE_URL:''},()=>{})
+  assert.equal(response.status,503)
+})
+test('does not expose downloads when uploaded manifest is unavailable', async () => {
+  const original = globalThis.fetch
+  globalThis.fetch = async url => url.startsWith(env.R2_PUBLIC_BASE_URL) ? new Response('',{status:404}) : url.includes('/jobs?') ? Response.json({jobs:[{name:'package (windows)',status:'completed',conclusion:'success',steps:[{name:'Upload verified packages to R2',conclusion:'success'}]}]}) : Response.json({workflow_runs:[{id:1,display_title:'console:12345678-1234-1234-1234-123456789abc',status:'completed',conclusion:'success'}]})
+  try {
+    const state = await (await handleBuild(req('/api/builds/12345678-1234-1234-1234-123456789abc'),env,()=>{})).json()
+    assert.deepEqual(state.artifacts,[])
+    assert.equal(state.platforms[0].phase,'verifying')
+  } finally { globalThis.fetch = original }
 })
 test('does not dispatch when config verification fails', async () => {
   const response=await handleBuild(req('/api/builds',{method:'POST',body:JSON.stringify({requestId:'12345678-1234-1234-1234-123456789abc',configUrl:'https://cdn.example/config.json',publicKey:'A'.repeat(43),expectedPayload:'e30',platforms:['android']})}),env,async()=>{throw new Error('signature mismatch')})

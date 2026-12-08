@@ -187,6 +187,18 @@ function UpdateSetup({ keys, targets, configUrl }: { keys: SigningKeys; targets:
 }
 function UpgradePage({ active }: { active: boolean }) {
   const [step, setStep] = useState(0)
+  const motionRef = useRef<HTMLDivElement>(null)
+  const previousStep = useRef(step)
+  useEffect(() => {
+    const previous = previousStep.current
+    previousStep.current = step
+    if (previous === step || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const animation = motionRef.current?.animate([
+      { opacity: 0, transform: `translateX(${step > previous ? 8 : -8}px)` },
+      { opacity: 1, transform: 'translateX(0)' },
+    ], { duration: 220, easing: 'cubic-bezier(.16,1,.3,1)' })
+    return () => animation?.cancel()
+  }, [step])
   const [signedFile, setSignedFile] = useState('')
   const [downloadedConfig, setDownloadedConfig] = useState(false)
   const [checkAttempt, setCheckAttempt] = useState(0)
@@ -272,7 +284,7 @@ function UpgradePage({ active }: { active: boolean }) {
   function change(key: string, value: unknown) { invalidate(); setPayload(p => p ? { ...p, [key]: value } : p); setError(''); setNotice('') }
   return <><div className="simple-title"><h1>更新配置</h1><p>沿用原密钥，修改并发布新的客户端配置。</p></div>
     <nav className="wizard-nav" aria-label="配置更新步骤"><ol>{['导入与读取', '修改配置', '下载与检测'].map((title, i) => { const completed = i === 0 ? !!pair && !!payload : i === 1 ? !!signedFile : valid; const reachable = i === 0 || i === 1 && !!pair && !!payload || i === 2 && !!signedFile; return <li key={title} className={i === step ? 'is-current' : completed ? 'is-complete' : ''}><button type="button" aria-current={step === i ? 'step' : undefined} disabled={!reachable} onClick={() => setStep(i)}><span>{completed && i !== step ? <Check size={15} /> : i + 1}</span><strong>{title}</strong></button></li> })}</ol></nav>
-    <Card className="simple-form-card"><CardContent>
+    <div ref={motionRef}><Card className="simple-form-card"><CardContent>
     {step === 0 && <>
     {!pair && <Field id="upgrade-key" label="原密钥备份"><Input id="upgrade-key" type="file" accept=".json,application/json" disabled={loadingKeys} onChange={e => { void loadKeys(e.target.files?.[0]); e.target.value = '' }} /></Field>}
     {loadingKeys && <p className="simple-hint" role="status">正在校验原密钥…</p>}
@@ -302,7 +314,7 @@ function UpgradePage({ active }: { active: boolean }) {
       <div className="wizard-actions"><Button variant="ghost" onClick={() => { setStep(1); setValid(false); setCheckingConfig(false); setCheckAttempt(0) }}><ArrowLeft size={15} />返回修改</Button><Button disabled={!downloadedConfig || checkingConfig} onClick={() => { setCheckingConfig(true); setCheckAttempt(v => v + 1) }}>检查是否生效</Button></div>
     </>}
     {error && <p className="simple-error" role="alert">{error}</p>}{notice && <p className="simple-hint" role="status">{notice}</p>}
-  </CardContent></Card></>
+  </CardContent></Card></div></>
 }
 export default function App() {
   const [page, setPage] = useState('build')
@@ -364,7 +376,19 @@ export default function App() {
   }
   const stepTitles = ['填写配置', '密钥与配置', '上传与检测', '构建与下载', ...((result || config).update_enabled ? ['生成更新配置'] : [])]
   const stepRef = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (step > 0) stepRef.current?.focus({ preventScroll: true }) }, [step])
+  const buildPanelRef = useRef<HTMLDivElement>(null)
+  const previousBuildStep = useRef(step)
+  useEffect(() => {
+    if (step > 0) stepRef.current?.focus({ preventScroll: true })
+    const previous = previousBuildStep.current
+    previousBuildStep.current = step
+    if (previous === step || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const animation = (step === 3 ? buildPanelRef.current : stepRef.current)?.animate([
+      { opacity: 0, transform: `translateX(${step > previous ? 8 : -8}px)` },
+      { opacity: 1, transform: 'translateX(0)' },
+    ], { duration: 220, easing: 'cubic-bezier(.16,1,.3,1)' })
+    return () => animation?.cancel()
+  }, [step])
   function go(next: number) { setStep(next); window.scrollTo({ top: 0, behavior: 'instant' }) }
   useEffect(() => { document.documentElement.classList.toggle('dark', dark) }, [dark])
   function update<K extends keyof BuildConfig>(key: K, value: BuildConfig[K]) {
@@ -459,7 +483,7 @@ export default function App() {
     </CardContent></Card>}
     {step === 4 && generated && result?.update_enabled && <><UpdateSetup keys={generated.keys} targets={result.platforms} configUrl={configUrl} /><div className="wizard-actions"><Button variant="ghost" onClick={() => go(3)}><ArrowLeft size={15} />返回构建</Button></div></>}
     </div>
-    {generated && result && <div hidden={step !== 3}><Card className="simple-form-card"><CardContent><div className="wizard-heading"><h2>构建与下载</h2><p>提交真实构建任务，完成后下载安装包。</p></div><BuildJob configUrl={configUrl} publicKey={generated.keys.publicKey} configFile={generated.configFile} targets={result.platforms} verified={configValid} onComplete={setBuildReady} /><div className="wizard-actions"><Button variant="ghost" onClick={() => go(2)}>返回上传检测</Button>{result.update_enabled && <Button disabled={!buildReady} onClick={() => go(4)}>下一步：更新配置</Button>}</div></CardContent></Card></div>}
+    {generated && result && <div ref={buildPanelRef} hidden={step !== 3}><Card className="simple-form-card"><CardContent><BuildJob configUrl={configUrl} publicKey={generated.keys.publicKey} configFile={generated.configFile} targets={result.platforms} verified={configValid} onComplete={setBuildReady} /><div className="wizard-actions"><Button variant="ghost" onClick={() => go(2)}>返回上传检测</Button>{result.update_enabled && <Button disabled={!buildReady} onClick={() => go(4)}>下一步：更新配置</Button>}</div></CardContent></Card></div>}
     </section>
     <section hidden={page !== 'upgrade'}><UpgradePage active={page === 'upgrade'} /></section>
     <section hidden={page !== 'features'}><div className="simple-title"><h1>功能介绍</h1><p>你的品牌，你的配置，你的客户端。</p></div><Card className="simple-form-card"><CardContent className="info-content"><h2>品牌与面板</h2><p>自定义应用名称、图标和头像，支持 Xiao-V2Board、V2Board 与 Xboard，可配置多个 API 地址。</p><h2>多平台打包</h2><p>目标平台包含 Windows、Android、macOS。网站真实构建服务仍在接入中。</p><h2>配置热更新</h2><p>使用原密钥签署新的 config.json，替换原地址文件。无需重新安装即可更新支持的远程配置，不能替换客户端程序代码。</p><h2>客户端升级</h2><p>新版安装包发布后，生成并签署 update.json。客户端开启更新检查后，从配置同目录读取并验证更新信息。</p><h2>本地签名</h2><p>私钥仅在当前页面内存中使用，不上传服务器。配置与更新文件共用一组 Ed25519 密钥。</p></CardContent></Card></section>

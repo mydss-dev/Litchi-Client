@@ -73,7 +73,58 @@ def cleanup_old_releases(client, bucket: str, keep: int = KEEP_RELEASES) -> None
         )
 
 
+def upload_console() -> None:
+    """Publish isolated console packages; never overwrite config or prune releases."""
+    import hashlib
+    import json
+
+    root = Path('console-output')
+    manifest = json.loads((root / 'build-manifest.json').read_text(encoding='utf-8'))
+    request_id = os.environ['CONSOLE_REQUEST_ID']
+    platform = os.environ['CONSOLE_PLATFORM']
+    if not re.fullmatch(r'[0-9a-f-]{36}', request_id) or platform not in ('windows', 'android', 'macos'):
+        raise ValueError('Invalid console upload identity')
+    base = required_env('R2_PUBLIC_BASE_URL').rstrip('/')
+    if not re.fullmatch(r'https://[a-z0-9-]+\.r2\.dev', base):
+        raise ValueError('R2_PUBLIC_BASE_URL must be the public HTTPS r2.dev origin')
+    if manifest['request_id'] != request_id or manifest['platform'] != platform:
+        raise ValueError('Manifest identity mismatch')
+    client = boto3.client('s3', endpoint_url=f"https://{required_env('R2_ACCOUNT_ID')}.r2.cloudflarestorage.com",
+                          aws_access_key_id=required_env('R2_ACCESS_KEY_ID'),
+                          aws_secret_access_key=required_env('R2_SECRET_ACCESS_KEY'), region_name='auto',
+                          config=Config(signature_version='s3v4', retries={'max_attempts': 4}))
+    bucket = required_env('R2_BUCKET')
+    prefix = f'console/{request_id}/{platform}/'
+    packages = manifest['packages']
+    if not packages:
+        raise ValueError('No packages to upload')
+    for package in packages:
+        name = package['filename']
+        if not re.fullmatch(r'[A-Za-z0-9._-]+', name) or not name.endswith(('.exe', '.apk', '.dmg')):
+            raise ValueError('Invalid package filename')
+        path = root / name
+        with path.open('rb') as handle:
+            digest = hashlib.file_digest(handle, 'sha256').hexdigest()
+        if path.stat().st_size != package['size'] or digest != package['sha256']:
+            raise ValueError('Package integrity mismatch')
+        client.upload_file(str(path), bucket, prefix + name, ExtraArgs={
+            'ContentType': 'application/octet-stream', 'CacheControl': 'public, max-age=86400',
+            'ContentDisposition': f'attachment; filename="{name}"', 'Metadata': {'sha256': digest}})
+        head = client.head_object(Bucket=bucket, Key=prefix + name)
+        if head['ContentLength'] != package['size'] or head.get('Metadata', {}).get('sha256') != digest:
+            raise ValueError('Uploaded package verification failed')
+        package['url'] = base + '/' + prefix + quote(name)
+    # Publish readiness last: readers must never see links to incomplete uploads.
+    client.put_object(Bucket=bucket, Key=prefix + 'build-manifest.json',
+                      Body=json.dumps(manifest).encode('utf-8'), ContentType='application/json',
+                      CacheControl='no-store')
+    print(f'Console packages uploaded: {platform}')
+
+
 def main() -> None:
+    if sys.argv[1:] == ['--console']:
+        upload_console()
+        return
     files = [Path(value) for value in sys.argv[1:]]
     if not files:
         raise RuntimeError(
