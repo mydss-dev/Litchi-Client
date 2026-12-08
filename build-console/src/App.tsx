@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, Copy, CircleCheck, CircleX, Clock3, LoaderCircle, ChevronDown, Circle, FileJson, Image, KeyRound, Layers3, LockKeyhole, Monitor, Moon, Plus, ShieldCheck, Smartphone, Sun, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, CircleCheck, CircleX, Clock3, LoaderCircle, ChevronDown, Circle, FileJson, Image, KeyRound, Layers3, LockKeyhole, Monitor, Moon, Plus, ShieldCheck, Smartphone, Sun, Trash2 } from 'lucide-react'
 import { Popover } from '@base-ui/react/popover'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -191,12 +191,7 @@ function UpgradePage({ active }: { active: boolean }) {
   const [signedFile, setSignedFile] = useState('')
   const [downloadedConfig, setDownloadedConfig] = useState(false)
   const [checkAttempt, setCheckAttempt] = useState(0)
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle')
-  useEffect(() => {
-    if (copyState === 'idle') return
-    const timer = window.setTimeout(() => setCopyState('idle'), 2500)
-    return () => window.clearTimeout(timer)
-  }, [copyState])
+  const [checkingConfig, setCheckingConfig] = useState(false)
   const [configUrl, setConfigUrl] = useState('')
   const [valid, setValid] = useState(false)
   const operation = useRef(0)
@@ -267,11 +262,11 @@ function UpgradePage({ active }: { active: boolean }) {
       const currentOperation = operation.current
       const signed = await signJson(payload, pair)
       if (currentOperation !== operation.current) return
-      setSignedFile(signed); setDownloadedConfig(false); setValid(false); setStep(2)
+      setSignedFile(signed); setDownloadedConfig(false); setCheckingConfig(false); setValid(false); setStep(2)
       setNotice('')
     } catch (e) { setError(e instanceof Error ? e.message : '签名失败') } finally { setBusy(false) }
   }
-  function invalidate() { operation.current++; readRequest.current?.abort(); setSignedFile(''); setValid(false) }
+  function invalidate() { operation.current++; readRequest.current?.abort(); setSignedFile(''); setCheckingConfig(false); setValid(false) }
   function change(key: string, value: unknown) { invalidate(); setPayload(p => p ? { ...p, [key]: value } : p); setError(''); setNotice('') }
   return <><div className="simple-title"><h1>更新配置</h1><p>沿用原密钥，修改并发布新的客户端配置。</p></div>
     <nav className="wizard-nav" aria-label="配置更新步骤"><ol>{['导入与读取', '修改配置', '下载与检测'].map((title, i) => { const completed = i === 0 ? !!pair && !!payload : i === 1 ? !!signedFile : valid; const reachable = i === 0 || i === 1 && !!pair && !!payload || i === 2 && !!signedFile; return <li key={title} className={i === step ? 'is-current' : completed ? 'is-complete' : ''}><button type="button" aria-current={step === i ? 'step' : undefined} disabled={!reachable} onClick={() => setStep(i)}><span>{completed && i !== step ? <Check size={15} /> : i + 1}</span><strong>{title}</strong></button></li> })}</ol></nav>
@@ -282,7 +277,7 @@ function UpgradePage({ active }: { active: boolean }) {
     {importedKeys && <><div className="wizard-key-groups"><section className="wizard-key-group"><h3>签名密钥<span>已就绪</span></h3><div className="wizard-key-row"><span>公钥</span><code>{importedKeys.publicKey}</code></div><div className="wizard-key-row"><span>私钥</span><code>{showPrivate ? importedKeys.privateKey : '••••••••••••••••••••••••'}</code></div></section></div><div className="key-import-actions"><Button variant="outline" onClick={() => setShowPrivate(v => !v)}>{showPrivate ? '隐藏私钥' : '显示私钥'}</Button><Button variant="outline" onClick={() => { keyImportOperation.current++; invalidate(); setPair(null); setPublicKey(''); setImportedKeys(null); setShowPrivate(false); setPayload(null); setError(''); setNotice('') }}>更换密钥</Button></div></>}
     <p className="simple-hint">私钥仅在本页内存中使用，不上传；刷新或关闭页面即清除。</p>
     <Separator className="simple-separator" />
-    <Field id="upgrade-config" label="原配置地址"><div className="config-read-control"><Input id="upgrade-config" type="url" value={configUrl} placeholder="https://example.com/config.json" onChange={e => { invalidate(); setConfigUrl(e.target.value); setPayload(null); setError('') }} /><Button variant="outline" disabled={!pair || reading || !isHttps(configUrl.trim())} onClick={() => void loadConfig()}>{reading ? '读取中…' : '读取配置'}</Button></div></Field>
+    <Field id="upgrade-config" label="配置地址"><div className="config-read-control"><Input id="upgrade-config" type="url" value={configUrl} placeholder="https://example.com/config.json" onChange={e => { invalidate(); setConfigUrl(e.target.value); setPayload(null); setError('') }} /><Button variant="outline" disabled={!pair || reading || !isHttps(configUrl.trim())} onClick={() => void loadConfig()}>{reading ? '读取中…' : '读取配置'}</Button></div></Field>
     <div className="wizard-actions"><span /><Button disabled={!pair || !payload || reading} onClick={() => setStep(1)}>下一步：修改配置<ArrowRight size={15} /></Button></div>
     </>}
     {step === 1 && <>
@@ -300,10 +295,10 @@ function UpgradePage({ active }: { active: boolean }) {
     {step === 2 && <>
       <section className="config-delivery">
         <div className="config-delivery-file"><span className="config-delivery-icon"><FileJson size={24} /></span><div><strong>config.json</strong><p>配置版本 {String(payload?.config_version || '')}</p></div><Button variant="outline" disabled={!signedFile} onClick={() => { downloadJson('config.json', signedFile); setDownloadedConfig(true) }}><ArrowDownToLine size={16} />{downloadedConfig ? '再次下载' : '下载新配置'}</Button></div>
-        <div className="config-delivery-upload"><Field id="upgrade-upload" label="原配置地址"><div className="config-read-control"><Input id="upgrade-upload" type="url" value={configUrl.trim()} readOnly onFocus={e => e.currentTarget.select()} /><Button variant="outline" onClick={async () => { try { await navigator.clipboard.writeText(configUrl.trim()); setCopyState('copied') } catch { setCopyState('error') } }} aria-label={copyState === 'error' ? '复制失败，请选中地址手动复制' : '复制原配置地址'}>{copyState === 'copied' ? <Check size={16} /> : <Copy size={16} />}{copyState === 'copied' ? '已复制' : copyState === 'error' ? '请手动复制' : '复制地址'}</Button></div></Field>{!valid && <p className="simple-hint">请将原配置删除，重新上传新配置。</p>}</div>
-        {downloadedConfig && active ? <SignedFileProbe key={`${configUrl}|${signedFile}|${checkAttempt}`} url={configUrl} expected={signedFile} publicKey={publicKey} onResult={setValid} pollInterval={5000} delivery /> : <div className={`config-delivery-status is-${valid ? 'success' : 'idle'}`} role="status">{valid ? <CircleCheck size={20} /> : <Clock3 size={20} />}<strong>{valid ? '新配置已生效' : '下载新配置后自动检测'}</strong></div>}
+        <div className="config-delivery-upload"><Field id="upgrade-upload" label="配置地址"><div className="config-read-control"><Input id="upgrade-upload" type="url" value={configUrl.trim()} readOnly /><Button variant="outline" disabled={!downloadedConfig || checkingConfig || valid} onClick={() => { setValid(false); setCheckingConfig(true); setCheckAttempt(v => v + 1) }}>检查是否生效</Button></div></Field>{!valid && <p className="simple-hint">请将原配置删除，重新上传新配置。</p>}</div>
+        {checkingConfig && active ? <SignedFileProbe key={`${configUrl}|${signedFile}|${checkAttempt}`} url={configUrl} expected={signedFile} publicKey={publicKey} onResult={setValid} pollInterval={5000} delivery /> : <div className={`config-delivery-status is-${valid ? 'success' : 'idle'}`} role="status">{valid ? <CircleCheck size={20} /> : <Clock3 size={20} />}<strong>{valid ? '新配置已生效' : '上传替换后，点击检查是否生效'}</strong></div>}
       </section>
-      <div className="wizard-actions"><Button variant="ghost" onClick={() => { setStep(1); setValid(false); setCheckAttempt(v => v + 1) }}><ArrowLeft size={15} />返回修改</Button></div>
+      <div className="wizard-actions"><Button variant="ghost" onClick={() => { setStep(1); setValid(false); setCheckingConfig(false); setCheckAttempt(v => v + 1) }}><ArrowLeft size={15} />返回修改</Button></div>
     </>}
     {error && <p className="simple-error" role="alert">{error}</p>}{notice && <p className="simple-hint" role="status">{notice}</p>}
   </CardContent></Card></>
