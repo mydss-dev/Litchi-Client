@@ -4,12 +4,8 @@ const platforms = ['windows', 'android', 'macos']
 export async function handleBuild(request, env, verifyConfig) {
   const url = new URL(request.url)
   try {
-    if (!env.BUILD_GITHUB_TOKEN || !env.BUILD_ACCESS_TOKEN || !/^[\w.-]+\/[\w.-]+$/.test(env.BUILD_REPOSITORY || '')) return reply({ message: '构建服务尚未配置，请联系管理员。' }, 503)
+    if (!env.BUILD_GITHUB_TOKEN || !/^[\w.-]+\/[\w.-]+$/.test(env.BUILD_REPOSITORY || '')) return reply({ message: '构建服务尚未配置，请联系管理员。' }, 503)
     if (request.headers.get('Origin') && request.headers.get('Origin') !== url.origin) return reply({ message: '不允许跨站调用' }, 403)
-    const supplied = request.headers.get('Authorization') || ''
-    const digest = async value => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))
-    const [a, b] = await Promise.all([digest(supplied), digest(`Bearer ${env.BUILD_ACCESS_TOKEN}`)])
-    if (a.reduce((diff, v, i) => diff | (v ^ b[i]), 0)) return reply({ message: '构建口令不正确。' }, 401)
     const base = `https://api.github.com/repos/${env.BUILD_REPOSITORY}`
     const api = async (path, options = {}) => {
       const response = await fetch(base + path, { ...options, signal: AbortSignal.timeout(15000), headers: { Authorization: `Bearer ${env.BUILD_GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'Litchi-Build-Console', 'Content-Type': 'application/json', ...options.headers } })

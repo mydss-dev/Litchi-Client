@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import type { Platform } from './build-config'
 
 type Artifact = { id: number; name: string; size: number; platform: Platform }
 type Job = { status: string; conclusion: string | null; artifacts: Artifact[] }
 export function BuildJob({ configUrl, publicKey, configFile, targets, verified, onComplete }: { configUrl: string; publicKey: string; configFile: string; targets: Platform[]; verified: boolean; onComplete: (ready: boolean) => void }) {
-  const [token, setToken] = useState('')
   const [requestId, setRequestId] = useState('')
   const [job, setJob] = useState<Job | null>(null)
   const [busy, setBusy] = useState(false)
@@ -17,7 +14,7 @@ export function BuildJob({ configUrl, publicKey, configFile, targets, verified, 
   const submitId = useRef('')
   const callback = useRef(onComplete)
   useEffect(() => { callback.current = onComplete }, [onComplete])
-  const headers = () => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' })
+  const headers = () => ({ 'Content-Type': 'application/json' })
   async function parse(response: Response) {
     if (!response.headers.get('Content-Type')?.includes('application/json')) throw new Error('构建接口不可用，请确认服务已部署。')
     const body = await response.json()
@@ -25,7 +22,7 @@ export function BuildJob({ configUrl, publicKey, configFile, targets, verified, 
     return body
   }
   async function start() {
-    if (busy || !verified || !token.trim()) return
+    if (busy || !verified) return
     setBusy(true); setError('')
     submitId.current ||= crypto.randomUUID()
     try {
@@ -39,7 +36,7 @@ export function BuildJob({ configUrl, publicKey, configFile, targets, verified, 
     let timer: ReturnType<typeof setTimeout>
     async function poll() {
       try {
-        const response = await fetch(`/api/builds/${requestId}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]) })
+        const response = await fetch(`/api/builds/${requestId}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]) })
         const next: Job = await parse(response)
         if (controller.signal.aborted) return
         setJob(next); setError('')
@@ -49,7 +46,7 @@ export function BuildJob({ configUrl, publicKey, configFile, targets, verified, 
     }
     void poll()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [requestId, token, refresh, targets])
+  }, [requestId, refresh, targets])
   async function download(file: Artifact) {
     setDownloading(file.id); setError('')
     try {
@@ -64,8 +61,7 @@ export function BuildJob({ configUrl, publicKey, configFile, targets, verified, 
   const status = !job ? '等待提交' : job.status === 'completed' ? job.conclusion === 'success' ? '构建完成' : `构建未成功（${job.conclusion || '未知原因'}）` : job.status === 'in_progress' ? '正在打包' : '等待构建平台处理'
   return <div>
     <div className="wizard-build-lock"><div><strong>{verified ? '配置已验证，可以提交构建' : '请先返回完成文件检测'}</strong><p>只提交公开配置和公钥，私钥不上传。构建会消耗管理员的构建额度。</p></div></div>
-    <div className="simple-field"><Label htmlFor="build-access-token">构建口令</Label><Input id="build-access-token" type="password" autoComplete="off" value={token} disabled={!!requestId || busy} onChange={e => setToken(e.target.value)} placeholder="输入管理员提供的构建口令" /></div>
-    {!requestId && <Button className="wizard-full-button" disabled={!verified || !token.trim() || busy} onClick={() => void start()}>{busy ? '正在提交…' : '开始构建'}</Button>}
+    {!requestId && <Button className="wizard-full-button" disabled={!verified || busy} onClick={() => void start()}>{busy ? '正在提交…' : '开始构建'}</Button>}
     <p role="status" className="simple-hint">{status}</p>
     {error && <p role="alert" className="simple-error">{error}</p>}
     {requestId && <Button variant="outline" onClick={() => setRefresh(n => n + 1)}>重新查询状态</Button>}

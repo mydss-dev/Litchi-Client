@@ -1,12 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { handleBuild } from './public/build-api.js'
-const env = { BUILD_GITHUB_TOKEN: 'server-only-token', BUILD_ACCESS_TOKEN: 'access-test', BUILD_REPOSITORY: 'owner/repo' }
-const req = (path, options = {}) => new Request('https://console.example' + path, { ...options, headers: { Authorization: 'Bearer access-test', ...options.headers } })
+const env = { BUILD_GITHUB_TOKEN: 'server-only-token', BUILD_REPOSITORY: 'owner/repo' }
+const req = (path, options = {}) => new Request('https://console.example' + path, options)
 test('fails closed when credentials missing', async () => assert.equal((await handleBuild(req('/api/builds'), {}, () => {})).status, 503))
-test('rejects wrong password and foreign origin', async () => {
-  assert.equal((await handleBuild(req('/api/builds', { headers: { Authorization: 'Bearer wrong' } }), env, () => {})).status, 401)
+test('rejects foreign origin', async () => {
   assert.equal((await handleBuild(req('/api/builds', { headers: { Origin: 'https://other.example' } }), env, () => {})).status, 403)
+})
+test('accepts status queries without an access token while keeping GitHub credentials server-side', async () => {
+  const original = globalThis.fetch
+  globalThis.fetch = async (_url, options) => {
+    assert.equal(options.headers.Authorization, 'Bearer server-only-token')
+    return Response.json({ workflow_runs: [] })
+  }
+  try {
+    const response = await handleBuild(req('/api/builds/12345678-1234-1234-1234-123456789abc'), env, () => {})
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), { status: 'pending', conclusion: null, artifacts: [] })
+  } finally { globalThis.fetch = original }
 })
 test('rejects private keys in request', async () => {
   const response = await handleBuild(req('/api/builds', { method: 'POST', body: JSON.stringify({ privateKey: 'never-send' }) }), env, () => {})
