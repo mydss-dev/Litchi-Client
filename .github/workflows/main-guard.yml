@@ -31,6 +31,8 @@ jobs:
           go-version: '1.24.7'
           cache-dependency-path: core/singbox/go.sum
       - run: flutter pub get
+      - name: Prepare fallback Litchi brand assets
+        run: dart run tool/prepare_brand_assets.dart
       - name: Flutter tests
         run: |
           set -o pipefail
@@ -46,6 +48,7 @@ jobs:
           if not report.exists():
               raise SystemExit(0)
           tests = {}
+          output = {}
           def escape(value):
               return str(value).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
           for line in report.read_text().splitlines():
@@ -58,9 +61,12 @@ jobs:
               if event.get('type') == 'testStart':
                   test = event['test']
                   tests[test['id']] = test['name']
+              elif event.get('type') == 'print':
+                  key = event.get('testID')
+                  output[key] = (output.get(key, '') + str(event.get('message') or '') + '\n')[-10000:]
               elif event.get('type') == 'error':
                   name = tests.get(event.get('testID'), 'Flutter test failure')
-                  detail = str(event.get('error') or '') + '\n' + str(event.get('stackTrace') or '')
+                  detail = output.get(event.get('testID'), '') + str(event.get('error') or '') + '\n' + str(event.get('stackTrace') or '')
                   print('::error title=' + escape(name).replace(',', '%2C').replace(':', '%3A') + '::' + escape(detail[:12000]))
           PY
       - name: Flutter analyze
