@@ -88,6 +88,12 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
       - run: flutter pub get
+      # Match APK Smoke: generated brand assets are not tracked in Git.
+      - name: Prepare fallback Litchi brand assets
+        run: |
+          dart run tool/prepare_brand_assets.dart
+          dart run tool/apply_branding.dart --app-name=Litchi --metadata-only
+          dart run flutter_launcher_icons
       - name: Build pinned sing-box libbox AAR
         run: |
           bash tool/build_libbox_android.sh

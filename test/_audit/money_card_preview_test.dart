@@ -10,10 +10,16 @@ import 'package:litchi_client/v3/ui/v3_components.dart';
 
 void main() {
   setUpAll(() async {
+    final fontFile = File(const String.fromEnvironment(
+      'AUDIT_FONT_PATH',
+      defaultValue: 'C:/Windows/Fonts/msyh.ttc',
+    ));
+    // Layout assertions also run on Linux CI without workstation fonts.
+    if (!fontFile.existsSync()) return;
     for (final family in ['Segoe UI', 'Segoe UI Variable', 'SF Pro Text', 'Microsoft YaHei UI', 'Roboto', 'Noto Sans', 'sans-serif']) {
       final font = FontLoader(family);
       font.addFont(Future.value(ByteData.sublistView(
-        File('C:/Windows/Fonts/msyh.ttc').readAsBytesSync(),
+        fontFile.readAsBytesSync(),
       )));
       await font.load();
     }
@@ -69,7 +75,7 @@ void main() {
           final paragraph = tester.renderObject<RenderParagraph>(find.text(value));
           expect(paragraph.didExceedMaxLines, isFalse);
         }
-        if (scale == 1) {
+        if (scale == 1 && const bool.fromEnvironment('UPDATE_AUDIT_SHOTS')) {
           final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('money-preview')));
           await tester.runAsync(() async {
             final image = await boundary.toImage(pixelRatio: 2);

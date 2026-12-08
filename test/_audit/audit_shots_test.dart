@@ -57,7 +57,11 @@ void main() {
           theme: V3Theme.light(), darkTheme: V3Theme.dark(), themeMode: mode, home: const V3Shell()))));
         await tester.pump(); await tester.pump(const Duration(milliseconds: 1200)); await tester.pump();
         expect(tester.takeException(), isNull);
-        await expectLater(find.byKey(const ValueKey('cap')), matchesGoldenFile('shots/${mode.name}_${page.index.toString().padLeft(2,'0')}_${page.name}.png'));
+        // Local audit baselines are intentionally not versioned. Keep the
+        // layout checks in CI; compare screenshots only when explicitly asked.
+        if (const bool.fromEnvironment('AUDIT_GOLDENS')) {
+          await expectLater(find.byKey(const ValueKey('cap')), matchesGoldenFile('shots/${mode.name}_${page.index.toString().padLeft(2,'0')}_${page.name}.png'));
+        }
       });
     }
   }
