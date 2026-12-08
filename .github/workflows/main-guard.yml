@@ -53,12 +53,14 @@ jobs:
                   event = json.loads(line)
               except json.JSONDecodeError:
                   continue
+              if not isinstance(event, dict):
+                  continue
               if event.get('type') == 'testStart':
                   test = event['test']
                   tests[test['id']] = test['name']
               elif event.get('type') == 'error':
                   name = tests.get(event.get('testID'), 'Flutter test failure')
-                  detail = event.get('error', '') + '\n' + event.get('stackTrace', '')
+                  detail = str(event.get('error') or '') + '\n' + str(event.get('stackTrace') or '')
                   print('::error title=' + escape(name).replace(',', '%2C').replace(':', '%3A') + '::' + escape(detail[:12000]))
           PY
       - name: Flutter analyze
