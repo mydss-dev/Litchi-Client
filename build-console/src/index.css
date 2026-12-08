@@ -633,6 +633,8 @@ select.upgrade-textarea { min-height: 43px; }
 .simple-field input[data-slot=input][type=file]:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .simple-field input[data-slot=input][type=file]:disabled { cursor: not-allowed; opacity: .5; }
 .simple-field input[data-slot=input][type=file]:disabled::file-selector-button { cursor: not-allowed; }
+.key-import-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
+.key-import-actions > button { width: 100%; }
 .config-read-control { display: flex; align-items: stretch; gap: 10px; }
 .simple-field .config-read-control > input { flex: 1; min-width: 0; width: 100%; }
 .config-read-control > button { flex-shrink: 0; height: auto; padding: 0 15px; border-radius: 8px; font-size: 12px; white-space: nowrap; }
