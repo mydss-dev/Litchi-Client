@@ -32,7 +32,35 @@ jobs:
           cache-dependency-path: core/singbox/go.sum
       - run: flutter pub get
       - name: Flutter tests
-        run: flutter test
+        run: |
+          set -o pipefail
+          flutter test --machine | tee flutter-test-results.jsonl
+      - name: Publish Flutter failure annotations
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = Path('flutter-test-results.jsonl')
+          if not report.exists():
+              raise SystemExit(0)
+          tests = {}
+          def escape(value):
+              return str(value).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          for line in report.read_text().splitlines():
+              try:
+                  event = json.loads(line)
+              except json.JSONDecodeError:
+                  continue
+              if event.get('type') == 'testStart':
+                  test = event['test']
+                  tests[test['id']] = test['name']
+              elif event.get('type') == 'error':
+                  name = tests.get(event.get('testID'), 'Flutter test failure')
+                  detail = event.get('error', '') + '\n' + event.get('stackTrace', '')
+                  print('::error title=' + escape(name).replace(',', '%2C').replace(':', '%3A') + '::' + escape(detail[:12000]))
+          PY
       - name: Flutter analyze
         run: flutter analyze --no-fatal-infos
       - name: sing-box desktop bridge tests
