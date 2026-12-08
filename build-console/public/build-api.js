@@ -45,7 +45,7 @@ export async function handleBuild(request, env, verifyConfig) {
       const upload = j.steps?.find(s => s.name === 'Upload verified packages to R2')
       const packaging = j.steps?.find(s => s.name === 'Package verified channel')
       const state = {platform, status:j.status, conclusion:j.conclusion, phase:upload?.conclusion === 'failure' ? 'upload_failed' : upload?.status === 'in_progress' ? 'uploading' : packaging?.status === 'in_progress' ? 'building' : j.status === 'completed' ? 'failed' : 'queued', packages:[]}
-      if (upload?.conclusion === 'success') {
+      if (upload?.conclusion === 'success' || j.status === 'completed') {
         try {
           const response = await fetch(`${publicBase}/console/${match[1]}/${platform}/build-manifest.json`, {signal:AbortSignal.timeout(10000),cache:'no-store'})
           if (!response.ok) throw new Error('manifest unavailable')
@@ -56,7 +56,7 @@ export async function handleBuild(request, env, verifyConfig) {
             return {name:p.filename,size:p.size,sha256:p.sha256,url:`${publicBase}/console/${match[1]}/${platform}/${encodeURIComponent(p.filename)}`}
           })
           state.phase = 'ready'
-        } catch { state.phase = 'verifying' }
+        } catch { state.phase = j.conclusion === 'success' || upload?.conclusion === 'success' ? 'verifying' : upload?.conclusion === 'failure' ? 'upload_failed' : 'failed' }
       }
       return state
     }))
