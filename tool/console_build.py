@@ -10,7 +10,10 @@ import subprocess
 
 
 def run(*args):
-    subprocess.run(list(args), check=True)
+    executable = shutil.which(args[0])
+    if not executable:
+        raise FileNotFoundError('Required build tool not found: ' + args[0])
+    subprocess.run([executable, *args[1:]], check=True)
 
 
 def main():
