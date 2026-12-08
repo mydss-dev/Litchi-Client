@@ -1,6 +1,32 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { handleBuild } from './public/build-api.js'
+import https from 'node:https'
+import { EventEmitter } from 'node:events'
+import { Readable } from 'node:stream'
+import { readPublicFile } from './file-check.mjs'
+test('pinned HTTPS lookup supports single and all-address Node callbacks', async () => {
+  const original = https.get
+  let checked = 0
+  https.get = (_url, options, onResponse) => {
+    for (const all of [false, true]) {
+      options.lookup('example.test', { all }, (error, address, family) => {
+        assert.equal(error, null)
+        if (all) assert.deepEqual(address, [{ address: '1.1.1.1', family: 4 }])
+        else { assert.equal(address, '1.1.1.1'); assert.equal(family, 4) }
+        checked++
+      })
+    }
+    const response = Readable.from([Buffer.from('{}')])
+    response.statusCode = 200
+    queueMicrotask(() => onResponse(response))
+    return new EventEmitter()
+  }
+  try {
+    assert.equal(await readPublicFile('https://1.1.1.1/config.json', AbortSignal.timeout(1000)), '{}')
+    assert.equal(checked, 2)
+  } finally { https.get = original }
+})
 const env = { BUILD_GITHUB_TOKEN: 'server-only-token', BUILD_REPOSITORY: 'owner/repo' }
 const req = (path, options = {}) => new Request('https://console.example' + path, options)
 test('fails closed when credentials missing', async () => assert.equal((await handleBuild(req('/api/builds'), {}, () => {})).status, 503))

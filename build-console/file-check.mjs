@@ -20,7 +20,7 @@ export async function readPublicFile(raw, signal, redirects = 0) {
   if (!records.length || records.some(record => !publicAddress(record.address))) throw new CheckError('blocked_address', '不支持内网、保留地址或当前不支持的网络地址')
   const address = records[0].address
   const response = await new Promise((resolve, reject) => {
-    const request = https.get(url, { signal, lookup: (_host, _options, done) => done(null, address, 4), headers: { Accept: 'application/json', 'User-Agent': 'Litchi-Config-Checker' } }, resolve)
+    const request = https.get(url, { signal, lookup: (_host, options, done) => options?.all ? done(null, [{ address, family: 4 }]) : done(null, address, 4), headers: { Accept: 'application/json', 'User-Agent': 'Litchi-Config-Checker' } }, resolve)
     request.on('error', reject)
   })
   if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
