@@ -94,7 +94,7 @@ type ProbeState = 'idle' | 'loading' | 'success' | 'error'
 function ProbeStatus({ state, message, endpoint }: { state: ProbeState; message: string; endpoint?: string }) {
   return <Popover.Root><Popover.Trigger openOnHover delay={150} closeDelay={120} type="button" className={`api-inline-status api-status-${state}`} aria-label={message}><span role="status" aria-label={message}>{state === 'loading' ? <LoaderCircle size={17} className="api-status-spinner" /> : state === 'success' ? <CircleCheck size={17} /> : state === 'error' ? <CircleX size={17} /> : <Clock3 size={17} />}</span></Popover.Trigger><Popover.Portal><Popover.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={12} className="api-error-positioner"><Popover.Popup className="api-error-popup"><Popover.Title className="api-error-title">{message}</Popover.Title>{endpoint && <code>{endpoint}</code>}</Popover.Popup></Popover.Positioner></Popover.Portal></Popover.Root>
 }
-function SignedFileProbe({ url, expected, publicKey, requiredUrl, onResult, pollInterval = 0 }: { url: string; expected: string; publicKey: string; requiredUrl?: string; onResult: (valid: boolean) => void; pollInterval?: number }) {
+function SignedFileProbe({ url, expected, publicKey, requiredUrl, onResult, pollInterval = 0, showStatus = true }: { url: string; expected: string; publicKey: string; requiredUrl?: string; onResult: (valid: boolean) => void; pollInterval?: number; showStatus?: boolean }) {
   const [state, setState] = useState<ProbeState>('idle')
   const [message, setMessage] = useState('等待填写文件地址')
   const report = useRef(onResult)
@@ -134,7 +134,7 @@ function SignedFileProbe({ url, expected, publicKey, requiredUrl, onResult, poll
     const timer = window.setTimeout(() => void check(), 900)
     return () => { stopped = true; window.clearTimeout(timer); window.clearTimeout(retry); window.clearTimeout(timeout); timeout = undefined; request.abort() }
   }, [url, expected, publicKey, requiredUrl, pollInterval])
-  return <ProbeStatus state={state} message={message} endpoint={state === 'error' ? url : undefined} />
+  return showStatus ? <ProbeStatus state={state} message={message} endpoint={state === 'error' ? url : undefined} /> : null
 }
 function IconPreview({ url, children }: { url: string; children: ReactNode }) {
   const [source, setSource] = useState('')
@@ -261,7 +261,7 @@ function UpgradePage({ active }: { active: boolean }) {
   function invalidate() { operation.current++; readRequest.current?.abort(); setSignedFile(''); setValid(false) }
   function change(key: string, value: unknown) { invalidate(); setPayload(p => p ? { ...p, [key]: value } : p); setError(''); setNotice('') }
   return <><div className="simple-title"><h1>更新配置</h1><p>沿用原密钥，修改并发布新的客户端配置。</p></div>
-    <nav className="wizard-nav" aria-label="配置更新步骤"><ol>{['导入与读取', '修改配置', '下载与检测'].map((title, i) => <li key={title}><button type="button" aria-current={step === i ? 'step' : undefined} disabled={i > step} onClick={() => setStep(i)}><span>{i + 1}</span>{title}</button></li>)}</ol></nav>
+    <nav className="wizard-nav" aria-label="配置更新步骤"><ol>{['导入与读取', '修改配置', '下载与检测'].map((title, i) => { const completed = i === 0 ? !!pair && !!payload : i === 1 ? !!signedFile : valid; const reachable = i === 0 || i === 1 && !!pair && !!payload || i === 2 && !!signedFile; return <li key={title} className={i === step ? 'is-current' : completed ? 'is-complete' : ''}><button type="button" aria-current={step === i ? 'step' : undefined} disabled={!reachable} onClick={() => setStep(i)}><span>{completed && i !== step ? <Check size={15} /> : i + 1}</span><strong>{title}</strong></button></li> })}</ol></nav>
     <Card className="simple-form-card"><CardContent>
     {step === 0 && <>
     {!pair && <Field id="upgrade-key" label="原密钥备份"><Input id="upgrade-key" type="file" accept=".json,application/json" disabled={loadingKeys} onChange={e => { void loadKeys(e.target.files?.[0]); e.target.value = '' }} /></Field>}
@@ -289,7 +289,7 @@ function UpgradePage({ active }: { active: boolean }) {
       <div className="wizard-heading"><span className="wizard-icon"><FileJson size={22} /></span><h2>下载与检测</h2></div>
       <div className="wizard-file"><FileJson size={20} /><div><strong>config.json</strong><p>配置版本 {String(payload?.config_version || '')}</p></div><Button variant="outline" size="sm" disabled={!signedFile} onClick={() => { downloadJson('config.json', signedFile); setDownloadedConfig(true) }}>{downloadedConfig ? '再次下载' : '下载文件'}</Button></div>
       <Separator className="simple-separator" />
-      <Field id="upgrade-upload" label="上传后的配置地址"><div className="api-address-item file-input-control"><Input id="upgrade-upload" type="url" value={configUrl} readOnly />{downloadedConfig && active && <SignedFileProbe key={`${configUrl}|${signedFile}|${checkAttempt}`} url={configUrl} expected={signedFile} publicKey={publicKey} onResult={setValid} pollInterval={5000} />}</div></Field>
+      <Field id="upgrade-upload" label="上传后的配置地址"><div className="api-address-item file-input-control"><Input id="upgrade-upload" type="url" value={configUrl} readOnly />{downloadedConfig && active && <SignedFileProbe key={`${configUrl}|${signedFile}|${checkAttempt}`} url={configUrl} expected={signedFile} publicKey={publicKey} onResult={setValid} pollInterval={5000} showStatus={false} />}</div></Field>
       {!downloadedConfig && <p className="simple-hint">请将原配置删除，重新上传新配置。</p>}
       {downloadedConfig && !valid && <p className="simple-hint" role="status">正在检测新配置是否生效……</p>}
       {valid && <div className="config-update-success" role="status"><CircleCheck size={22} /><strong>新配置已生效</strong></div>}
