@@ -176,6 +176,10 @@ function UpgradePage() {
   const operation = useRef(0)
   const [pair, setPair] = useState<CryptoKeyPair | null>(null)
   const [publicKey, setPublicKey] = useState('')
+  const [importedKeys, setImportedKeys] = useState<SigningKeys | null>(null)
+  const [showPrivate, setShowPrivate] = useState(false)
+  const [loadingKeys, setLoadingKeys] = useState(false)
+  const keyImportOperation = useRef(0)
   const [payload, setPayload] = useState<Record<string, unknown> | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -184,6 +188,8 @@ function UpgradePage() {
   async function loadKeys(file?: File) {
     if (!file) return
     invalidate()
+    const currentImport = ++keyImportOperation.current
+    setLoadingKeys(true); setImportedKeys(null); setShowPrivate(false)
     setPair(null); setPublicKey(''); setPayload(null); setError(''); setNotice('')
     try {
       if (file.size > 16384) throw new Error('密钥备份文件过大')
@@ -193,8 +199,10 @@ function UpgradePage() {
       const pub = await crypto.subtle.importKey('raw', decode(keys.publicKey), 'Ed25519', false, ['verify'])
       const imported = { privateKey, publicKey: pub }
       await signJson({ check: true }, imported)
-      setPair(imported); setPublicKey(keys.publicKey); setNotice('密钥已在本地载入')
-    } catch { setError('无法载入密钥，请选择有效且匹配的原始密钥备份') }
+      if (currentImport !== keyImportOperation.current) return
+      setPair(imported); setPublicKey(keys.publicKey); setImportedKeys({ publicKey: keys.publicKey, privateKey: keys.privateKey })
+    } catch { if (currentImport === keyImportOperation.current) setError('无法载入密钥，请选择有效且匹配的原始密钥备份') }
+    finally { if (currentImport === keyImportOperation.current) setLoadingKeys(false) }
   }
   const [reading, setReading] = useState(false)
   const readRequest = useRef<AbortController | null>(null)
@@ -237,12 +245,13 @@ function UpgradePage() {
   }
   function invalidate() { operation.current++; readRequest.current?.abort(); setSignedFile(''); setValid(false); setStep(0) }
   function change(key: string, value: unknown) { invalidate(); setPayload(p => p ? { ...p, [key]: value } : p); setError(''); setNotice('') }
-  return <><div className="simple-title"><h1>升级更新</h1><p>沿用原密钥，修改并发布新的客户端配置。</p></div>
+  return <><div className="simple-title"><h1>更新配置</h1><p>沿用原密钥，修改并发布新的客户端配置。</p></div>
     <nav className="wizard-nav" aria-label="配置更新步骤"><ol>{['填写配置', '生成新配置', '上传与检测'].map((title, i) => <li key={title}><button type="button" aria-current={step === i ? 'step' : undefined} disabled={i > step} onClick={() => setStep(i)}><span>{i + 1}</span>{title}</button></li>)}</ol></nav>
     <Card className="simple-form-card"><CardContent>
     {step === 0 && <>
-    <Field id="upgrade-key" label="原密钥备份"><Input id="upgrade-key" type="file" accept=".json,application/json" onChange={e => { void loadKeys(e.target.files?.[0]); e.target.value = '' }} /></Field>
-    {pair && <p className="simple-hint upgrade-key-info">公钥：{publicKey}<Button variant="ghost" size="sm" onClick={() => { invalidate(); setPair(null); setPublicKey(''); setPayload(null); setNotice('') }}>清除密钥</Button></p>}
+    {!pair && <Field id="upgrade-key" label="原密钥备份"><Input id="upgrade-key" type="file" accept=".json,application/json" disabled={loadingKeys} onChange={e => { void loadKeys(e.target.files?.[0]); e.target.value = '' }} /></Field>}
+    {loadingKeys && <p className="simple-hint" role="status">正在校验原密钥…</p>}
+    {importedKeys && <><div className="wizard-key-groups"><section className="wizard-key-group"><h3>签名密钥<span>已就绪</span></h3><div className="wizard-key-row"><span>公钥</span><code>{importedKeys.publicKey}</code></div><div className="wizard-key-row"><span>私钥</span><code>{showPrivate ? importedKeys.privateKey : '••••••••••••••••••••••••'}</code></div></section></div><Button variant="outline" className="wizard-full-button" onClick={() => setShowPrivate(v => !v)}>{showPrivate ? '隐藏私钥' : '显示私钥'}</Button><Button variant="ghost" className="wizard-full-button" onClick={() => { keyImportOperation.current++; invalidate(); setPair(null); setPublicKey(''); setImportedKeys(null); setShowPrivate(false); setPayload(null); setError(''); setNotice('') }}>更换密钥</Button></>}
     <p className="simple-hint">私钥仅在本页内存中使用，不上传；刷新或关闭页面即清除。</p>
     <Separator className="simple-separator" />
     <Field id="upgrade-config" label="原配置地址"><div className="config-read-control"><Input id="upgrade-config" type="url" value={configUrl} placeholder="https://example.com/config.json" onChange={e => { invalidate(); setConfigUrl(e.target.value); setPayload(null); setError('') }} /><Button variant="outline" disabled={!pair || reading || !isHttps(configUrl.trim())} onClick={() => void loadConfig()}>{reading ? '读取中…' : '读取配置'}</Button></div></Field>
@@ -319,7 +328,7 @@ export default function App() {
     downloadJson(name, content)
     setDownloaded(items => items.includes(name) ? items : [...items, name])
   }
-  const stepTitles = ['填写配置', '保存密钥与文件', '上传与检测', '构建与下载', ...((result || config).update_enabled ? ['生成更新配置'] : [])]
+  const stepTitles = ['填写配置', '密钥与配置', '上传与检测', '构建与下载', ...((result || config).update_enabled ? ['生成更新配置'] : [])]
   const stepRef = useRef<HTMLDivElement>(null)
   useEffect(() => { if (step > 0) stepRef.current?.focus({ preventScroll: true }) }, [step])
   function go(next: number) { setStep(next); window.scrollTo({ top: 0, behavior: 'instant' }) }
@@ -364,7 +373,7 @@ export default function App() {
   }
   const selected = platforms.filter(p => config.platforms.includes(p.id))
   return <div className="simple-app">
-    <header className="simple-header"><a href="#" className="simple-brand" onClick={e => { e.preventDefault(); window.scrollTo({ top: 0 }) }}><span><Layers3 size={20} /></span>Litchi Build</a><nav className="site-nav" aria-label="主导航" style={{ '--nav-index': ['build', 'upgrade', 'features', 'about'].indexOf(page) } as React.CSSProperties}><span className="site-nav-pill" aria-hidden="true" />{[['build', '开始打包'], ['upgrade', '升级更新'], ['features', '功能介绍'], ['about', '关于项目']].map(([id, title]) => <button type="button" key={id} aria-current={page === id ? 'page' : undefined} onClick={() => { setPage(id); window.scrollTo({ top: 0 }) }}>{title}</button>)}</nav><Button variant="ghost" size="icon" onClick={() => setDark(!dark)} aria-label="切换深浅主题">{dark ? <Sun size={18} /> : <Moon size={18} />}</Button></header>
+    <header className="simple-header"><a href="#" className="simple-brand" onClick={e => { e.preventDefault(); window.scrollTo({ top: 0 }) }}><span><Layers3 size={20} /></span>Litchi Build</a><nav className="site-nav" aria-label="主导航" style={{ '--nav-index': ['build', 'upgrade', 'features', 'about'].indexOf(page) } as React.CSSProperties}><span className="site-nav-pill" aria-hidden="true" />{[['build', '开始打包'], ['upgrade', '更新配置'], ['features', '功能介绍'], ['about', '关于项目']].map(([id, title]) => <button type="button" key={id} aria-current={page === id ? 'page' : undefined} onClick={() => { setPage(id); window.scrollTo({ top: 0 }) }}>{title}</button>)}</nav><Button variant="ghost" size="icon" onClick={() => setDark(!dark)} aria-label="切换深浅主题">{dark ? <Sun size={18} /> : <Moon size={18} />}</Button></header>
     <main className="simple-main"><section hidden={page !== 'build'}><div className="simple-title"><h1>打包你的客户端</h1><p>配置应用，保存密钥，检测文件，最后生成安装包。</p></div>
     <nav className="wizard-nav" aria-label="打包步骤"><ol>{stepTitles.map((title, i) => { const completed = i === 0 && !!result || i === 1 && !!generated && savedKeys; const reachable = i === 0 || i === 1 && !!result || i === 2 && !!generated && savedKeys || i === step; return <li key={title} className={i === step ? 'is-current' : completed ? 'is-complete' : ''}><button type="button" disabled={!reachable} onClick={() => go(i)} aria-current={i === step ? 'step' : undefined} aria-label={`${title}${completed ? '，已完成' : i === step ? '，当前步骤' : !reachable ? '，尚未完成前置步骤' : ''}`}><span>{completed && i !== step ? <Check size={15} /> : i + 1}</span><strong>{title}</strong></button></li> })}</ol></nav>
     <div ref={stepRef} tabIndex={-1} className="wizard-content" key={step}>
