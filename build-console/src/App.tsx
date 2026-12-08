@@ -290,7 +290,9 @@ function UpgradePage({ active }: { active: boolean }) {
       <div className="wizard-file"><FileJson size={20} /><div><strong>config.json</strong><p>配置版本 {String(payload?.config_version || '')}</p></div><Button variant="outline" size="sm" disabled={!signedFile} onClick={() => { downloadJson('config.json', signedFile); setDownloadedConfig(true) }}>{downloadedConfig ? '再次下载' : '下载文件'}</Button></div>
       <Separator className="simple-separator" />
       <Field id="upgrade-upload" label="上传后的配置地址"><div className="api-address-item file-input-control"><Input id="upgrade-upload" type="url" value={configUrl} readOnly />{downloadedConfig && active && <SignedFileProbe key={`${configUrl}|${signedFile}|${checkAttempt}`} url={configUrl} expected={signedFile} publicKey={publicKey} onResult={setValid} pollInterval={5000} />}</div></Field>
-      {valid && <div className="config-update-success" role="status"><CircleCheck size={22} /><strong>配置更新成功</strong></div>}
+      {!downloadedConfig && <p className="simple-hint">请将原配置删除，重新上传新配置。</p>}
+      {downloadedConfig && !valid && <p className="simple-hint" role="status">正在检测新配置是否生效……</p>}
+      {valid && <div className="config-update-success" role="status"><CircleCheck size={22} /><strong>新配置已生效</strong></div>}
       <div className="wizard-actions"><Button variant="ghost" onClick={() => { setStep(1); setValid(false); setCheckAttempt(v => v + 1) }}><ArrowLeft size={15} />返回修改</Button></div>
     </>}
     {error && <p className="simple-error" role="alert">{error}</p>}{notice && <p className="simple-hint" role="status">{notice}</p>}
