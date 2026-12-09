@@ -137,6 +137,51 @@ test('white-label filenames preserve Unicode while rejecting paths and header in
     }
   } finally { globalThis.fetch = original }
 })
+test('retry targets the original job, preserves its run and deduplicates accepted attempts', async () => {
+  const original = globalThis.fetch
+  const id = '12345678-1234-1234-1234-123456789abc'
+  let attempt = 1, dispatched = 0, action = '', conclusion = 'failure', completed = new Date().toISOString()
+  globalThis.fetch = async (url, options) => {
+    if (options.method === 'POST') { dispatched++; action = url; return new Response(null,{status:201}) }
+    if (url.includes('/jobs?')) return Response.json({jobs:[{id:42,name:'package (android)',status:'completed',conclusion,steps:[{name:'Upload temporary packages to R2 (3 days)',completed_at:completed}]}]})
+    return Response.json({workflow_runs:[{id:9,display_title:'console:'+id,status:'completed',run_attempt:attempt,head_sha:'a'.repeat(40)}]})
+  }
+  const retry = body => handleBuild(req(`/api/builds/${id}/retry`,{method:'POST',body:JSON.stringify(body)}),env,()=>{throw new Error('retry must use original workflow inputs')})
+  try {
+    assert.equal((await retry({attempt:1,platform:'android'})).status,202)
+    assert.match(action,/\/actions\/jobs\/42\/rerun$/)
+    attempt = 2
+    assert.equal((await retry({attempt:1,platform:'android'})).status,202)
+    assert.equal(dispatched,1)
+    assert.equal((await retry({attempt:2})).status,202)
+    assert.match(action,/\/actions\/runs\/9\/rerun-failed-jobs$/)
+    conclusion = 'success'
+    assert.equal((await retry({attempt:2,platform:'android'})).status,400)
+    completed = new Date(Date.now()-4*86400000).toISOString()
+    assert.equal((await retry({attempt:2,platform:'android'})).status,202)
+    assert.equal((await retry({attempt:2,platform:'windows'})).status,400)
+    assert.equal((await retry({attempt:2,sourceCommit:'untrusted'})).status,400)
+  } finally { globalThis.fetch = original }
+})
+test('status combines successful platforms from earlier attempts with the newest retried job', async () => {
+  const original = globalThis.fetch
+  const id = '12345678-1234-1234-1234-123456789abc'
+  globalThis.fetch = async url => {
+    if (url.startsWith(env.R2_PUBLIC_BASE_URL)) {
+      const platform = url.includes('/windows/') ? 'windows' : 'android'
+      return Response.json({request_id:id,platform,version:'1.2.3',packages:[{filename:platform+'.'+(platform==='windows'?'exe':'apk'),size:100,sha256:'a'.repeat(64),expires_at:new Date(Date.now()+60000).toISOString()}]})
+    }
+    if (url.includes('/jobs?')) return Response.json({jobs:[{id:1,name:'package (windows)',status:'completed',conclusion:'success',steps:[{name:'Upload temporary packages to R2 (3 days)',conclusion:'success'}]},{id:2,name:'package (android)',status:'completed',conclusion:'failure',steps:[]},{id:3,name:'package (android)',status:'completed',conclusion:'success',steps:[{name:'Upload temporary packages to R2 (3 days)',conclusion:'success'}]}]})
+    return Response.json({workflow_runs:[{id:9,display_title:'console:'+id,status:'completed',conclusion:'success',run_attempt:2}]})
+  }
+  try {
+    const state = await (await handleBuild(req('/api/builds/'+id),env,()=>{})).json()
+    assert.equal(state.attempt,2)
+    assert.equal(state.platforms.length,2)
+    assert.deepEqual(state.artifacts.map(a=>a.platform),['windows','android'])
+    assert.ok(state.platforms.every(p=>p.phase==='ready'))
+  } finally { globalThis.fetch = original }
+})
 test('does not dispatch when config verification fails', async () => {
   const response=await handleBuild(req('/api/builds',{method:'POST',body:JSON.stringify({requestId:'12345678-1234-1234-1234-123456789abc',configUrl:'https://cdn.example/config.json',publicKey:'A'.repeat(43),expectedPayload:'e30',platforms:['android']})}),env,async()=>{throw new Error('signature mismatch')})
   assert.equal(response.status,400)

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:litchi_client/app/app_controller.dart';
+import 'package:litchi_client/l10n/generated/app_localizations.dart';
 import 'package:litchi_client/shared/models/api_models.dart';
 import 'package:litchi_client/shared/models/app_models.dart';
 import 'package:litchi_client/v3/app/v3_shell.dart';
@@ -81,6 +82,13 @@ void main() {
           addTearDown(controller.disposeVisual);
           await tester.pumpWidget(
             MaterialApp(
+              // Match the production locale and desktop tray dependencies.
+              locale: const Locale('zh'),
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              supportedLocales: AppLocalizations.supportedLocales,
               theme: V3Theme.dark(),
               home: AppScope(controller: controller, child: const V3Shell()),
             ),

@@ -5,7 +5,7 @@ import type { Platform } from './build-config'
 
 export type Artifact = { id: string; name: string; size: number; platform: Platform; url: string; sha256: string; version?: string | null; expiresAt?: string | null }
 type PlatformState = { platform: Platform; phase: string; status: string; conclusion: string | null }
-type Job = { status: string; conclusion: string | null; artifacts: Artifact[]; platforms?: PlatformState[] }
+type Job = { attempt?: number; status: string; conclusion: string | null; artifacts: Artifact[]; platforms?: PlatformState[] }
 export function BuildJob({ configUrl, publicKey, configFile, targets, verified, onComplete, onRunning, onFailed, onArtifacts }: { configUrl: string; publicKey: string; configFile: string; targets: Platform[]; verified: boolean; onComplete: (ready: boolean) => void; onRunning?: (running: boolean) => void; onFailed?: (failed: boolean) => void; onArtifacts?: (artifacts: Artifact[]) => void }) {
   const [requestId, setRequestId] = useState('')
   const [job, setJob] = useState<Job | null>(null)
@@ -16,10 +16,10 @@ export function BuildJob({ configUrl, publicKey, configFile, targets, verified, 
   const [now, setNow] = useState(0)
   const [downloadNotice, setDownloadNotice] = useState('')
   const allReady = !!job && targets.every(p => job.artifacts.some(a => a.platform === p))
-  const running = busy || (!!requestId && !allReady && (job?.status !== 'completed' || !!job?.platforms?.some(p => p.phase === 'verifying')))
+  const running = busy || (!!requestId && (job?.status !== 'completed' || !!job?.platforms?.some(p => p.phase === 'verifying')))
   const failed = !running && ((!!job && !allReady && job.status === 'completed') || (!requestId && !!error))
   useEffect(() => { onRunning?.(running) }, [running, onRunning])
-  useEffect(() => { if (job) onArtifacts?.(job.artifacts) }, [job, onArtifacts])
+  useEffect(() => { onArtifacts?.(job?.artifacts || []) }, [job, onArtifacts])
   useEffect(() => { onFailed?.(failed) }, [failed, onFailed])
   useEffect(() => {
     if (!running) return
@@ -27,8 +27,12 @@ export function BuildJob({ configUrl, publicKey, configFile, targets, verified, 
     return () => clearInterval(timer)
   }, [running])
   const submitId = useRef('')
+  const submitting = useRef(false)
+  const retryAttempt = useRef(0)
+  const retrySelection = useRef<Platform[]>([])
   const callback = useRef(onComplete)
   useEffect(() => { callback.current = onComplete }, [onComplete])
+  useEffect(() => { callback.current(false) }, [])
   useEffect(() => {
     const expiries = (job?.artifacts || []).map(a => Date.parse(a.expiresAt || '')).filter(t => Number.isFinite(t) && t > Date.now())
     if (!expiries.length) return
@@ -48,13 +52,30 @@ export function BuildJob({ configUrl, publicKey, configFile, targets, verified, 
     return body
   }
   async function start() {
-    if (busy || !verified) return
+    if (submitting.current || busy || !verified) return
+    submitting.current = true
     setBusy(true); setError(''); setStartedAt(Date.now()); setNow(Date.now())
     submitId.current ||= crypto.randomUUID()
     try {
       const body = await parse(await fetch('/api/builds', { method: 'POST', headers: headers(), signal: AbortSignal.timeout(20000), body: JSON.stringify({ requestId: submitId.current, configUrl, publicKey, expectedPayload: JSON.parse(configFile).payload_b64, platforms: targets }) }))
       setRequestId(body.requestId); setJob({ status: 'pending', conclusion: null, artifacts: [] })
-    } catch (e) { setError(e instanceof Error ? e.message : '构建提交失败') } finally { setBusy(false) }
+    } catch (e) { setError(e instanceof Error ? e.message : '构建提交失败') } finally { submitting.current = false; setBusy(false) }
+  }
+  async function retryBuild(platform?: Platform) {
+    if (submitting.current || running || !verified || !job?.attempt) return
+    const selected = platform ? [platform] : targets.filter(p => !job.artifacts.some(a => a.platform === p) && job.platforms?.find(s => s.platform === p)?.phase !== 'expired')
+    if (!selected.length || !window.confirm(`仅重新构建 ${selected.map(p => names[p]).join('、')}，保留其他有效安装包。沿用原任务源码、配置和构建编号，并消耗构建额度。是否继续？`)) return
+    submitting.current = true
+    setBusy(true); setError('')
+    try {
+      const body = await parse(await fetch(`/api/builds/${requestId}/retry`, {method:'POST', headers:headers(), signal:AbortSignal.timeout(20000), body:JSON.stringify({attempt:job.attempt, ...(platform ? {platform} : {})})}))
+      retryAttempt.current = body.attempt
+      retrySelection.current = selected
+      setJob(current => current ? {...current,status:'pending',artifacts:current.artifacts.filter(a => !selected.includes(a.platform)),platforms:current.platforms?.map(p => selected.includes(p.platform) ? {...p,phase:'queued',status:'queued',conclusion:null} : p)} : current)
+      callback.current(false)
+      setStartedAt(Date.now()); setNow(Date.now()); setRefresh(n => n + 1)
+    } catch (e) { setError(e instanceof Error ? e.message : '重试提交失败；可再次点击，服务端会检查原任务轮次，避免重复重跑。') }
+    finally { submitting.current = false; setBusy(false) }
   }
   useEffect(() => {
     if (!requestId) return
@@ -65,6 +86,12 @@ export function BuildJob({ configUrl, publicKey, configFile, targets, verified, 
         const response = await fetch(`/api/builds/${requestId}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]) })
         const next: Job = await parse(response)
         if (controller.signal.aborted) return
+        if (retryAttempt.current && (!next.attempt || next.attempt < retryAttempt.current || (next.status === 'completed' && retrySelection.current.some(p => next.platforms?.find(s => s.platform === p)?.status !== 'completed')))) {
+          timer = setTimeout(poll, 10000)
+          return
+        }
+        retryAttempt.current = 0
+        retrySelection.current = []
         setJob(next); setError('')
         callback.current(targets.every(p => next.artifacts.some(a => a.platform === p)))
         if (next.status !== 'completed' || next.platforms?.some(p => p.phase === 'verifying')) timer = setTimeout(poll, 10000)
@@ -102,11 +129,12 @@ export function BuildJob({ configUrl, publicKey, configFile, targets, verified, 
     {(requestId || busy) && <div className="build-status"><div role="status" aria-live="polite" aria-atomic="true" className={`build-status-heading${failed ? ' is-failed' : ''}`}>{running ? <LoaderCircle aria-hidden="true" size={24} className={`api-status-spinner${waiting ? ' is-waiting' : ''}`} /> : allReady ? <Check aria-hidden="true" size={24} className="build-success-icon" /> : <CircleAlert aria-hidden="true" size={24} />}<strong className="build-status-label" key={status}>{status}</strong></div><div className="build-status-meta"><span>{running ? `已用时 ${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒 · 状态自动更新` : '状态已更新'}</span>{requestId && <button type="button" className="build-refresh" onClick={() => setRefresh(n => n + 1)}>刷新状态</button>}</div></div>}
     {error && <p role="alert" className="simple-error">{error}</p>}
     {failed && job && <p className="simple-error">{job?.platforms?.some(p => p.phase === 'expired') ? '临时安装包已过期，本站不提供长期托管。请重新构建获取安装包。' : job.conclusion === 'cancelled' ? '构建任务已取消。' : job.conclusion === 'timed_out' ? '构建任务超时。' : targets.some(p => phaseOf(p) === 'upload_failed') ? '安装包未能上传，暂时无法提供对应平台的下载。' : '尚未获得全部目标平台的有效安装包，构建服务未返回更具体的失败原因。'}</p>}
-    {failed && job?.platforms?.some(p => p.phase === 'expired') && <Button className="wizard-full-button" disabled={!verified || busy} onClick={() => { if (!window.confirm('重新构建将重新生成全部已选平台的安装包，并消耗构建额度。是否继续？')) return; setRequestId(''); setJob(null); setDownloadNotice(''); onArtifacts?.([]); callback.current(false); submitId.current = ''; void start() }}>重新构建</Button>}
+    {failed && job?.attempt && <div className="config-address-notice"><strong>只补构建失败平台，成功包保留。</strong><p>重试沿用原任务源码、配置、公钥和构建编号，并消耗构建额度。已过期的平台需单独重新构建。</p>{targets.filter(p => phaseOf(p) !== 'ready' && phaseOf(p) !== 'expired').length > 1 && <Button disabled={!verified || busy} onClick={() => void retryBuild()}>重试全部失败平台</Button>}{targets.filter(p => phaseOf(p) !== 'ready').map(p => <Button key={p} variant="outline" disabled={!verified || busy} onClick={() => void retryBuild(p)}>{phaseOf(p) === 'expired' ? '重新构建' : '重试'} {names[p]}</Button>)}</div>}
     {job && targets.length > 1 && targets.map(platform => {
       const phase = phaseOf(platform)
       return <p role="status" aria-atomic="true" className="simple-hint build-platform" data-phase={phase} key={platform}><span key={phase}>{phase === 'ready' ? <Check size={15} /> : ['failed', 'upload_failed', 'expired'].includes(phase) ? <CircleAlert size={15} /> : <Clock3 size={15} />}</span>{names[platform]} · <span className="build-status-label" key={`${platform}-${phase}`}>{phaseLabels[phase]}</span></p>
     })}
+    {!!job?.artifacts.length && <aside className="config-address-notice" aria-label="安装包转存提醒"><strong>本站仅作短期中转，安装包临时保留 3 天。</strong><p>请及时下载，并转存到自己的 Cloudflare R2 或自有服务器长期存储。临时下载链接不可用于客户端长期更新；构建完成不等于已发布更新。</p></aside>}
     {job?.artifacts.map(file => <div className="simple-result-file build-artifact" key={file.id}><div><strong>{names[file.platform]} 安装包</strong><p>{file.name} · {(file.size / 1048576).toFixed(1)} MB</p>{file.expiresAt && <p>临时保留 3 天 · 到期时间：{new Date(file.expiresAt).toLocaleString('zh-CN')}。请下载并上传到自己的长期存储。</p>}<details><summary>SHA-256 校验值</summary><code style={{ overflowWrap: 'anywhere' }}>{file.sha256}</code></details></div><Button variant="outline" onClick={() => download(file)}>下载安装包</Button></div>)}
     {downloadNotice && <p role="status" className="simple-hint">{downloadNotice}</p>}
     {!!job?.artifacts.length && <details className="build-download-notes"><summary>下载须知</summary><p>请在浏览器下载列表查看进度。下载完成不等于发布客户端更新。</p>{job.artifacts.some(a => a.platform === 'windows') && <p>Windows 安装包未作代码签名，系统可能提示未知发布者。</p>}{job.artifacts.some(a => a.platform === 'macos') && <p>macOS 安装包为临时签名、未经公证，系统可能提示安全限制。</p>}</details>}

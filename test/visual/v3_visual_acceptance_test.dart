@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:litchi_client/app/app_controller.dart';
+import 'package:litchi_client/l10n/generated/app_localizations.dart';
 import 'package:litchi_client/v3/app/v3_shell.dart';
 import 'package:litchi_client/v3/theme/v3_palette.dart';
 
@@ -118,6 +119,14 @@ Future<void> _pumpV3(
 
   await tester.pumpWidget(
     MaterialApp(
+      // Preserve this fixture's original English MaterialApp locale.
+      locale: const Locale('en'),
+      // The desktop tray reads app localizations during dependency setup.
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ],
+      supportedLocales: AppLocalizations.supportedLocales,
       debugShowCheckedModeBanner: false,
       theme: V3Theme.light(),
       darkTheme: V3Theme.dark(),
@@ -147,6 +156,14 @@ Future<void> _pumpSignIn(
 
   await tester.pumpWidget(
     MaterialApp(
+      // Preserve this fixture's original English MaterialApp locale.
+      locale: const Locale('en'),
+      // The desktop tray reads app localizations during dependency setup.
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ],
+      supportedLocales: AppLocalizations.supportedLocales,
       debugShowCheckedModeBanner: false,
       theme: V3Theme.light(),
       darkTheme: V3Theme.dark(),

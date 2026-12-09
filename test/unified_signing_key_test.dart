@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import '../lib/config/remote_config.dart';
-import '../lib/shared/services/update_manifest_verifier.dart';
+import 'package:litchi_client/config/remote_config.dart';
+import 'package:litchi_client/shared/services/update_manifest_verifier.dart';
 
 void main() {
   test('unified signing parameter controls both verification paths', () {

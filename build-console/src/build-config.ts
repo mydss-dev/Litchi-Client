@@ -27,12 +27,12 @@ export function validateConfig(c: BuildConfig) {
   if (c.avatar_url && !isHttps(c.avatar_url)) errors.avatar_url = '请填写 HTTPS 地址，或保持为空。'
   if (!isHttps(c.api_base_list[0] || '')) errors.api_base_list = '请填写有效的主 API 地址，必须使用 HTTPS。'
   c.api_base_list.slice(1).forEach((url, i) => {
-    if (!isHttps(url)) errors[`api-backup-${i}`] = url.trim() ? '请填写有效的 HTTPS 备用地址。' : '请填写备用地址，或移除此项。'
+    if (!isHttps(url)) errors.api_base_list = `第 ${i + 2} 行不是有效的 HTTPS 地址，请修改或删除该行。`
   })
   if (!c.platforms.length) errors.platforms = '请至少选择一个目标平台。'
   if (!/^\d+\.\d+\.\d+$/.test(c.version)) errors.version = '请使用 数字.数字.数字 格式。'
   return errors
 }
 export function normalizeConfig(c: BuildConfig): BuildConfig {
-  return { ...c, app_name: c.app_name.trim(), version: c.version.trim(), logo_url: c.logo_url.trim(), avatar_url: c.avatar_url.trim(), invite_url_base: c.invite_url_base.trim(), api_prefix: c.api_prefix.trim().replace(/^([^/])/, '/$1'), api_base_list: [...new Set(c.api_base_list.map(url => url.trim().replace(/\/+$/, '')))] }
+  return { ...c, app_name: c.app_name.trim(), version: c.version.trim(), logo_url: c.logo_url.trim(), avatar_url: c.avatar_url.trim(), invite_url_base: c.invite_url_base.trim(), api_prefix: c.api_prefix.trim().replace(/^([^/])/, '/$1'), api_base_list: [...new Set(c.api_base_list.map(url => url.trim().replace(/\/+$/, '')).filter(Boolean))] }
 }

@@ -781,4 +781,27 @@ select.upgrade-textarea { min-height: 43px; }
 @media(min-width:850px) { .update-setup-card .release-platform { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
 @media(max-width:600px) { .build-artifact { grid-template-columns: minmax(0, 1fr); gap: 12px; } .build-artifact > button { justify-self: end; } }
 .release-hash-helper { grid-column: 1 / -1; margin-bottom: 12px; }
+/* Configuration delivery keeps download, upload guidance and verification together. */
+.upgrade-delivery-section { min-width: 0; }
+.upgrade-delivery-section + .upgrade-delivery-section { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 24px; }
+.upgrade-delivery-section .wizard-file { flex-wrap: wrap; gap: 12px; }
+.upgrade-delivery-section .wizard-file > div { flex: 1 1 160px; min-width: 0; }
+.upgrade-delivery-section .wizard-file > button { margin-left: auto; }
+.upgrade-check-action { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px; }
+.upgrade-check-action > p { flex: 1 1 240px; margin: 0; }
+.upgrade-check-feedback { min-height: 64px; overflow-wrap: anywhere; }
+/* Batch API entry keeps both columns compact; probes are separate from editing. */
+.api-addresses-input { min-height: 82px; height: 82px; resize: vertical; overflow-wrap: anywhere; }
+.api-probe-list { display: grid; gap: 6px; max-height: 112px; overflow-y: auto; margin-top: 8px; }
+.api-probe-line { display: grid; grid-template-columns: auto minmax(0, 1fr) 32px; gap: 8px; align-items: center; min-width: 0; font-size: 12px; color: var(--muted-foreground); }
+.api-probe-line code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.api-probe-line .api-probe-auto { position: static; width: 32px; height: 32px; }
+.api-probe-line .api-inline-status { position: static; width: 32px; height: 32px; }
+.api-probe-line .api-status-success { color: var(--api-success); }
+.api-probe-line .api-status-error { color: var(--api-error); }
+.simple-more-content > .simple-field:has(#api_prefix) { max-width: 300px; }
+.key-workflow-group .wizard-file > button:disabled { opacity: 1; color: var(--muted-foreground); background: var(--muted); border-color: var(--border); cursor: not-allowed; }
+.wizard-key-row code { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.build-action-hint { flex: 1 1 240px; margin: 0; text-align: right; }
+@media(max-width:600px) { .build-action-hint { text-align: left; } }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }
