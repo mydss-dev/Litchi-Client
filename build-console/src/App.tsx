@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, CircleCheck, CircleX, Clock3, LoaderCircle, ChevronDown, FileJson, Image, KeyRound, Layers3, LockKeyhole, Monitor, Moon, Plus, ShieldCheck, Smartphone, Sun, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, CircleAlert, CircleCheck, CircleX, Clock3, LoaderCircle, ChevronDown, FileJson, Image, KeyRound, Layers3, LockKeyhole, Monitor, Plus, ShieldCheck, Smartphone, Trash2 } from 'lucide-react'
 import { Popover } from '@base-ui/react/popover'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -183,7 +183,7 @@ function UpdateSetup({ keys, targets, configUrl }: { keys: SigningKeys; targets:
   }
   function changed() { setFile(''); setValid(false); setError('') }
   const requiredUrl = isHttps(configUrl) ? new URL('update.json', configUrl).href : ''
-  return <Card className="simple-form-card"><CardContent><div className="wizard-heading"><h2>生成更新配置</h2><p>填写所选平台的安装包链接，签名后上传 update.json。</p></div><p className="simple-hint">真实构建尚未接通，当前需填写实际版本及校验值；接通后由构建结果带入。</p><Field id="setup-version" label="安装包版本"><Input id="setup-version" value={version} placeholder="1.2.3" onChange={e => { changed(); setVersion(e.target.value) }} /></Field>{platforms.filter(p => targets.includes(p.id)).map(p => <div key={p.id} className="release-platform"><h3>{p.name}</h3><Field id={`setup-url-${p.id}`} label="下载链接"><Input id={`setup-url-${p.id}`} value={urls[p.id] || ''} placeholder={`https://example.com/client${p.ext}`} onChange={e => { changed(); setUrls(v => ({ ...v, [p.id]: e.target.value })) }} /></Field><Field id={`setup-hash-${p.id}`} label="SHA256"><Input id={`setup-hash-${p.id}`} value={hashes[p.id] || ''} placeholder="安装包的64位 SHA256" onChange={e => { changed(); setHashes(v => ({ ...v, [p.id]: e.target.value })) }} /></Field></div>)}{error && <p className="simple-error" role="alert">{error}</p>}<Button disabled={busy} className="wizard-full-button" onClick={() => void generate()}>{busy ? '签名中…' : '生成并下载 update.json'}</Button>{file && <Field id="setup-upload" label="上传后的更新配置地址"><div className="api-address-item file-input-control"><Input id="setup-upload" value={url} placeholder={requiredUrl || 'https://example.com/update.json'} onChange={e => { setUrl(e.target.value); setValid(false) }} /><SignedFileProbe key={`${url}|${file}`} url={url} expected={file} publicKey={keys.publicKey} requiredUrl={requiredUrl} onResult={setValid} /></div></Field>}{valid && <p className="simple-hint" role="status">更新配置检测通过</p>}</CardContent></Card>
+  return <Card className="simple-form-card"><CardContent><div className="wizard-heading"><h2>生成更新配置</h2><p>填写所选平台的安装包链接，签名后上传 update.json。</p></div><p className="simple-hint">请填写实际安装包版本、下载链接与 SHA256；构建完成不会自动发布客户端更新。</p><Field id="setup-version" label="安装包版本"><Input id="setup-version" value={version} placeholder="1.2.3" onChange={e => { changed(); setVersion(e.target.value) }} /></Field>{platforms.filter(p => targets.includes(p.id)).map(p => <div key={p.id} className="release-platform"><h3>{p.name}</h3><Field id={`setup-url-${p.id}`} label="下载链接"><Input id={`setup-url-${p.id}`} value={urls[p.id] || ''} placeholder={`https://example.com/client${p.ext}`} onChange={e => { changed(); setUrls(v => ({ ...v, [p.id]: e.target.value })) }} /></Field><Field id={`setup-hash-${p.id}`} label="SHA256"><Input id={`setup-hash-${p.id}`} value={hashes[p.id] || ''} placeholder="安装包的64位 SHA256" onChange={e => { changed(); setHashes(v => ({ ...v, [p.id]: e.target.value })) }} /></Field></div>)}{error && <p className="simple-error" role="alert">{error}</p>}<Button disabled={busy} className="wizard-full-button" onClick={() => void generate()}>{busy ? '签名中…' : '生成并下载 update.json'}</Button>{file && <Field id="setup-upload" label="上传后的更新配置地址"><div className="api-address-item file-input-control"><Input id="setup-upload" value={url} placeholder={requiredUrl || 'https://example.com/update.json'} onChange={e => { setUrl(e.target.value); setValid(false) }} /><SignedFileProbe key={`${url}|${file}`} url={url} expected={file} publicKey={keys.publicKey} requiredUrl={requiredUrl} onResult={setValid} /></div></Field>}{valid && <p className="simple-hint" role="status">更新配置检测通过</p>}</CardContent></Card>
 }
 function UpgradePage({ active }: { active: boolean }) {
   const [step, setStep] = useState(0)
@@ -192,7 +192,9 @@ function UpgradePage({ active }: { active: boolean }) {
   useEffect(() => {
     const previous = previousStep.current
     previousStep.current = step
-    if (previous === step || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (previous === step) return
+    motionRef.current?.focus({ preventScroll: true })
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const animation = motionRef.current?.animate([
       { opacity: 0, transform: `translateX(${step > previous ? 8 : -8}px)` },
       { opacity: 1, transform: 'translateX(0)' },
@@ -284,7 +286,7 @@ function UpgradePage({ active }: { active: boolean }) {
   function change(key: string, value: unknown) { invalidate(); setPayload(p => p ? { ...p, [key]: value } : p); setError(''); setNotice('') }
   return <><div className="simple-title"><h1>更新配置</h1><p>沿用原密钥，修改并发布新的客户端配置。</p></div>
     <nav className="wizard-nav" aria-label="配置更新步骤"><ol>{['导入与读取', '修改配置', '下载与检测'].map((title, i) => { const completed = i === 0 ? !!pair && !!payload : i === 1 ? !!signedFile : valid; const reachable = i === 0 || i === 1 && !!pair && !!payload || i === 2 && !!signedFile; return <li key={title} className={i === step ? 'is-current' : completed ? 'is-complete' : ''}><button type="button" aria-current={step === i ? 'step' : undefined} disabled={!reachable} onClick={() => setStep(i)}><span>{completed && i !== step ? <Check size={15} /> : i + 1}</span><strong>{title}</strong></button></li> })}</ol></nav>
-    <div ref={motionRef}><Card className="simple-form-card"><CardContent>
+    <div ref={motionRef} tabIndex={-1} role="region" aria-label={`更新配置：${['导入与读取', '修改配置', '下载与检测'][step]}`}><Card className="simple-form-card"><CardContent>
     {step === 0 && <>
     {!pair && <Field id="upgrade-key" label="原密钥备份"><Input id="upgrade-key" type="file" accept=".json,application/json" disabled={loadingKeys} onChange={e => { void loadKeys(e.target.files?.[0]); e.target.value = '' }} /></Field>}
     {loadingKeys && <p className="simple-hint" role="status">正在校验原密钥…</p>}
@@ -320,7 +322,11 @@ export default function App() {
   const [page, setPage] = useState('build')
   const [config, setConfig] = useState<BuildConfig>(structuredClone(initialConfig))
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [dark, setDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  const [theme, setTheme] = useState<'system' | 'light' | 'dark'>(() => {
+    try { const value = localStorage.getItem('litchi-build-theme'); return value === 'light' || value === 'dark' ? value : 'system' } catch { return 'system' }
+  })
+  const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  const dark = theme === 'system' ? systemDark : theme === 'dark'
   const [advanced, setAdvanced] = useState(false)
   const [result, setResult] = useState<BuildConfig | null>(null)
   const [step, setStep] = useState(0)
@@ -335,11 +341,19 @@ export default function App() {
   const [showPrivate, setShowPrivate] = useState(false)
   const [configValid, setConfigValid] = useState(false)
   const [buildReady, setBuildReady] = useState(false)
+  const [buildRunning, setBuildRunning] = useState(false)
+  const [buildFailed, setBuildFailed] = useState(false)
+  const [completedSteps, setCompletedSteps] = useState<number[]>([])
+  const [pendingStep, setPendingStep] = useState<{ from: number; to: number } | null>(null)
+  const stepTransitionLock = useRef(false)
+  const wizardNavRef = useRef<HTMLElement>(null)
   function selectKeyMode(mode: 'new' | 'existing') {
     if (mode === keyMode) return
+    if (generated && keyMode === 'new' && !downloaded.includes('signing-keys.private.json') && !window.confirm('切换密钥来源将清除当前尚未备份的密钥，之后无法恢复。确定切换吗？')) return
     keyOperation.current++
     setKeyMode(mode); setGenerated(null); setGenerating(false); setGenerationError('')
     setDownloaded([]); setSavedKeys(false); setShowPrivate(false); setConfigValid(false)
+    setCompletedSteps(items => items.filter(i => i === 0)); setBuildReady(false); setBuildFailed(false)
   }
   async function generateFiles(file?: File) {
     if (!result || generating || generated) return
@@ -374,25 +388,102 @@ export default function App() {
     downloadJson(name, content)
     setDownloaded(items => items.includes(name) ? items : [...items, name])
   }
-  const stepTitles = ['填写配置', '密钥与配置', '上传与检测', '构建与下载', ...((result || config).update_enabled ? ['生成更新配置'] : [])]
+  const stepTitles = ['填写配置', '保存密钥', '验证配置', '构建与下载', ...((result || config).update_enabled ? ['生成更新配置'] : [])]
   const stepRef = useRef<HTMLDivElement>(null)
   const buildPanelRef = useRef<HTMLDivElement>(null)
   const previousBuildStep = useRef(step)
   useEffect(() => {
-    if (step > 0) stepRef.current?.focus({ preventScroll: true })
     const previous = previousBuildStep.current
     previousBuildStep.current = step
-    if (previous === step || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (previous === step) return
+    ;(step === 3 ? buildPanelRef.current : stepRef.current)?.focus({ preventScroll: true })
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const animation = (step === 3 ? buildPanelRef.current : stepRef.current)?.animate([
       { opacity: 0, transform: `translateX(${step > previous ? 8 : -8}px)` },
       { opacity: 1, transform: 'translateX(0)' },
     ], { duration: 220, easing: 'cubic-bezier(.16,1,.3,1)' })
     return () => animation?.cancel()
   }, [step])
-  function go(next: number) { setStep(next); window.scrollTo({ top: 0, behavior: 'instant' }) }
-  useEffect(() => { document.documentElement.classList.toggle('dark', dark) }, [dark])
+  useEffect(() => {
+    if (!pendingStep) return
+    let cancelled = false
+    const invalid = page !== 'build' || pendingStep.to === 1 && Object.keys(validateConfig(normalizeConfig(config))).length > 0 || pendingStep.to === 2 && (!generated || !savedKeys) || pendingStep.to === 3 && (!generated || !savedKeys || !configValid) || pendingStep.to === 4 && !buildReady
+    if (invalid) {
+      queueMicrotask(() => { if (!cancelled) { stepTransitionLock.current = false; setPendingStep(null) } })
+      return () => { cancelled = true }
+    }
+    const media = matchMedia('(prefers-reduced-motion: reduce)')
+    const animations: Animation[] = []
+    const finish = () => {
+      if (cancelled) return
+      cancelled = true
+      animations.forEach(animation => animation.cancel())
+      stepTransitionLock.current = false
+      setPendingStep(null)
+      setStep(pendingStep.to)
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    }
+    const icon = wizardNavRef.current?.querySelector('[data-confirming="true"] svg')
+    if (media.matches || !icon?.animate) {
+      queueMicrotask(finish)
+      return () => { cancelled = true }
+    }
+    animations.push(icon.animate([
+      { opacity: .3, transform: 'scale(.8)' },
+      { opacity: 1, transform: 'scale(1)' },
+    ], { duration: 200, easing: 'cubic-bezier(.16,1,.3,1)' }))
+    icon.querySelectorAll<SVGGeometryElement>('path, polyline').forEach(path => {
+      const length = path.getTotalLength()
+      animations.push(path.animate([
+        { strokeDasharray: `${length}`, strokeDashoffset: length },
+        { strokeDasharray: `${length}`, strokeDashoffset: 0 },
+      ], { duration: 200, easing: 'ease-out' }))
+    })
+    const motionChanged = () => { if (media.matches) finish() }
+    media.addEventListener('change', motionChanged)
+    void Promise.all(animations.map(animation => animation.finished)).then(finish).catch(() => {
+      // Cancellation on return, edits or unmount must not advance the wizard.
+    })
+    return () => {
+      cancelled = true
+      media.removeEventListener('change', motionChanged)
+      animations.forEach(animation => animation.cancel())
+    }
+  }, [pendingStep, page, config, generated, savedKeys, configValid, buildReady])
+  function go(next: number) {
+    if (next > step) {
+      if (stepTransitionLock.current) return
+      if (next === 1 && Object.keys(validateConfig(normalizeConfig(config))).length || next === 2 && (!generated || !savedKeys) || next === 3 && (!generated || !savedKeys || !configValid) || next === 4 && !buildReady) return
+      setCompletedSteps(items => items.includes(step) ? items : [...items, step])
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        stepTransitionLock.current = true
+        setPendingStep({ from: step, to: next })
+        return
+      }
+    }
+    stepTransitionLock.current = false
+    setPendingStep(null)
+    setStep(next); window.scrollTo({ top: 0, behavior: 'instant' })
+  }
+  useEffect(() => {
+    const media = matchMedia('(prefers-color-scheme: dark)')
+    const changed = () => setSystemDark(media.matches)
+    changed()
+    media.addEventListener('change', changed)
+    return () => media.removeEventListener('change', changed)
+  }, [])
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark)
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+  }, [dark])
+  useEffect(() => { try { localStorage.setItem('litchi-build-theme', theme) } catch { /* Theme remains usable without storage. */ } }, [theme])
   function update<K extends keyof BuildConfig>(key: K, value: BuildConfig[K]) {
+    if (generated && keyMode === 'new' && !downloaded.includes('signing-keys.private.json') && !window.confirm('修改配置将清除当前尚未备份的密钥，之后无法恢复。确定修改吗？')) return
+    keyOperation.current++
+    setGenerating(false)
     setGenerated(null)
+    setCompletedSteps([])
+    setBuildFailed(false)
     setBuildReady(false)
     setConfigValid(false)
     setDownloaded([])
@@ -432,10 +523,10 @@ export default function App() {
   }
   const selected = platforms.filter(p => config.platforms.includes(p.id))
   return <div className="simple-app">
-    <header className="simple-header"><a href="#" className="simple-brand" onClick={e => { e.preventDefault(); window.scrollTo({ top: 0 }) }}><span><Layers3 size={20} /></span>Litchi Build</a><nav className="header-nav" aria-label="主导航">{[['build', '开始打包'], ['upgrade', '更新配置'], ['features', '功能介绍'], ['about', '关于项目']].map(([id, title]) => <button type="button" key={id} aria-current={page === id ? 'page' : undefined} onClick={() => { setPage(id); window.scrollTo({ top: 0 }) }}>{title}</button>)}</nav><Button variant="ghost" size="icon" onClick={() => setDark(!dark)} aria-label="切换深浅主题">{dark ? <Sun size={18} /> : <Moon size={18} />}</Button></header>
+    <header className="simple-header"><a href="#" className="simple-brand" onClick={e => { e.preventDefault(); window.scrollTo({ top: 0 }) }}><span><Layers3 size={20} /></span>Litchi Build</a><nav className="header-nav" aria-label="主导航">{[['build', '开始打包'], ['upgrade', '更新配置'], ['features', '功能介绍'], ['about', '关于项目']].map(([id, title]) => <button type="button" key={id} aria-current={page === id ? 'page' : undefined} onClick={() => { setPage(id); window.scrollTo({ top: 0 }) }}>{title}</button>)}</nav><select className="theme-select" aria-label="外观主题" value={theme} onChange={e => setTheme(e.target.value as 'system' | 'light' | 'dark')}><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></header>
     <main className="simple-main"><section hidden={page !== 'build'}><div className="simple-title"><h1>打包你的客户端</h1><p>配置应用，保存密钥，检测文件，最后生成安装包。</p></div>
-    <nav className="wizard-nav" aria-label="打包步骤"><ol>{stepTitles.map((title, i) => { const completed = i === 0 && !!result || i === 1 && !!generated && savedKeys || i === 2 && configValid || i === 3 && buildReady; const reachable = i === 0 || i === 1 && !!result || i === 2 && !!generated && savedKeys || i === 3 && !!generated && savedKeys || i === 4 && buildReady || i === step; return <li key={title} className={i === step ? 'is-current' : completed ? 'is-complete' : ''}><button type="button" disabled={!reachable} onClick={() => go(i)} aria-current={i === step ? 'step' : undefined} aria-label={`${title}${completed ? '，已完成' : i === step ? '，当前步骤' : !reachable ? '，尚未完成前置步骤' : ''}`}><span>{completed && i !== step ? <Check size={15} /> : i + 1}</span><strong>{title}</strong></button></li> })}</ol></nav>
-    <div ref={stepRef} tabIndex={-1} className="wizard-content" key={step}>
+    <nav ref={wizardNavRef} className="wizard-nav" aria-label="打包步骤"><ol>{stepTitles.map((title, i) => { const completed = i === 0 && completedSteps.includes(0) && !!result || i === 1 && completedSteps.includes(1) && !!generated && savedKeys || i === 2 && completedSteps.includes(2) && configValid || i === 3 && buildReady; const reachable = i === 0 || i === 1 && !!result || i === 2 && !!generated && savedKeys || i === 3 && !!generated && savedKeys && configValid || i === 4 && buildReady || i === step; return <li key={title} className={i === 3 && buildFailed ? 'is-failed' : completed ? 'is-complete' : i === step ? 'is-current' : ''} data-confirming={pendingStep?.from === i || undefined} data-running={i === 3 && buildRunning || undefined}><button type="button" disabled={!reachable} onClick={() => go(i)} aria-current={i === step ? 'step' : undefined} aria-label={`${title}${completed ? '，已完成' : i === step ? '，当前步骤' : !reachable ? '，尚未完成前置步骤' : ''}`}><span>{i === 3 && buildFailed ? <CircleAlert size={15} /> : completed ? <Check size={15} /> : i + 1}</span><strong>{title}{i === 3 && buildFailed ? '（未完成）' : ''}</strong></button></li> })}</ol></nav>
+    <div ref={stepRef} tabIndex={-1} role="region" aria-label={`打包：${stepTitles[step]}`} className="wizard-content" key={step}>
     {step === 0 && <Card className="simple-form-card"><CardContent><form onSubmit={e => { e.preventDefault(); submit() }} noValidate>
       <div className="simple-section-heading"><h2>品牌配置</h2><span>名称与图标</span></div>
       <Field id="app_name" label="应用名称" error={errors.app_name}><Input {...textInput('app_name')} placeholder="输入客户端名称" maxLength={24} /></Field>
@@ -458,7 +549,7 @@ export default function App() {
       <div className="simple-section-heading"><h2>打包设置</h2><span>选择需要的安装包</span></div>
       <Field id="platforms" label="目标平台" error={errors.platforms}><div className="simple-platforms" id="platforms" tabIndex={-1}>{platforms.map(({ id, name, ext, icon: Icon }) => <Label htmlFor={`platform-${id}`} key={id} className={`simple-platform ${config.platforms.includes(id) ? 'is-selected' : ''}`}><div><Icon size={21} /><Checkbox id={`platform-${id}`} checked={config.platforms.includes(id)} onCheckedChange={checked => update('platforms', checked ? [...config.platforms, id] : config.platforms.filter(p => p !== id))} /></div><strong>{name}</strong><small>{ext} 安装包</small></Label>)}</div></Field>
       <div className="simple-switch"><div><Label htmlFor="update_enabled">自动检查更新</Label><p>开启后增加生成更新配置步骤。</p></div><Switch id="update_enabled" checked={config.update_enabled} onCheckedChange={v => update('update_enabled', v)} /></div>
-      <div className="simple-submit"><p>{selected.length ? `已选择 ${selected.map(p => p.name).join('、')}` : '请选择需要打包的平台'}</p><Button type="submit">下一步：密钥与文件<ArrowRight size={16} /></Button></div>
+      <div className="simple-submit"><p>{selected.length ? `已选择 ${selected.map(p => p.name).join('、')}` : '请选择需要打包的平台'}</p><Button type="submit">下一步：保存密钥<ArrowRight size={16} /></Button></div>
     </form></CardContent></Card>}
     {step === 1 && <Card className="simple-form-card"><CardContent>
       <div className="wizard-heading"><span className="wizard-icon"><KeyRound size={22} /></span><h2>{keyMode === 'existing' ? '导入原密钥，生成配置' : '先保存密钥，再上传文件'}</h2><p>密钥用于确认配置和更新来自你，防止文件被冒充或篡改。</p></div>
@@ -474,20 +565,20 @@ export default function App() {
       {keyMode === 'new' && <div className="wizard-file"><LockKeyhole size={20} /><div><strong>密钥备份文件</strong><p>包含一组公私钥，仅供自己保存。</p></div><Button variant="outline" size="sm" disabled={!generated} onClick={() => generated && saveFile('signing-keys.private.json', generated.backup)}>{downloaded.includes('signing-keys.private.json') ? '再次下载' : '保存备份'}</Button></div>}
       <div className="wizard-file"><FileJson size={20} /><div><strong>config.json</strong><p>签名应用配置，下载后公开上传。</p></div><Button variant="outline" size="sm" disabled={!generated} onClick={() => generated && saveFile('config.json', generated.configFile)}>下载文件</Button></div>
       <Label className="wizard-saved"><Checkbox disabled={!generated || !(keyMode === 'existing' ? ['config.json'] : ['signing-keys.private.json', 'config.json']).every(name => downloaded.includes(name))} checked={savedKeys} onCheckedChange={checked => setSavedKeys(checked === true)} />{keyMode === 'existing' ? '我已保存新的配置文件' : '我已保存私钥备份和配置文件'}</Label>
-      <div className="wizard-actions"><Button variant="ghost" onClick={() => go(0)}><ArrowLeft size={15} />返回修改</Button><Button disabled={!generated || !savedKeys} onClick={() => go(2)}>下一步：上传检测<ArrowRight size={15} /></Button></div>
+      <div className="wizard-actions"><Button variant="ghost" onClick={() => go(0)}><ArrowLeft size={15} />返回修改</Button>{generated && savedKeys && <Button onClick={() => go(2)}>下一步：验证配置<ArrowRight size={15} /></Button>}</div>
     </CardContent></Card>}
     {step === 2 && <Card className="simple-form-card"><CardContent>
       <div className="wizard-heading"><span className="wizard-icon"><ShieldCheck size={22} /></span><h2>上传文件，填写访问地址</h2><p>将 config.json 上传到支持 HTTPS 公开访问的位置。</p></div>
       <Field id="config-url" label="配置文件地址"><div className="api-address-item file-input-control"><Input id="config-url" type="url" value={configUrl} placeholder="https://example.com/config.json" onChange={e => { setConfigUrl(e.target.value); setConfigValid(false) }} />{generated && <SignedFileProbe key={`${configUrl}|${generated.keys.publicKey}`} url={configUrl} expected={generated.configFile} publicKey={generated.keys.publicKey} onResult={setConfigValid} />}</div></Field>
-      <div className="wizard-actions"><Button variant="ghost" onClick={() => go(1)}><ArrowLeft size={15} />返回上一步</Button><Button variant="ghost" onClick={() => go(3)}>跳过检测，进入下一步</Button><Button disabled={!configValid} onClick={() => go(3)}>下一步：构建<ArrowRight size={15} /></Button></div>
+      <div className="wizard-actions"><Button variant="ghost" onClick={() => go(1)}><ArrowLeft size={15} />返回上一步</Button>{configValid && <Button onClick={() => go(3)}>下一步：构建与下载<ArrowRight size={15} /></Button>}</div>
     </CardContent></Card>}
     {step === 4 && generated && result?.update_enabled && <><UpdateSetup keys={generated.keys} targets={result.platforms} configUrl={configUrl} /><div className="wizard-actions"><Button variant="ghost" onClick={() => go(3)}><ArrowLeft size={15} />返回构建</Button></div></>}
     </div>
-    {generated && result && <div ref={buildPanelRef} hidden={step !== 3}><Card className="simple-form-card"><CardContent><BuildJob configUrl={configUrl} publicKey={generated.keys.publicKey} configFile={generated.configFile} targets={result.platforms} verified={configValid} onComplete={setBuildReady} /><div className="wizard-actions"><Button variant="ghost" onClick={() => go(2)}>返回上传检测</Button>{result.update_enabled && <Button disabled={!buildReady} onClick={() => go(4)}>下一步：更新配置</Button>}</div></CardContent></Card></div>}
+    {generated && result && <div ref={buildPanelRef} tabIndex={-1} role="region" aria-label="构建与下载" hidden={step !== 3}><Card className="simple-form-card"><CardContent><BuildJob configUrl={configUrl} publicKey={generated.keys.publicKey} configFile={generated.configFile} targets={result.platforms} verified={configValid} onComplete={setBuildReady} onRunning={setBuildRunning} onFailed={setBuildFailed} /><div className="wizard-actions"><Button variant="ghost" onClick={() => go(2)}>返回验证配置</Button>{result.update_enabled && buildReady && <Button onClick={() => go(4)}>下一步：生成更新配置</Button>}</div></CardContent></Card></div>}
     </section>
     <section hidden={page !== 'upgrade'}><UpgradePage active={page === 'upgrade'} /></section>
-    <section hidden={page !== 'features'}><div className="simple-title"><h1>功能介绍</h1><p>你的品牌，你的配置，你的客户端。</p></div><Card className="simple-form-card"><CardContent className="info-content"><h2>品牌与面板</h2><p>自定义应用名称、图标和头像，支持 Xiao-V2Board、V2Board 与 Xboard，可配置多个 API 地址。</p><h2>多平台打包</h2><p>目标平台包含 Windows、Android、macOS。网站真实构建服务仍在接入中。</p><h2>配置热更新</h2><p>使用原密钥签署新的 config.json，替换原地址文件。无需重新安装即可更新支持的远程配置，不能替换客户端程序代码。</p><h2>客户端升级</h2><p>新版安装包发布后，生成并签署 update.json。客户端开启更新检查后，从配置同目录读取并验证更新信息。</p><h2>本地签名</h2><p>私钥仅在当前页面内存中使用，不上传服务器。配置与更新文件共用一组 Ed25519 密钥。</p></CardContent></Card></section>
-    <section hidden={page !== 'about'}><div className="simple-title"><h1>关于项目</h1><p>Litchi Build · 客户端自助打包工具</p></div><Card className="simple-form-card"><CardContent className="info-content"><h2>让配置与交付更直接</h2><p>为 Litchi 客户端配置品牌与面板，生成签名文件，并管理后续配置与版本更新。</p><h2>更新由你决定</h2><p>配置地址、签名密钥和版本发布由使用者控制。项目源码的修复需要重新构建对应客户端，才会进入安装包。</p><h2>当前进度</h2><p>已提供本地签名与文件检测。构建任务和产物发布尚未接通，不会生成虚假的安装包或下载结果。</p></CardContent></Card></section>
+    <section hidden={page !== 'features'}><div className="simple-title"><h1>功能介绍</h1><p>你的品牌，你的配置，你的客户端。</p></div><Card className="simple-form-card"><CardContent className="info-content"><h2>品牌与面板</h2><p>自定义应用名称、图标和头像，支持 Xiao-V2Board、V2Board 与 Xboard，可配置多个 API 地址。</p><h2>多平台打包</h2><p>目标平台包含 Windows、Android、macOS。验证公开配置后可提交云端构建，并查看各平台进度及下载可用安装包。</p><h2>配置热更新</h2><p>使用原密钥签署新的 config.json，替换原地址文件。无需重新安装即可更新支持的远程配置，不能替换客户端程序代码。</p><h2>客户端升级</h2><p>新版安装包发布后，生成并签署 update.json。客户端开启更新检查后，从配置同目录读取并验证更新信息。</p><h2>本地签名</h2><p>私钥仅在当前页面内存中使用，不上传服务器。配置与更新文件共用一组 Ed25519 密钥。</p></CardContent></Card></section>
+    <section hidden={page !== 'about'}><div className="simple-title"><h1>关于项目</h1><p>Litchi Build · 客户端自助打包工具</p></div><Card className="simple-form-card"><CardContent className="info-content"><h2>让配置与交付更直接</h2><p>为 Litchi 客户端配置品牌与面板，生成签名文件，并管理后续配置与版本更新。</p><h2>更新由你决定</h2><p>配置地址、签名密钥和版本发布由使用者控制。项目源码的修复需要重新构建对应客户端，才会进入安装包。</p><h2>当前进度</h2><p>已提供本地签名、文件检测、云端构建及安装包下载。各平台是否成功以任务实际状态为准；Windows 未作代码签名，macOS 为临时签名且未经公证。</p></CardContent></Card></section>
     <footer className="simple-footer">Litchi Build<span>配置你的品牌，交付你的客户端。</span></footer></main>
   </div>
 }
