@@ -75,7 +75,7 @@ jobs:
         run: python tool/console_build.py
       - name: Install R2 upload dependency
         run: python -m pip install --disable-pip-version-check -r tool/requirements-release.txt
-      - name: Upload verified packages to R2
+      - name: Upload temporary packages to R2 (3 days)
         env:
           CONSOLE_REQUEST_ID: ${{ inputs.request_id }}
           CONSOLE_PLATFORM: ${{ matrix.platform }}

@@ -275,9 +275,9 @@ class _V3PaymentDialogState extends State<_V3PaymentDialog> {
         const SizedBox(height: 8),
         Text(
           _copy(
-            zh: '账户数据正在同步到 Litchi。',
-            en: 'Your account data is syncing to Litchi.',
-            tw: '帳戶資料正在同步到 Litchi。',
+            zh: '正在同步账户数据。',
+            en: 'Syncing your account data.',
+            tw: '正在同步帳戶資料。',
           ),
           style: TextStyle(color: p.inkMuted, fontSize: 11),
         ),

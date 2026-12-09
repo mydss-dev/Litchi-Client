@@ -250,9 +250,9 @@ class _LoginFormState extends State<_LoginForm> {
           Text(
             v3Copy(
               context,
-              zh: '登录后继续连接你的 Litchi 网络。',
-              en: 'Sign in to continue using your Litchi network.',
-              tw: '登入後繼續連線至你的 Litchi 網路。',
+              zh: '登录后继续使用服务。',
+              en: 'Sign in to continue using the service.',
+              tw: '登入後繼續使用服務。',
             ),
             style: Theme.of(context).textTheme.bodySmall,
           ),
@@ -368,9 +368,9 @@ class _LoginFormState extends State<_LoginForm> {
                       )
                     : v3Copy(
                         context,
-                        zh: '进入 Litchi',
-                        en: 'Sign in to Litchi',
-                        tw: '進入 Litchi',
+                        zh: '登录',
+                        en: 'Sign in',
+                        tw: '登入',
                       ),
               ),
             ),
@@ -662,8 +662,8 @@ class _RegisterFormState extends State<_RegisterForm> {
       Text(v3Copy(context, zh: '创建账户', en: 'Create account', tw: '建立帳戶'),
         style: Theme.of(context).textTheme.headlineLarge),
       const SizedBox(height: 8),
-      Text(v3Copy(context, zh: '注册一个新的 Litchi 账户。',
-        en: 'Register a new Litchi account.', tw: '註冊新的 Litchi 帳戶。'),
+      Text(v3Copy(context, zh: '注册新账户。',
+        en: 'Create a new account.', tw: '註冊新帳戶。'),
         style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 32),
       if (fixedDomains && selectedDomain != null)

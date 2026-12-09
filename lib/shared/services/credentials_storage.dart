@@ -238,11 +238,9 @@ abstract final class CredentialsStorage {
       return _protectDpapi(plaintext);
     }
     if (_useSecureStorage) {
-      // [slot] keys the secure-storage entry so multiple callers do not
-      // overwrite each other. The default preserves the original key for
-      // backward compatibility with already-stored values.
-      await _secureStorage.write(key: slot, value: plaintext);
-      return '$_secureStorageRef:$slot';
+      final storageSlot = AppIdentity.preferenceKey(slot);
+      await _secureStorage.write(key: storageSlot, value: plaintext);
+      return '$_secureStorageRef:$storageSlot';
     }
     // Linux — no secure backend.
     return null;

@@ -46,6 +46,9 @@ Future<void> main(List<String> args) async {
   if (!metadataOnly) {
     final downloadedIcon = await _downloadLogoIfUrl(logo);
     if (!downloadedIcon) {
+      if (logo.isNotEmpty || args.contains('--require-logo')) {
+        throw StateError('The configured brand icon could not be processed. Supply a valid HTTPS image with shortest side at least 512px. Default-icon substitution is forbidden.');
+      }
       await _generateFallbackBrandAssets();
     }
     await _patchLauncherIconPaths();
@@ -405,16 +408,20 @@ Future<List<int>> _httpGetBytes(Uri uri) async {
   final client = HttpClient();
   client.connectionTimeout = const Duration(seconds: 15);
   try {
-    final request = await client.getUrl(uri);
+    final request = await client.getUrl(uri).timeout(const Duration(seconds: 20));
     request.headers.set(HttpHeaders.userAgentHeader, 'WhiteLabelBuild/1.0');
-    final response = await request.close();
+    final response = await request.close().timeout(const Duration(seconds: 20));
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw HttpException('HTTP ${response.statusCode}', uri: uri);
     }
-    return await response.fold<List<int>>(
-      <int>[],
-      (prev, chunk) => prev..addAll(chunk),
-    );
+    const maxBytes = 10 * 1024 * 1024;
+    if (response.contentLength > maxBytes) throw StateError('Brand source exceeds 10 MB');
+    final bytes = <int>[];
+    await for (final chunk in response.timeout(const Duration(seconds: 20))) {
+      if (bytes.length + chunk.length > maxBytes) throw StateError('Brand source exceeds 10 MB');
+      bytes.addAll(chunk);
+    }
+    return bytes;
   } finally {
     client.close(force: true);
   }

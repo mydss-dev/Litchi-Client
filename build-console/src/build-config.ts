@@ -21,7 +21,8 @@ export function isHttps(value: string) {
 }
 export function validateConfig(c: BuildConfig) {
   const errors: Record<string, string> = {}
-  if (c.app_name.trim().length < 2 || c.app_name.trim().length > 24 || !/[\p{L}\p{N}]/u.test(c.app_name)) errors.app_name = '应用名称需为 2–24 个字符，不能为纯符号。'
+  const name = c.app_name.trim()
+  if (!/^[\p{L}\p{N}_ .-]{2,24}$/u.test(name) || !/[\p{L}\p{N}]/u.test(name) || /^[.]|[.]$/.test(name) || name.includes('..') || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.test(name)) errors.app_name = '名称需为 2–24 个字符，仅支持文字、数字、空格、点、下划线和连字符，不能使用系统保留文件名。'
   if (!isHttps(c.logo_url)) errors.logo_url = '请填写有效的 HTTPS 图标地址。'
   if (c.avatar_url && !isHttps(c.avatar_url)) errors.avatar_url = '请填写 HTTPS 地址，或保持为空。'
   if (!isHttps(c.api_base_list[0] || '')) errors.api_base_list = '请填写有效的主 API 地址，必须使用 HTTPS。'

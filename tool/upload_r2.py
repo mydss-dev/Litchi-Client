@@ -77,6 +77,7 @@ def upload_console() -> None:
     """Publish isolated console packages; never overwrite config or prune releases."""
     import hashlib
     import json
+    from datetime import timedelta, timezone
 
     root = Path('console-output')
     manifest = json.loads((root / 'build-manifest.json').read_text(encoding='utf-8'))
@@ -94,13 +95,13 @@ def upload_console() -> None:
                           aws_secret_access_key=required_env('R2_SECRET_ACCESS_KEY'), region_name='auto',
                           config=Config(signature_version='s3v4', retries={'max_attempts': 4}))
     bucket = required_env('R2_BUCKET')
-    prefix = f'console/{request_id}/{platform}/'
+    prefix = f'console-temp/{request_id}/{platform}/'
     packages = manifest['packages']
     if not packages:
         raise ValueError('No packages to upload')
     for package in packages:
         name = package['filename']
-        if not re.fullmatch(r'[A-Za-z0-9._-]+', name) or not name.endswith(('.exe', '.apk', '.dmg')):
+        if not isinstance(name, str) or len(name) > 160 or not re.fullmatch(r'[\w .-]+\.(exe|apk|dmg)', name) or name.startswith(('.', ' ')) or '..' in name:
             raise ValueError('Invalid package filename')
         path = root / name
         with path.open('rb') as handle:
@@ -108,12 +109,15 @@ def upload_console() -> None:
         if path.stat().st_size != package['size'] or digest != package['sha256']:
             raise ValueError('Package integrity mismatch')
         client.upload_file(str(path), bucket, prefix + name, ExtraArgs={
-            'ContentType': 'application/octet-stream', 'CacheControl': 'public, max-age=86400',
-            'ContentDisposition': f'attachment; filename="{name}"', 'Metadata': {'sha256': digest}})
+            'ContentType': 'application/octet-stream', 'CacheControl': 'no-store',
+            'ContentDisposition': f"attachment; filename=\"client{Path(name).suffix}\"; filename*=UTF-8''{quote(name, safe='')}", 'Metadata': {'sha256': digest}})
         head = client.head_object(Bucket=bucket, Key=prefix + name)
         if head['ContentLength'] != package['size'] or head.get('Metadata', {}).get('sha256') != digest:
             raise ValueError('Uploaded package verification failed')
+        package['uploaded_at'] = head['LastModified'].astimezone(timezone.utc).isoformat()
+        package['expires_at'] = (head['LastModified'] + timedelta(days=3)).astimezone(timezone.utc).isoformat()
         package['url'] = base + '/' + prefix + quote(name)
+    manifest['retention_days'] = 3
     # Publish readiness last: readers must never see links to incomplete uploads.
     client.put_object(Bucket=bucket, Key=prefix + 'build-manifest.json',
                       Body=json.dumps(manifest).encode('utf-8'), ContentType='application/json',

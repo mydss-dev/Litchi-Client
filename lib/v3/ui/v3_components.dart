@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:country_flags/country_flags.dart';
 
+import '../../config/app_config.dart';
 import '../../app/app_controller.dart';
 import 'v3_locale_copy.dart';
 import 'v3_mobile_components.dart';
@@ -1122,7 +1123,7 @@ class V3BrandMark extends StatelessWidget {
         ),
         const SizedBox(width: 10),
         Text(
-          'LITCHI',
+          AppConfig.appName,
           style: TextStyle(
             color: labelColor ?? p.ink,
             fontSize: labelSize,

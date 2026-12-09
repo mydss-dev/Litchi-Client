@@ -24,7 +24,7 @@ export async function handleBuild(request, env, verifyConfig) {
       await verifyConfig(input)
       let payload
       try { payload = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(input.expectedPayload.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0)))) } catch { return reply({message:'配置内容无效。'},400) }
-      if (typeof payload.app_name !== 'string' || !/^[\p{L}\p{N}_ .-]{2,24}$/u.test(payload.app_name) || !Number.isSafeInteger(payload.config_version) || payload.config_version < 1) return reply({message:'构建名称仅支持文字、数字、空格、点和连字符，配置版本须为正整数。'},400)
+      if (typeof payload.app_name !== 'string' || !/^[\p{L}\p{N}_ .-]{2,24}$/u.test(payload.app_name) || payload.app_name !== payload.app_name.trim() || !/[\p{L}\p{N}]/u.test(payload.app_name) || /^[.]|[.]$/.test(payload.app_name) || payload.app_name.includes('..') || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.test(payload.app_name) || !Number.isSafeInteger(payload.config_version) || payload.config_version < 1) return reply({message:'构建名称仅支持文字、数字、空格、点和连字符，配置版本须为正整数。'},400)
       const recent = await api(`/actions/workflows/${workflow}/runs?event=workflow_dispatch&per_page=100`)
       const same = recent.workflow_runs.find(r => r.display_title === `console:${input.requestId}`)
       if (same) return reply({ requestId: input.requestId, runId: same.id }, 202)
@@ -42,20 +42,29 @@ export async function handleBuild(request, env, verifyConfig) {
     if (!/^https:\/\/[a-z0-9-]+\.r2\.dev$/.test(publicBase)) return reply({message:'R2 公共下载地址尚未配置。'},503)
     const states = await Promise.all(jobs.jobs.filter(j => /^package \((windows|android|macos)\)$/.test(j.name)).map(async j => {
       const platform = j.name.match(/\((windows|android|macos)\)/)[1]
-      const upload = j.steps?.find(s => s.name === 'Upload verified packages to R2')
+      const temporaryUpload = j.steps?.find(s => s.name === 'Upload temporary packages to R2 (3 days)')
+      const upload = temporaryUpload || j.steps?.find(s => s.name === 'Upload verified packages to R2')
       const packaging = j.steps?.find(s => s.name === 'Package verified channel')
       const state = {platform, status:j.status, conclusion:j.conclusion, phase:upload?.conclusion === 'failure' ? 'upload_failed' : upload?.status === 'in_progress' ? 'uploading' : packaging?.status === 'in_progress' ? 'building' : j.status === 'completed' ? 'failed' : 'queued', packages:[]}
       if (upload?.conclusion === 'success' || j.status === 'completed') {
         try {
-          const response = await fetch(`${publicBase}/console/${match[1]}/${platform}/build-manifest.json`, {signal:AbortSignal.timeout(10000),cache:'no-store'})
-          if (!response.ok) throw new Error('manifest unavailable')
+          const prefix = temporaryUpload ? 'console-temp' : 'console'
+          const response = await fetch(`${publicBase}/${prefix}/${match[1]}/${platform}/build-manifest.json`, {signal:AbortSignal.timeout(10000),cache:'no-store'})
+          if (!response.ok) {
+            const uploaded = Date.parse(upload?.completed_at || '')
+            if (response.status === 404 && temporaryUpload?.conclusion === 'success' && Number.isFinite(uploaded) && Date.now() >= uploaded + 3 * 86400000) { state.phase = 'expired'; return state }
+            throw new Error('manifest unavailable')
+          }
           const manifest = await response.json()
           if (manifest.request_id !== match[1] || manifest.platform !== platform || !Array.isArray(manifest.packages) || !manifest.packages.length) throw new Error('manifest mismatch')
           state.packages = manifest.packages.map(p => {
-            if (!/^[A-Za-z0-9._-]+\.(exe|apk|dmg)$/.test(p.filename) || !Number.isSafeInteger(p.size) || p.size <= 0 || !/^[a-f0-9]{64}$/.test(p.sha256)) throw new Error('invalid package')
-            return {name:p.filename,size:p.size,sha256:p.sha256,url:`${publicBase}/console/${match[1]}/${platform}/${encodeURIComponent(p.filename)}`}
+            if (typeof p.filename !== 'string' || p.filename.length > 160 || !/^[\p{L}\p{N}_ .-]+\.(exe|apk|dmg)$/u.test(p.filename) || /^[. ]/.test(p.filename) || p.filename.includes('..') || !Number.isSafeInteger(p.size) || p.size <= 0 || !/^[a-f0-9]{64}$/.test(p.sha256)) throw new Error('invalid package')
+            const expiresAt = prefix === 'console-temp' ? p.expires_at : null
+            if (prefix === 'console-temp' && !Number.isFinite(Date.parse(expiresAt))) throw new Error('invalid expiry')
+            return {name:p.filename,size:p.size,sha256:p.sha256,version:typeof manifest.version === 'string' && /^\d+\.\d+\.\d+$/.test(manifest.version) ? manifest.version : null,expiresAt,url:`${publicBase}/${prefix}/${match[1]}/${platform}/${encodeURIComponent(p.filename)}`}
           })
-          state.phase = 'ready'
+          state.packages = state.packages.filter(p => !p.expiresAt || Date.now() < Date.parse(p.expiresAt))
+          state.phase = state.packages.length ? 'ready' : 'expired'
         } catch { state.phase = j.conclusion === 'success' || upload?.conclusion === 'success' ? 'verifying' : upload?.conclusion === 'failure' ? 'upload_failed' : 'failed' }
       }
       return state

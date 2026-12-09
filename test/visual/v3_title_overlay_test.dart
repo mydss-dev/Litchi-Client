@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:litchi_client/app/app_controller.dart';
@@ -28,6 +29,29 @@ class _OverlayFixture extends VisualV3Controller {
 /// controller: the sun/moon toggle flips the theme mode, and the language
 /// face opens a menu whose picks write the locale preference.
 void main() {
+  testWidgets('desktop tray installs brand assets and localized menu, then cleans up', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    const channel = MethodChannel('tray_manager');
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    try {
+      await _run(tester);
+      final icon = calls.firstWhere((call) => call.method == 'setIcon');
+      expect((icon.arguments as Map)['iconPath'], contains('tray_icon.ico'));
+      final menu = calls.firstWhere((call) => call.method == 'setContextMenu');
+      expect(menu.arguments.toString(), contains('退出'));
+      expect(calls.any((call) => call.method == 'setToolTip'), isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      expect(calls.any((call) => call.method == 'destroy'), isTrue);
+    } finally {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
   testWidgets('title strip quick controls drive theme and language', (
     tester,
   ) async {

@@ -707,4 +707,78 @@ select.upgrade-textarea { min-height: 43px; }
 /* Only API rows with a remove button need the extra status-icon inset. */
 .api-address-item:not(.api-first):has(> .api-address-row > button) .api-inline-status { right: 57px; }
 @media(max-width:600px) { .api-address-item:not(.api-first):has(> .api-address-row > button) .api-inline-status { right: 58px; } }
+/* Scoped layout refinements; validation and build controls remain unchanged. */
+.simple-main { max-width: 948px; width: 100%; }
+.config-primary-grid, .key-workflow-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-items: start; }
+.config-primary-grid > section, .key-workflow-group { min-width: 0; }
+.config-primary-grid .icon-preview-row { gap: 14px; }
+.simple-section-heading { gap: 16px; flex-wrap: wrap; }
+.simple-section-heading > span { line-height: 1.6; }
+.key-workflow-group { padding: 20px; border: 1px solid var(--border); border-radius: 12px; }
+.key-workflow-title { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 650; margin-bottom: 20px; }
+.key-workflow-title > span { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid var(--border); border-radius: 50%; color: var(--muted-foreground); }
+.key-workflow-group .wizard-file { flex-wrap: wrap; gap: 12px; }
+.key-workflow-group .wizard-file > div { min-width: 0; flex: 1; }
+.key-workflow-group .wizard-file > button { margin-left: auto; }
+.key-workflow-group .wizard-key-row code { overflow-wrap: anywhere; min-width: 0; }
+.key-workflow-group .key-mode-nav { max-width: 100%; }
+.wizard-actions, .simple-submit { border-top: 1px solid var(--border); padding-top: 20px; margin-top: 24px; gap: 16px; }
+.wizard-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.simple-platform.is-selected { background: color-mix(in oklch, var(--primary) 18%, var(--card)); border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.simple-platform strong { font-weight: 650; }
+.simple-platform small { margin-top: 3px; color: var(--muted-foreground); }
+.simple-footer { color: var(--muted-foreground); font-size: 12px; line-height: 1.7; }
+.wizard-nav li:last-child:nth-child(5) { animation: motion-fade 160ms ease-out; }
+@media(min-width:850px) {
+  .config-primary-grid, .key-workflow-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+}
+@media(max-width:600px) {
+  .key-workflow-group { padding: 16px; }
+  .config-primary-grid, .key-workflow-grid { gap: 24px; }
+}
+/* Configuration update shares the same container and restrained spacing. */
+.simple-title, .wizard-nav { width: 100%; max-width: none; }
+.upgrade-import-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-items: start; }
+.upgrade-import-grid > section { min-width: 0; }
+.upgrade-section-title { font-size: 14px; font-weight: 650; margin-bottom: 18px; }
+.upgrade-layout .key-import-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 12px; }
+.upgrade-layout .key-import-actions > button { flex: none; width: auto; }
+.upgrade-layout .wizard-key-row { min-width: 0; }
+.upgrade-layout .wizard-key-row code { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.upgrade-layout .config-read-control { display: flex; gap: 10px; flex-wrap: wrap; }
+.upgrade-layout .config-read-control > input { flex: 1 1 200px; min-width: 0; }
+.upgrade-layout .config-read-control > button { flex: none; }
+.upgrade-layout #edit-api { min-height: 76px; height: 76px; resize: vertical; }
+.upgrade-layout .icon-preview-row { gap: 14px; min-width: 0; }
+.upgrade-layout .image-input-control { min-width: 0; }
+.upgrade-layout .simple-field { margin-bottom: 20px; }
+.upgrade-layout .upgrade-advanced-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 24px; align-items: start; }
+.upgrade-feedback { min-height: 48px; overflow-wrap: anywhere; }
+.upgrade-feedback > p { margin-top: 6px; }
+.upgrade-layout .wizard-actions > button { max-width: 100%; white-space: normal; }
+@media(min-width:850px) {
+  .upgrade-import-grid, .upgrade-layout .upgrade-advanced-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .upgrade-layout .upgrade-advanced-grid > .simple-field:has(#edit-avatar), .upgrade-layout .upgrade-advanced-grid > .simple-field:has(#edit-invite) { grid-column: 1 / -1; }
+}
+.config-address-notice { margin: 16px 0 20px; padding: 14px 16px; border: 1px solid var(--border); border-left: 3px solid var(--primary); border-radius: 8px; background: color-mix(in oklch, var(--primary) 5%, var(--card)); font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
+.config-address-notice strong { font-weight: 650; color: var(--foreground); }
+.config-address-notice p { margin-top: 6px; color: var(--muted-foreground); }
+.simple-switch > div { min-width: 0; }
+.simple-switch p + p { margin-top: 6px; }
+.feature-steps { padding-left: 22px; list-style: decimal; color: var(--muted-foreground); line-height: 1.85; }
+.feature-steps li + li { margin-top: 10px; }
+/* Multi-platform artifacts and release fields use compact, aligned rows. */
+.build-artifact { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: start; }
+.build-artifact > div { min-width: 0; }
+.build-artifact strong, .build-artifact p, .build-download-notes { overflow-wrap: anywhere; }
+.build-artifact > button { align-self: center; }
+.build-download-notes { margin-top: 16px; font-size: 12px; line-height: 1.8; color: var(--muted-foreground); }
+.build-download-notes summary { cursor: pointer; color: var(--foreground); }
+.update-setup-card .release-platform { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 24px; padding: 18px 0 0; border-top: 1px solid var(--border); margin-top: 18px; }
+.update-setup-card .release-platform > h3 { grid-column: 1 / -1; margin-bottom: 14px; font-size: 14px; font-weight: 650; }
+.update-setup-card .release-platform .simple-field { min-width: 0; margin-bottom: 18px; }
+.update-setup-card .release-platform input { width: 100%; min-width: 0; }
+@media(min-width:850px) { .update-setup-card .release-platform { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
+@media(max-width:600px) { .build-artifact { grid-template-columns: minmax(0, 1fr); gap: 12px; } .build-artifact > button { justify-self: end; } }
+.release-hash-helper { grid-column: 1 / -1; margin-bottom: 12px; }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }

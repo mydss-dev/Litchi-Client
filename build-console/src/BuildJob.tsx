@@ -3,10 +3,10 @@ import { Button } from '@/components/ui/button'
 import { Check, CircleAlert, Clock3, LoaderCircle } from 'lucide-react'
 import type { Platform } from './build-config'
 
-type Artifact = { id: string; name: string; size: number; platform: Platform; url: string; sha256: string }
+export type Artifact = { id: string; name: string; size: number; platform: Platform; url: string; sha256: string; version?: string | null; expiresAt?: string | null }
 type PlatformState = { platform: Platform; phase: string; status: string; conclusion: string | null }
 type Job = { status: string; conclusion: string | null; artifacts: Artifact[]; platforms?: PlatformState[] }
-export function BuildJob({ configUrl, publicKey, configFile, targets, verified, onComplete, onRunning, onFailed }: { configUrl: string; publicKey: string; configFile: string; targets: Platform[]; verified: boolean; onComplete: (ready: boolean) => void; onRunning?: (running: boolean) => void; onFailed?: (failed: boolean) => void }) {
+export function BuildJob({ configUrl, publicKey, configFile, targets, verified, onComplete, onRunning, onFailed, onArtifacts }: { configUrl: string; publicKey: string; configFile: string; targets: Platform[]; verified: boolean; onComplete: (ready: boolean) => void; onRunning?: (running: boolean) => void; onFailed?: (failed: boolean) => void; onArtifacts?: (artifacts: Artifact[]) => void }) {
   const [requestId, setRequestId] = useState('')
   const [job, setJob] = useState<Job | null>(null)
   const [busy, setBusy] = useState(false)
@@ -19,6 +19,7 @@ export function BuildJob({ configUrl, publicKey, configFile, targets, verified, 
   const running = busy || (!!requestId && !allReady && (job?.status !== 'completed' || !!job?.platforms?.some(p => p.phase === 'verifying')))
   const failed = !running && ((!!job && !allReady && job.status === 'completed') || (!requestId && !!error))
   useEffect(() => { onRunning?.(running) }, [running, onRunning])
+  useEffect(() => { if (job) onArtifacts?.(job.artifacts) }, [job, onArtifacts])
   useEffect(() => { onFailed?.(failed) }, [failed, onFailed])
   useEffect(() => {
     if (!running) return
@@ -28,6 +29,17 @@ export function BuildJob({ configUrl, publicKey, configFile, targets, verified, 
   const submitId = useRef('')
   const callback = useRef(onComplete)
   useEffect(() => { callback.current = onComplete }, [onComplete])
+  useEffect(() => {
+    const expiries = (job?.artifacts || []).map(a => Date.parse(a.expiresAt || '')).filter(t => Number.isFinite(t) && t > Date.now())
+    if (!expiries.length) return
+    const timer = setTimeout(() => {
+      const expired = (job?.artifacts || []).filter(a => a.expiresAt && Date.now() >= Date.parse(a.expiresAt))
+      setJob(current => current ? { ...current, artifacts: current.artifacts.filter(a => !expired.some(e => e.id === a.id)), platforms: current.platforms?.map(p => expired.some(a => a.platform === p.platform) ? { ...p, phase: 'expired' } : p) } : current)
+      callback.current(false)
+      setRefresh(n => n + 1)
+    }, Math.min(Math.max(0, Math.min(...expiries) - Date.now()) + 100, 2147483647))
+    return () => clearTimeout(timer)
+  }, [job])
   const headers = () => ({ 'Content-Type': 'application/json' })
   async function parse(response: Response) {
     if (!response.headers.get('Content-Type')?.includes('application/json')) throw new Error('构建接口不可用，请确认服务已部署。')
@@ -67,6 +79,7 @@ export function BuildJob({ configUrl, publicKey, configFile, targets, verified, 
     return () => { controller.abort(); clearTimeout(timer) }
   }, [requestId, refresh, targets])
   function download(file: Artifact) {
+    if (file.expiresAt && Date.now() >= Date.parse(file.expiresAt)) { setError('安装包已超过 3 天保留期，请重新构建。'); setRefresh(n => n + 1); return }
     const url = new URL(file.url)
     if (url.protocol !== 'https:' || !/^[a-z0-9-]+\.r2\.dev$/.test(url.hostname)) {
       setError('安装包下载地址无效。'); return
@@ -78,7 +91,7 @@ export function BuildJob({ configUrl, publicKey, configFile, targets, verified, 
   }
   const readyCount = targets.filter(p => job?.artifacts.some(a => a.platform === p)).length
   const names: Record<string, string> = { windows: 'Windows', android: 'Android', macos: 'macOS' }
-  const phaseLabels: Record<string, string> = {queued:'正在等待构建环境',building:'正在构建安装包',uploading:'正在上传安装包',upload_failed:'安装包上传失败',ready:'安装包已就绪',verifying:'正在确认下载文件',failed:'构建未完成'}
+  const phaseLabels: Record<string, string> = {expired:'安装包已过期，请重新构建',queued:'正在等待构建环境',building:'正在构建安装包',uploading:'正在上传安装包',upload_failed:'安装包上传失败',ready:'安装包已就绪',verifying:'正在确认下载文件',failed:'构建未完成'}
   const phaseOf = (p: Platform) => job?.artifacts.some(a => a.platform === p) ? 'ready' : job?.platforms?.find(s => s.platform === p)?.phase || (job?.status === 'completed' ? 'failed' : 'queued')
   const status = busy ? '正在提交构建任务' : !job ? '等待提交' : targets.length === 1 ? `${names[targets[0]]} ${phaseLabels[phaseOf(targets[0])] || '正在处理构建任务'}` : allReady ? '安装包已就绪' : readyCount > 0 ? `${readyCount} / ${targets.length} 个平台已就绪` : running ? '正在生成安装包' : '构建未完成'
   const waiting = !busy && targets.every(p => phaseOf(p) === 'queued')
@@ -88,12 +101,13 @@ export function BuildJob({ configUrl, publicKey, configFile, targets, verified, 
     {!requestId && <Button className="wizard-full-button" disabled={!verified || busy} onClick={() => void start()}>{busy ? '正在提交…' : '开始构建'}</Button>}
     {(requestId || busy) && <div className="build-status"><div role="status" aria-live="polite" aria-atomic="true" className={`build-status-heading${failed ? ' is-failed' : ''}`}>{running ? <LoaderCircle aria-hidden="true" size={24} className={`api-status-spinner${waiting ? ' is-waiting' : ''}`} /> : allReady ? <Check aria-hidden="true" size={24} className="build-success-icon" /> : <CircleAlert aria-hidden="true" size={24} />}<strong className="build-status-label" key={status}>{status}</strong></div><div className="build-status-meta"><span>{running ? `已用时 ${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒 · 状态自动更新` : '状态已更新'}</span>{requestId && <button type="button" className="build-refresh" onClick={() => setRefresh(n => n + 1)}>刷新状态</button>}</div></div>}
     {error && <p role="alert" className="simple-error">{error}</p>}
-    {failed && job && <p className="simple-error">{job.conclusion === 'cancelled' ? '构建任务已取消。' : job.conclusion === 'timed_out' ? '构建任务超时。' : targets.some(p => phaseOf(p) === 'upload_failed') ? '安装包未能上传，暂时无法提供对应平台的下载。' : '尚未获得全部目标平台的有效安装包，构建服务未返回更具体的失败原因。'}</p>}
+    {failed && job && <p className="simple-error">{job?.platforms?.some(p => p.phase === 'expired') ? '临时安装包已过期，本站不提供长期托管。请重新构建获取安装包。' : job.conclusion === 'cancelled' ? '构建任务已取消。' : job.conclusion === 'timed_out' ? '构建任务超时。' : targets.some(p => phaseOf(p) === 'upload_failed') ? '安装包未能上传，暂时无法提供对应平台的下载。' : '尚未获得全部目标平台的有效安装包，构建服务未返回更具体的失败原因。'}</p>}
+    {failed && job?.platforms?.some(p => p.phase === 'expired') && <Button className="wizard-full-button" disabled={!verified || busy} onClick={() => { if (!window.confirm('重新构建将重新生成全部已选平台的安装包，并消耗构建额度。是否继续？')) return; setRequestId(''); setJob(null); setDownloadNotice(''); onArtifacts?.([]); callback.current(false); submitId.current = ''; void start() }}>重新构建</Button>}
     {job && targets.length > 1 && targets.map(platform => {
       const phase = phaseOf(platform)
-      return <p role="status" aria-atomic="true" className="simple-hint build-platform" data-phase={phase} key={platform}><span key={phase}>{phase === 'ready' ? <Check size={15} /> : ['failed', 'upload_failed'].includes(phase) ? <CircleAlert size={15} /> : <Clock3 size={15} />}</span>{names[platform]} · <span className="build-status-label" key={`${platform}-${phase}`}>{phaseLabels[phase]}</span></p>
+      return <p role="status" aria-atomic="true" className="simple-hint build-platform" data-phase={phase} key={platform}><span key={phase}>{phase === 'ready' ? <Check size={15} /> : ['failed', 'upload_failed', 'expired'].includes(phase) ? <CircleAlert size={15} /> : <Clock3 size={15} />}</span>{names[platform]} · <span className="build-status-label" key={`${platform}-${phase}`}>{phaseLabels[phase]}</span></p>
     })}
-    {job?.artifacts.map(file => <div className="simple-result-file build-artifact" key={file.id}><div><strong>{names[file.platform]} 安装包</strong><p>{file.name} · {(file.size / 1048576).toFixed(1)} MB</p><details><summary>SHA-256 校验值</summary><code style={{ overflowWrap: 'anywhere' }}>{file.sha256}</code></details></div><Button variant="outline" onClick={() => download(file)}>下载安装包</Button></div>)}
+    {job?.artifacts.map(file => <div className="simple-result-file build-artifact" key={file.id}><div><strong>{names[file.platform]} 安装包</strong><p>{file.name} · {(file.size / 1048576).toFixed(1)} MB</p>{file.expiresAt && <p>临时保留 3 天 · 到期时间：{new Date(file.expiresAt).toLocaleString('zh-CN')}。请下载并上传到自己的长期存储。</p>}<details><summary>SHA-256 校验值</summary><code style={{ overflowWrap: 'anywhere' }}>{file.sha256}</code></details></div><Button variant="outline" onClick={() => download(file)}>下载安装包</Button></div>)}
     {downloadNotice && <p role="status" className="simple-hint">{downloadNotice}</p>}
     {!!job?.artifacts.length && <details className="build-download-notes"><summary>下载须知</summary><p>请在浏览器下载列表查看进度。下载完成不等于发布客户端更新。</p>{job.artifacts.some(a => a.platform === 'windows') && <p>Windows 安装包未作代码签名，系统可能提示未知发布者。</p>}{job.artifacts.some(a => a.platform === 'macos') && <p>macOS 安装包为临时签名、未经公证，系统可能提示安全限制。</p>}</details>}
   </div>

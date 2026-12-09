@@ -174,7 +174,7 @@ class LitchiCoreService : Service() {
         )
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.launcher_icon)
+                .setSmallIcon(R.drawable.ic_notification_connection)
                 .setContentTitle(appName)
                 .setContentText(text)
                 .setContentIntent(contentIntent)
@@ -183,7 +183,7 @@ class LitchiCoreService : Service() {
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
-                .setSmallIcon(R.mipmap.launcher_icon)
+                .setSmallIcon(R.drawable.ic_notification_connection)
                 .setContentTitle(appName)
                 .setContentText(text)
                 .setContentIntent(contentIntent)

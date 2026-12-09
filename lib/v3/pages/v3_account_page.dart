@@ -510,7 +510,7 @@ class _MobileAccountOverview extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 22, bottom: 4),
             child: Column(children: [
-              Text('Litchi Client · ${AppConfig.currentVersion}',
+              Text('${AppConfig.appName} · ${AppConfig.currentVersion}',
                 style: TextStyle(color: p.inkMuted, fontSize: 11)),
               const SizedBox(height: 5),
               Text(

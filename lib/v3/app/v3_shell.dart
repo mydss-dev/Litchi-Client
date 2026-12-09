@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
+import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
+
+import '../../config/app_config.dart';
 
 import '../../app/app_controller.dart';
 import '../../l10n/app_locale_preference.dart';
@@ -719,13 +722,87 @@ class _DesktopTitleOverlay extends StatefulWidget {
 }
 
 class _DesktopTitleOverlayState extends State<_DesktopTitleOverlay>
-    with WindowListener {
+    with WindowListener, TrayListener {
   bool _maximized = false;
+  AppController? _trayController;
+  bool _trayDisposed = false;
+  String _trayState = '';
+  Future<void> _trayQueue = Future<void>.value();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final controller = AppScope.of(context);
+    if (_trayController != controller) {
+      _trayController?.removeListener(_syncTray);
+      _trayController = controller;
+      controller.addListener(_syncTray);
+    }
+    _syncTray();
+  }
+
+  void _syncTray() {
+    if (_trayDisposed || _quitting) return;
+    final controller = _trayController;
+    if (controller == null) return;
+    final l = AppLocalizations.of(context);
+    final connected = controller.coreRunning;
+    final state = '${AppConfig.appName}|$connected|${Localizations.localeOf(context)}';
+    if (_trayState == state) return;
+    _trayState = state;
+    final name = AppConfig.appName;
+    final open = l.openApp(name);
+    final quit = v3Copy(context, zh: '退出', en: 'Quit', tw: '結束');
+    final status = connected
+        ? v3Copy(context, zh: '已连接', en: 'Connected', tw: '已連線')
+        : v3Copy(context, zh: '未连接', en: 'Disconnected', tw: '未連線');
+    _trayQueue = _trayQueue.then((_) async {
+      if (_trayDisposed || _quitting) return;
+      final suffix = defaultTargetPlatform == TargetPlatform.windows ? 'ico' : 'png';
+      await trayManager.setIcon('assets/images/tray_icon${connected ? '' : '_gray'}.$suffix');
+      if (_trayDisposed || _quitting) { await trayManager.destroy(); return; }
+      await trayManager.setToolTip('$name · $status');
+      await trayManager.setContextMenu(Menu(items: [
+        MenuItem(key: 'open', label: open),
+        MenuItem.separator(),
+        MenuItem(key: 'quit', label: quit),
+      ]));
+    }).catchError((Object error) {
+      _trayState = '';
+      debugPrint('Tray initialization/update failed: $error');
+    });
+  }
+
+  Future<void> _openFromTray() async {
+    if (_trayDisposed || _quitting) return;
+    try {
+      if (await windowManager.isMinimized()) await windowManager.restore();
+      await windowManager.show();
+      await windowManager.focus();
+    } catch (error) { debugPrint('Tray window restore failed: $error'); }
+  }
+
+  @override
+  void onTrayIconMouseDown() { unawaited(_openFromTray()); }
+
+  @override
+  void onTrayIconRightMouseDown() {
+    unawaited(trayManager.popUpContextMenu().catchError((Object error) {
+      debugPrint('Tray menu failed: $error');
+    }));
+  }
+
+  @override
+  void onTrayMenuItemClick(MenuItem item) {
+    if (item.key == 'open') unawaited(_openFromTray());
+    if (item.key == 'quit') unawaited(_quitApp());
+  }
 
   @override
   void initState() {
     super.initState();
     windowManager.addListener(this);
+    trayManager.addListener(this);
     // Route every close path (title-bar button, Alt+F4, taskbar) through the
     // same quit choreography — an unguarded native close destroys the
     // process without restoring the system proxy.
@@ -739,6 +816,10 @@ class _DesktopTitleOverlayState extends State<_DesktopTitleOverlay>
 
   @override
   void dispose() {
+    _trayDisposed = true;
+    _trayController?.removeListener(_syncTray);
+    trayManager.removeListener(this);
+    unawaited(_trayQueue.then((_) => trayManager.destroy()).catchError((Object _) {}));
     windowManager.removeListener(this);
     super.dispose();
   }
@@ -776,6 +857,12 @@ class _DesktopTitleOverlayState extends State<_DesktopTitleOverlay>
     _quitting = true;
     // Capture before the hide: no BuildContext reads across async gaps.
     final controller = AppScope.of(context);
+    try {
+      await _trayQueue.timeout(const Duration(seconds: 2));
+      await trayManager.destroy().timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // Missing tray support must not prevent network cleanup or exit.
+    }
     try {
       await windowManager.hide();
     } catch (_) {

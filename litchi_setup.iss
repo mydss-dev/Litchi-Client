@@ -1,6 +1,12 @@
 #ifndef MyAppId
   #define MyAppId "com.litchi.client"
 #endif
+#ifndef MyTunServiceName
+  #define MyTunServiceName "LitchiTunService"
+#endif
+#ifndef MyInstallDirectory
+  #define MyInstallDirectory MyAppName
+#endif
 #ifndef MyAppName
   #define MyAppName "Litchi"
 #endif
@@ -25,7 +31,7 @@ AppId={#MyAppId}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={autopf}\{#MyAppName}
+DefaultDirName={autopf}\{#MyInstallDirectory}
 DefaultGroupName={#MyAppName}
 DisableDirPage=no
 DisableProgramGroupPage=yes
@@ -51,14 +57,6 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 [Files]
 Source: "build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-[InstallDelete]
-Type: files; Name: "{app}\Client.exe"
-; v1.1.3 and older shipped the Windows core as an in-process DLL. Remove it
-; explicitly during upgrades so old runtime files can never shadow the new
-; isolated litchi-core.exe architecture.
-Type: files; Name: "{app}\litchi_singbox.dll"
-Type: files; Name: "{app}\core\litchi_singbox.dll"
-
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
@@ -75,7 +73,7 @@ function TunServiceExists(): Boolean;
 var
   ResultCode: Integer;
 begin
-  Result := Exec(ExpandConstant('{sys}\sc.exe'), 'query LitchiTunService', '',
+  Result := Exec(ExpandConstant('{sys}\sc.exe'), 'query {#MyTunServiceName}', '',
     SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
 end;
 
@@ -87,7 +85,7 @@ var
 begin
   PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
   Command := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ' +
-    '"$s=Get-Service -Name ''LitchiTunService'' -ErrorAction SilentlyContinue; ' +
+    '"$s=Get-Service -Name ''{#MyTunServiceName}'' -ErrorAction SilentlyContinue; ' +
     'if ($null -eq $s) { exit 1 }; if ($s.Status -eq ''Running'') { exit 0 }; exit 1"';
   Result := Exec(PowerShellPath, Command, '', SW_HIDE, ewWaitUntilTerminated,
     ResultCode) and (ResultCode = 0);
@@ -101,7 +99,7 @@ var
 begin
   PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
   Command := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ' +
-    '"$s=Get-Service -Name ''LitchiTunService'' -ErrorAction SilentlyContinue; ' +
+    '"$s=Get-Service -Name ''{#MyTunServiceName}'' -ErrorAction SilentlyContinue; ' +
     'if ($null -eq $s) { exit 0 }; ' +
     'if ($s.Status -ne ''Stopped'') { ' +
     'Stop-Service -InputObject $s -Force -ErrorAction Stop; ' +
@@ -155,7 +153,7 @@ begin
 
   // Fall back to the SCM directly. This path also handles a manually damaged
   // installation where litchi-core.exe is missing but the service remains.
-  if not Exec(ExpandConstant('{sys}\sc.exe'), 'delete LitchiTunService', '',
+  if not Exec(ExpandConstant('{sys}\sc.exe'), 'delete {#MyTunServiceName}', '',
     SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
     Result := False;
@@ -176,7 +174,7 @@ begin
     if not RemoveTunServiceForUninstall() then
     begin
       MsgBox(
-        '无法安全移除 Litchi TUN 服务。请重启电脑后再次卸载，避免留下失效的管理员服务。',
+        '无法安全移除 {#MyAppName} 服务。请重启电脑后再次卸载，避免留下失效的管理员服务。',
         mbError, MB_OK);
       Abort;
     end;
@@ -194,7 +192,7 @@ begin
 
   TunServiceWasRunningBeforeUpgrade := TunServiceIsRunning();
   if not StopTunServiceAndWait() then
-    Result := '无法安全停止 Litchi TUN 服务。请关闭 Litchi 后重试安装，避免升级过程中核心文件被占用。';
+    Result := '无法安全停止 {#MyAppName} 服务。请关闭应用后重试安装，避免升级过程中核心文件被占用。';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -206,7 +204,7 @@ begin
     // Preserve the service state across upgrades. A service that the user had
     // intentionally stopped must not be started just because the app updated.
     if TunServiceExistedBeforeUpgrade and TunServiceWasRunningBeforeUpgrade then
-      Exec(ExpandConstant('{sys}\sc.exe'), 'start LitchiTunService', '', SW_HIDE,
+      Exec(ExpandConstant('{sys}\sc.exe'), 'start {#MyTunServiceName}', '', SW_HIDE,
         ewWaitUntilTerminated, ResultCode);
   end;
 end;

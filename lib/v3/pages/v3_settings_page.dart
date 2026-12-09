@@ -182,9 +182,9 @@ class _V3SettingsPageState extends State<V3SettingsPage> {
                           title: l.launchAtStartup,
                           description: _hint(
                             l,
-                            zh: '登录系统时自动启动 Litchi。',
-                            en: 'Start Litchi automatically when you sign in.',
-                            tw: '登入系統時自動啟動 Litchi。',
+                            zh: '登录系统时自动启动。',
+                            en: 'Start automatically when you sign in.',
+                            tw: '登入系統時自動啟動。',
                           ),
                           busy: _pending == 'autoStart',
                           control: V3Switch(

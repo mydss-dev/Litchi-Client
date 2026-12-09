@@ -49,7 +49,7 @@ abstract final class AppConfig {
   /// remote config. The brand logo is baked in at build time, so it is not
   /// parsed here. These defaults are used only before a trusted config is
   /// available.
-  static String appName = 'Litchi';
+  static String appName = const String.fromEnvironment('APP_NAME', defaultValue: 'Litchi');
   static String avatarUrl = '';
 
   // Keep the Litchi red/pink identity when OSS is unavailable or an older

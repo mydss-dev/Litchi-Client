@@ -65,19 +65,45 @@ test('dispatches verified config only, deduplicates and returns real artifact st
     globalThis.fetch = async (url, options) => {
       if (url.startsWith(env.R2_PUBLIC_BASE_URL)) {
         assert.equal(options.headers, undefined, 'GitHub credentials must never reach R2')
-        return Response.json({request_id:input.requestId,platform:'windows',packages:[{filename:'client.exe',size:100,sha256:'a'.repeat(64),url:'https://untrusted.example/ignored'}]})
+        return Response.json({request_id:input.requestId,platform:'windows',version:'1.2.3',packages:[{filename:'星云 Cloud-1.2.3.exe',size:100,sha256:'a'.repeat(64),url:'https://untrusted.example/ignored'}]})
       }
       if (url.includes('/jobs?')) return Response.json({jobs:[{name:'package (windows)',status:'completed',conclusion:'success',steps:[{name:'Upload verified packages to R2',conclusion:'success'}]},{name:'package (macos)',status:'completed',conclusion:'failure',steps:[]}]})
       return Response.json({workflow_runs:[{id:9,display_title:'console:' + input.requestId,status:'completed',conclusion:'failure'}]})
     }
     const state=await (await handleBuild(req('/api/builds/' + input.requestId),env,()=>{})).json()
     assert.equal(state.conclusion,'failure'); assert.equal(state.artifacts[0].platform,'windows')
-    assert.equal(state.artifacts[0].url, `${env.R2_PUBLIC_BASE_URL}/console/${input.requestId}/windows/client.exe`)
+    assert.equal(state.artifacts[0].url, `${env.R2_PUBLIC_BASE_URL}/console/${input.requestId}/windows/${encodeURIComponent('星云 Cloud-1.2.3.exe')}`)
+    assert.equal(state.artifacts[0].version,'1.2.3')
     assert.equal(state.platforms[1].phase,'failed')
     assert.equal((await handleBuild(req(`/api/builds/${input.requestId}/artifacts/7`),env,()=>{})).status,410)
     assert.equal((await handleBuild(req('/api/builds',{method:'POST',body:JSON.stringify(input)}),env,()=>{})).status,202)
     assert.equal(dispatches,1)
   } finally { globalThis.fetch=original }
+})
+test('temporary packages expire without entering endless verification; legacy packages remain unchanged', async () => {
+  const original = globalThis.fetch
+  const id = '12345678-1234-1234-1234-123456789abc'
+  let expired = false, missing = false
+  globalThis.fetch = async url => {
+    if (url.startsWith(env.R2_PUBLIC_BASE_URL)) {
+      if (missing) return new Response('', {status:404})
+      return Response.json({request_id:id,platform:'windows',version:'1.2.3',packages:[{filename:'星云 Cloud-1.2.3.exe',size:100,sha256:'a'.repeat(64),expires_at:new Date(Date.now() + (expired ? -1000 : 60000)).toISOString()}]})
+    }
+    if (url.includes('/jobs?')) return Response.json({jobs:[{name:'package (windows)',status:'completed',conclusion:'success',steps:[{name:'Upload temporary packages to R2 (3 days)',conclusion:'success',completed_at:new Date(Date.now()-4*86400000).toISOString()}]}]})
+    return Response.json({workflow_runs:[{id:9,display_title:'console:'+id,status:'completed',conclusion:'success'}]})
+  }
+  try {
+    let state = await (await handleBuild(req('/api/builds/'+id),env,()=>{})).json()
+    assert.equal(state.platforms[0].phase,'ready')
+    assert.match(state.artifacts[0].url,/\/console-temp\//)
+    assert.ok(state.artifacts[0].expiresAt)
+    expired = true
+    state = await (await handleBuild(req('/api/builds/'+id),env,()=>{})).json()
+    assert.equal(state.platforms[0].phase,'expired'); assert.equal(state.artifacts.length,0)
+    missing = true
+    state = await (await handleBuild(req('/api/builds/'+id),env,()=>{})).json()
+    assert.equal(state.platforms[0].phase,'expired'); assert.equal(state.artifacts.length,0)
+  } finally { globalThis.fetch = original }
 })
 test('requires configured R2 before dispatch', async () => {
   const response = await handleBuild(req('/api/builds',{method:'POST',body:'{}'}),{...env,R2_PUBLIC_BASE_URL:''},()=>{})
@@ -90,6 +116,25 @@ test('does not expose downloads when uploaded manifest is unavailable', async ()
     const state = await (await handleBuild(req('/api/builds/12345678-1234-1234-1234-123456789abc'),env,()=>{})).json()
     assert.deepEqual(state.artifacts,[])
     assert.equal(state.platforms[0].phase,'verifying')
+  } finally { globalThis.fetch = original }
+})
+test('white-label filenames preserve Unicode while rejecting paths and header injection', async () => {
+  const original = globalThis.fetch
+  const id = '12345678-1234-1234-1234-123456789abc'
+  let filename = '星云 Cloud-1.2.3.exe'
+  globalThis.fetch = async url => url.startsWith(env.R2_PUBLIC_BASE_URL)
+    ? Response.json({request_id:id,platform:'windows',version:'1.2.3',packages:[{filename,size:100,sha256:'a'.repeat(64)}]})
+    : url.includes('/jobs?')
+      ? Response.json({jobs:[{name:'package (windows)',status:'completed',conclusion:'success',steps:[{name:'Upload verified packages to R2',conclusion:'success'}]}]})
+      : Response.json({workflow_runs:[{id:1,display_title:'console:'+id,status:'completed',conclusion:'success'}]})
+  try {
+    const state = await (await handleBuild(req('/api/builds/'+id),env,()=>{})).json()
+    assert.equal(state.artifacts[0].name,filename)
+    for (const invalid of ['../other.exe', 'a/b.exe', 'a\\b.exe', '.hidden.exe', 'a\r\nb.exe', 'a%2Fb.exe']) {
+      filename = invalid
+      const rejected = await (await handleBuild(req('/api/builds/'+id),env,()=>{})).json()
+      assert.deepEqual(rejected.artifacts,[],invalid)
+    }
   } finally { globalThis.fetch = original }
 })
 test('does not dispatch when config verification fails', async () => {
