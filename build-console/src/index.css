@@ -422,9 +422,9 @@ footer { display:flex; justify-content:space-between; gap:15px; color:var(--mute
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .simple-form-card {
-    background: var(--card);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    background: linear-gradient(135deg, var(--glass-tint), transparent 65%), var(--glass-fill);
+    -webkit-backdrop-filter: blur(22px) saturate(125%);
+    backdrop-filter: blur(22px) saturate(125%);
   }
 }
 .simple-field [data-slot=input], .simple-field [data-slot=select-trigger] {
@@ -524,7 +524,6 @@ footer { display:flex; justify-content:space-between; gap:15px; color:var(--mute
 .api-address-row > input { width: 100%; }
 .api-address-row > button { position: static; width: 44px; min-width: 44px; height: 44px; padding: 0; }
 .api-address-row:has(> button) { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 8px; }
-.api-address-item:not(.api-first) .api-inline-status { right: 57px; }
 .api-address-item .api-address-row > input,
 .api-address-item.api-first .api-address-row > input { padding-right: 42px; }
 .api-address-item .api-inline-status,
@@ -533,7 +532,6 @@ footer { display:flex; justify-content:space-between; gap:15px; color:var(--mute
 @media(max-width:600px) {
   .api-address-row:has(> button) { display: grid; }
   .api-address-row > button { position: static; width: 44px; height: 46px; }
-  .api-address-item:not(.api-first) .api-inline-status { right: 58px; }
   .api-address-item .api-inline-status,
   .api-address-item:not(.api-first) .api-inline-status,
   .api-address-item.api-first .api-inline-status { right: 6px; top: 6px; }
@@ -694,8 +692,6 @@ select.upgrade-textarea { min-height: 43px; }
 .build-refresh:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
 .build-status-heading > .build-success-icon { color: var(--api-success); animation: motion-confirm 240ms var(--motion-enter); }
 .build-status-label { animation: motion-fade 160ms ease-out; }
-.build-activity { overflow: hidden; height: 3px; margin: 16px 0; border-radius: 999px; background: var(--muted); }
-.build-activity::after { content: ''; display: block; width: 32%; height: 100%; border-radius: inherit; background: var(--ring); animation: motion-travel 1600ms ease-in-out infinite; }
 .build-platform { display: flex; align-items: center; gap: 9px; }
 .build-platform > span:has(> svg) { display: inline-flex; }
 .build-platform svg { flex: none; }
@@ -706,12 +702,9 @@ select.upgrade-textarea { min-height: 43px; }
 @keyframes motion-fade { from { opacity: .2; } to { opacity: 1; } }
 @keyframes motion-arrive { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes motion-confirm { from { opacity: 0; transform: scale(.8); } to { opacity: 1; transform: scale(1); } }
-@keyframes motion-travel { from { transform: translateX(-110%); } to { transform: translateX(420%); } }
-.api-address-item:not(.api-first) .api-inline-status { right: 57px; }
-@media(max-width:600px) { .api-address-item:not(.api-first) .api-inline-status { right: 58px; } }
 /* Step motion is owned by the cancellable Web Animations transition. */
 .wizard-content { animation: none; }
-.theme-select { min-height: 44px; max-width: 112px; border: 1px solid var(--border); border-radius: 8px; padding: 0 8px; background: var(--card); color: var(--foreground); font: inherit; font-size: 12px; }
-.theme-select:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
-@media(max-width:700px) { .simple-header > .theme-select { margin-left: auto; } }
-@media(prefers-reduced-motion:reduce) { .build-activity::after { width: 100%; opacity: .45; } *,*::before,*::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }
+/* Only API rows with a remove button need the extra status-icon inset. */
+.api-address-item:not(.api-first):has(> .api-address-row > button) .api-inline-status { right: 57px; }
+@media(max-width:600px) { .api-address-item:not(.api-first):has(> .api-address-row > button) .api-inline-status { right: 58px; } }
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }

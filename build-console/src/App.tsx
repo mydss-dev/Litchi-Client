@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, CircleAlert, CircleCheck, CircleX, Clock3, LoaderCircle, ChevronDown, FileJson, Image, KeyRound, Layers3, LockKeyhole, Monitor, Plus, ShieldCheck, Smartphone, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, CircleAlert, CircleCheck, CircleX, Clock3, LoaderCircle, ChevronDown, FileJson, Image, KeyRound, Layers3, LockKeyhole, Monitor, Moon, Plus, ShieldCheck, Smartphone, Sun, Trash2 } from 'lucide-react'
 import { Popover } from '@base-ui/react/popover'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -322,11 +322,7 @@ export default function App() {
   const [page, setPage] = useState('build')
   const [config, setConfig] = useState<BuildConfig>(structuredClone(initialConfig))
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [theme, setTheme] = useState<'system' | 'light' | 'dark'>(() => {
-    try { const value = localStorage.getItem('litchi-build-theme'); return value === 'light' || value === 'dark' ? value : 'system' } catch { return 'system' }
-  })
-  const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
-  const dark = theme === 'system' ? systemDark : theme === 'dark'
+  const [dark, setDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
   const [advanced, setAdvanced] = useState(false)
   const [result, setResult] = useState<BuildConfig | null>(null)
   const [step, setStep] = useState(0)
@@ -465,18 +461,7 @@ export default function App() {
     setPendingStep(null)
     setStep(next); window.scrollTo({ top: 0, behavior: 'instant' })
   }
-  useEffect(() => {
-    const media = matchMedia('(prefers-color-scheme: dark)')
-    const changed = () => setSystemDark(media.matches)
-    changed()
-    media.addEventListener('change', changed)
-    return () => media.removeEventListener('change', changed)
-  }, [])
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark)
-    document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
-  }, [dark])
-  useEffect(() => { try { localStorage.setItem('litchi-build-theme', theme) } catch { /* Theme remains usable without storage. */ } }, [theme])
+  useEffect(() => { document.documentElement.classList.toggle('dark', dark) }, [dark])
   function update<K extends keyof BuildConfig>(key: K, value: BuildConfig[K]) {
     if (generated && keyMode === 'new' && !downloaded.includes('signing-keys.private.json') && !window.confirm('修改配置将清除当前尚未备份的密钥，之后无法恢复。确定修改吗？')) return
     keyOperation.current++
@@ -523,9 +508,9 @@ export default function App() {
   }
   const selected = platforms.filter(p => config.platforms.includes(p.id))
   return <div className="simple-app">
-    <header className="simple-header"><a href="#" className="simple-brand" onClick={e => { e.preventDefault(); window.scrollTo({ top: 0 }) }}><span><Layers3 size={20} /></span>Litchi Build</a><nav className="header-nav" aria-label="主导航">{[['build', '开始打包'], ['upgrade', '更新配置'], ['features', '功能介绍'], ['about', '关于项目']].map(([id, title]) => <button type="button" key={id} aria-current={page === id ? 'page' : undefined} onClick={() => { setPage(id); window.scrollTo({ top: 0 }) }}>{title}</button>)}</nav><select className="theme-select" aria-label="外观主题" value={theme} onChange={e => setTheme(e.target.value as 'system' | 'light' | 'dark')}><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></header>
+    <header className="simple-header"><a href="#" className="simple-brand" onClick={e => { e.preventDefault(); window.scrollTo({ top: 0 }) }}><span><Layers3 size={20} /></span>Litchi Build</a><nav className="header-nav" aria-label="主导航">{[['build', '开始打包'], ['upgrade', '更新配置'], ['features', '功能介绍'], ['about', '关于项目']].map(([id, title]) => <button type="button" key={id} aria-current={page === id ? 'page' : undefined} onClick={() => { setPage(id); window.scrollTo({ top: 0 }) }}>{title}</button>)}</nav><Button variant="ghost" size="icon" onClick={() => setDark(!dark)} aria-label={dark ? '切换浅色主题' : '切换深色主题'}>{dark ? <Sun size={18} /> : <Moon size={18} />}</Button></header>
     <main className="simple-main"><section hidden={page !== 'build'}><div className="simple-title"><h1>打包你的客户端</h1><p>配置应用，保存密钥，检测文件，最后生成安装包。</p></div>
-    <nav ref={wizardNavRef} className="wizard-nav" aria-label="打包步骤"><ol>{stepTitles.map((title, i) => { const completed = i === 0 && completedSteps.includes(0) && !!result || i === 1 && completedSteps.includes(1) && !!generated && savedKeys || i === 2 && completedSteps.includes(2) && configValid || i === 3 && buildReady; const reachable = i === 0 || i === 1 && !!result || i === 2 && !!generated && savedKeys || i === 3 && !!generated && savedKeys && configValid || i === 4 && buildReady || i === step; return <li key={title} className={i === 3 && buildFailed ? 'is-failed' : completed ? 'is-complete' : i === step ? 'is-current' : ''} data-confirming={pendingStep?.from === i || undefined} data-running={i === 3 && buildRunning || undefined}><button type="button" disabled={!reachable} onClick={() => go(i)} aria-current={i === step ? 'step' : undefined} aria-label={`${title}${completed ? '，已完成' : i === step ? '，当前步骤' : !reachable ? '，尚未完成前置步骤' : ''}`}><span>{i === 3 && buildFailed ? <CircleAlert size={15} /> : completed ? <Check size={15} /> : i + 1}</span><strong>{title}{i === 3 && buildFailed ? '（未完成）' : ''}</strong></button></li> })}</ol></nav>
+    <nav ref={wizardNavRef} className="wizard-nav" aria-label="打包步骤"><ol>{stepTitles.map((title, i) => { const completed = i === 0 && completedSteps.includes(0) && !!result || i === 1 && completedSteps.includes(1) && !!generated && savedKeys || i === 2 && completedSteps.includes(2) && configValid || i === 3 && buildReady; const reachable = i === 0 || i === 1 && !!result || i === 2 && !!generated && savedKeys || i === 3 && !!generated && savedKeys && configValid || i === 4 && buildReady || i === step; return <li key={title} className={i === 3 && buildFailed ? 'is-failed' : pendingStep?.from === i ? 'is-complete' : i === step ? 'is-current' : completed ? 'is-complete' : ''} data-confirming={pendingStep?.from === i || undefined} data-running={i === 3 && buildRunning || undefined}><button type="button" disabled={!reachable} onClick={() => go(i)} aria-current={i === step ? 'step' : undefined} aria-label={`${title}${completed ? '，已完成' : i === step ? '，当前步骤' : !reachable ? '，尚未完成前置步骤' : ''}`}><span>{i === 3 && buildFailed ? <CircleAlert size={15} /> : completed && (i !== step || pendingStep?.from === i) ? <Check size={15} /> : i + 1}</span><strong>{title}{i === 3 && buildFailed ? '（未完成）' : ''}</strong></button></li> })}</ol></nav>
     <div ref={stepRef} tabIndex={-1} role="region" aria-label={`打包：${stepTitles[step]}`} className="wizard-content" key={step}>
     {step === 0 && <Card className="simple-form-card"><CardContent><form onSubmit={e => { e.preventDefault(); submit() }} noValidate>
       <div className="simple-section-heading"><h2>品牌配置</h2><span>名称与图标</span></div>
@@ -565,12 +550,12 @@ export default function App() {
       {keyMode === 'new' && <div className="wizard-file"><LockKeyhole size={20} /><div><strong>密钥备份文件</strong><p>包含一组公私钥，仅供自己保存。</p></div><Button variant="outline" size="sm" disabled={!generated} onClick={() => generated && saveFile('signing-keys.private.json', generated.backup)}>{downloaded.includes('signing-keys.private.json') ? '再次下载' : '保存备份'}</Button></div>}
       <div className="wizard-file"><FileJson size={20} /><div><strong>config.json</strong><p>签名应用配置，下载后公开上传。</p></div><Button variant="outline" size="sm" disabled={!generated} onClick={() => generated && saveFile('config.json', generated.configFile)}>下载文件</Button></div>
       <Label className="wizard-saved"><Checkbox disabled={!generated || !(keyMode === 'existing' ? ['config.json'] : ['signing-keys.private.json', 'config.json']).every(name => downloaded.includes(name))} checked={savedKeys} onCheckedChange={checked => setSavedKeys(checked === true)} />{keyMode === 'existing' ? '我已保存新的配置文件' : '我已保存私钥备份和配置文件'}</Label>
-      <div className="wizard-actions"><Button variant="ghost" onClick={() => go(0)}><ArrowLeft size={15} />返回修改</Button>{generated && savedKeys && <Button onClick={() => go(2)}>下一步：验证配置<ArrowRight size={15} /></Button>}</div>
+      <div className="wizard-actions"><Button variant="ghost" onClick={() => go(0)}><ArrowLeft size={15} />返回修改</Button><Button disabled={!generated || !savedKeys} onClick={() => go(2)}>下一步：验证配置<ArrowRight size={15} /></Button></div>
     </CardContent></Card>}
     {step === 2 && <Card className="simple-form-card"><CardContent>
       <div className="wizard-heading"><span className="wizard-icon"><ShieldCheck size={22} /></span><h2>上传文件，填写访问地址</h2><p>将 config.json 上传到支持 HTTPS 公开访问的位置。</p></div>
       <Field id="config-url" label="配置文件地址"><div className="api-address-item file-input-control"><Input id="config-url" type="url" value={configUrl} placeholder="https://example.com/config.json" onChange={e => { setConfigUrl(e.target.value); setConfigValid(false) }} />{generated && <SignedFileProbe key={`${configUrl}|${generated.keys.publicKey}`} url={configUrl} expected={generated.configFile} publicKey={generated.keys.publicKey} onResult={setConfigValid} />}</div></Field>
-      <div className="wizard-actions"><Button variant="ghost" onClick={() => go(1)}><ArrowLeft size={15} />返回上一步</Button>{configValid && <Button onClick={() => go(3)}>下一步：构建与下载<ArrowRight size={15} /></Button>}</div>
+      <div className="wizard-actions"><Button variant="ghost" onClick={() => go(1)}><ArrowLeft size={15} />返回上一步</Button><Button disabled={!configValid} onClick={() => go(3)}>下一步：构建与下载<ArrowRight size={15} /></Button></div>
     </CardContent></Card>}
     {step === 4 && generated && result?.update_enabled && <><UpdateSetup keys={generated.keys} targets={result.platforms} configUrl={configUrl} /><div className="wizard-actions"><Button variant="ghost" onClick={() => go(3)}><ArrowLeft size={15} />返回构建</Button></div></>}
     </div>
