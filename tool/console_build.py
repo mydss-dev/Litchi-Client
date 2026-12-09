@@ -90,6 +90,16 @@ await writeFile('console-config.json',text);
         run('flutter', 'build', 'macos', '--release', *defines)
         app = 'build/macos/Build/Products/Release/Client.app'
         run('bash', 'tool/bundle_macos_singbox.sh', app)
+        # Changing the hosted runner must never silently ship a single-architecture app.
+        import plistlib
+        app_path = Path(app)
+        with (app_path / 'Contents/Info.plist').open('rb') as info:
+            executable = plistlib.load(info)['CFBundleExecutable']
+        for binary in [app_path / 'Contents/MacOS' / executable,
+                       app_path / 'Contents/Frameworks/App.framework/App',
+                       app_path / 'Contents/Frameworks/FlutterMacOS.framework/FlutterMacOS',
+                       app_path / 'Contents/Frameworks/liblitchi_singbox.dylib']:
+            run('lipo', str(binary), '-verify_arch', 'x86_64', 'arm64')
         run('codesign', '--force', '--options', 'runtime', '--sign', '-', app + '/Contents/Frameworks/liblitchi_singbox.dylib')
         run('codesign', '--force', '--deep', '--options', 'runtime', '--sign', '-', '--entitlements', 'macos/Runner/Release.entitlements', app)
         run('codesign', '--verify', '--deep', '--strict', app)
@@ -98,6 +108,7 @@ await writeFile('console-config.json',text);
         shutil.copytree(app, stage / 'Client.app', symlinks=True)
         (stage / 'Applications').symlink_to('/Applications')
         run('hdiutil', 'create', '-volname', name, '-srcfolder', str(stage), '-format', 'UDZO', str(output / (package_name + '.dmg')))
+        run('hdiutil', 'verify', str(output / (package_name + '.dmg')))
     packages = []
     for path in output.iterdir():
         if path.is_file():
