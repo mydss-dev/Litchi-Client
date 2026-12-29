@@ -19,6 +19,20 @@ use support::fixture;
 #[ignore = "requires the real pinned core path in LITCHI_TEST_CORE"]
 fn connect_traffic_and_disconnect() {
     let core = PathBuf::from(std::env::var("LITCHI_TEST_CORE").expect("real core required"));
+    let expected = include_str!("../../../tool/core_versions.env")
+        .lines()
+        .find_map(|l| l.strip_prefix("SING_BOX_VERSION="))
+        .unwrap()
+        .trim()
+        .trim_start_matches('v');
+    assert_eq!(
+        litchi_native::core::executable_version(&core).unwrap(),
+        expected
+    );
+    // The disposable CI owns the preferred port; the actual core must use
+    // a different port rather than taking ownership of this listener.
+    let preferred = TcpListener::bind(("127.0.0.1", litchi_native::core::PREFERRED_PROXY_PORT))
+        .expect("isolated preferred port");
     let sock = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     sock.set_nonblocking(true).unwrap();
     let port = sock.local_addr().unwrap().port();
@@ -55,6 +69,7 @@ fn connect_traffic_and_disconnect() {
     )
     .expect("actual core ready");
     let mixed = process.mixed_port();
+    assert_ne!(mixed, preferred.local_addr().unwrap().port());
     let http = reqwest::blocking::Client::builder()
         .no_proxy()
         .proxy(reqwest::Proxy::all(format!("http://127.0.0.1:{mixed}")).unwrap())

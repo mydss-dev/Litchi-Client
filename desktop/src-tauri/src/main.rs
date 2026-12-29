@@ -6,7 +6,8 @@ use litchi_native::{
     credentials,
     panel::{AccountSummary, Catalog, GuestConfig, Panel},
     profile::{DnsMode, Node, ProxyMode},
-    settings::{NetworkMode, Preferences},
+    settings::{NetworkMode, Preferences, ThemeMode},
+    startup::{self, StartupState},
     support::{Knowledge, Notice, NoticePage, Ticket, TicketUpload},
     system_proxy::SystemProxy,
     traffic::{TrafficMeter, TrafficView},
@@ -23,11 +24,15 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{Emitter, Manager, State};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 type Shared = Arc<Mutex<Session>>;
+struct QuitGuard(Arc<AtomicBool>);
 struct Session {
     _lease: TcpListener,
+    closing: bool,
     dir: PathBuf,
     exe: PathBuf,
     panel: Option<Panel>,
@@ -74,6 +79,8 @@ struct Status {
     holding: bool,
     kill_switch: bool,
     tun_available: bool,
+    tray_available: bool,
+    mixed_port: Option<u16>,
     message: Option<String>,
 }
 impl Session {
@@ -247,7 +254,7 @@ impl Session {
         }
     }
     fn check(&mut self) {
-        if self.holding {
+        if self.closing || self.holding {
             return;
         }
         let Some(core) = self.core.as_ref() else {
@@ -332,6 +339,9 @@ async fn blocking<T: Send + 'static>(
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut s = state.lock().map_err(|_| "应用状态损坏，请重启")?;
+        if s.closing {
+            return Err("应用正在退出".into());
+        }
         action(&mut s)
     })
     .await
@@ -549,12 +559,13 @@ async fn read_panel<T: Send + 'static>(
     op: impl FnOnce(Panel) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let panel = state
-            .lock()
-            .map_err(|_| "应用状态损坏，请重启")?
-            .panel
-            .clone()
-            .ok_or("请先登录")?;
+        let panel = {
+            let s = state.lock().map_err(|_| "应用状态损坏，请重启")?;
+            if s.closing {
+                return Err("应用正在退出".into());
+            }
+            s.panel.clone().ok_or("请先登录")?
+        };
         op(panel)
     })
     .await
@@ -899,6 +910,9 @@ async fn test_node_delays(
     tauri::async_runtime::spawn_blocking(move || {
         let (exe, dir, nodes, existing, cancel) = {
             let mut s = state.lock().map_err(|_| "应用状态损坏，请重启")?;
+            if s.closing {
+                return Err("应用正在退出".into());
+            }
             if s.panel.is_none() || s.holding || s.issue.is_some() {
                 return Err("当前连接状态不可测速".into());
             }
@@ -1094,9 +1108,115 @@ async fn logout(state: State<'_, Shared>) -> Result<Option<String>, String> {
     })
     .await
 }
+#[derive(Serialize)]
+struct About {
+    app_version: String,
+    core_version: Option<String>,
+    core_error: Option<String>,
+}
 #[tauri::command]
-async fn status(state: State<'_, Shared>) -> Result<Status, String> {
+async fn about(state: State<'_, Shared>, app: AppHandle) -> Result<About, String> {
+    let exe = {
+        state
+            .inner()
+            .lock()
+            .map_err(|_| "应用状态损坏，请重启")?
+            .exe
+            .clone()
+    };
+    let app_version = app.package_info().version.to_string();
+    let result =
+        tauri::async_runtime::spawn_blocking(move || litchi_native::core::executable_version(&exe))
+            .await
+            .map_err(|_| "核心版本读取失败")?;
+    Ok(match result {
+        Ok(version) => About {
+            app_version,
+            core_version: Some(version),
+            core_error: None,
+        },
+        Err(error) => About {
+            app_version,
+            core_version: None,
+            core_error: Some(error),
+        },
+    })
+}
+#[tauri::command]
+async fn get_startup() -> Result<StartupState, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let exe = std::env::current_exe().map_err(|_| "应用路径读取失败")?;
+        startup::read(&exe)
+    })
+    .await
+    .map_err(|_| "启动项读取失败")?
+}
+#[tauri::command]
+async fn set_startup(
+    state: State<'_, Shared>,
+    app: AppHandle,
+    enabled: bool,
+    silent: bool,
+) -> Result<StartupState, String> {
+    if enabled && silent && app.tray_by_id("litchi-preview-tray").is_none() {
+        return Err("托盘不可用，不能设置静默启动".into());
+    }
+    blocking(state.inner().clone(), move |s| {
+        let exe = std::env::current_exe().map_err(|_| "应用路径读取失败")?;
+        let observed = startup::apply(&exe, enabled, silent)?;
+        s.preferences.silent_start = silent;
+        s.save_preferences()?;
+        Ok(observed)
+    })
+    .await
+}
+#[tauri::command]
+async fn set_theme(state: State<'_, Shared>, theme: ThemeMode) -> Result<(), String> {
+    blocking(state.inner().clone(), move |s| {
+        s.preferences.theme = theme;
+        s.save_preferences()
+    })
+    .await
+}
+#[tauri::command]
+async fn repair_owned_proxy(state: State<'_, Shared>) -> Result<String, String> {
     blocking(state.inner().clone(), |s| {
+        if s.holding {
+            return Err("断网保护中，请先解除保护".into());
+        }
+        if let Some(core) = s.core.as_ref() {
+            if !core.ready() {
+                return Err("本地核心未确认就绪，请断开后重新连接".into());
+            }
+            match s.mode {
+                Some(NetworkMode::System) if s.proxy.is_owned(core.mixed_port())? => {
+                    return Ok("系统代理配置正常".into());
+                }
+                Some(NetworkMode::System) => {
+                    return Err("系统代理已被其他程序修改，请断开后重新连接".into());
+                }
+                Some(NetworkMode::Tun) if s.tun.as_ref().is_some_and(|t| t.ready()) => {
+                    return Ok("TUN 网络配置正常".into());
+                }
+                _ => return Err("网络层状态未确认，请断开后重新连接".into()),
+            }
+        }
+        let had_record = s.dir.join("proxy_snapshot.json").is_file();
+        s.proxy.recover()?;
+        s.issue = None;
+        Ok(if had_record {
+            "本客户端遗留代理记录已处理"
+        } else {
+            "没有本客户端遗留代理设置"
+        }
+        .into())
+    })
+    .await
+}
+#[tauri::command]
+async fn status(state: State<'_, Shared>, app: AppHandle) -> Result<Status, String> {
+    let tray_available = app.tray_by_id("litchi-preview-tray").is_some();
+    blocking(state.inner().clone(), move |s| {
         let selection = match &s.core {
             Some(c) => c.current_selection().ok(),
             None => s.pending_selection,
@@ -1127,10 +1247,59 @@ async fn status(state: State<'_, Shared>) -> Result<Status, String> {
             holding: s.holding,
             kill_switch: s.kill_switch,
             tun_available: tun::available_for_preview(&s.exe),
+            tray_available,
+            mixed_port: if connected {
+                s.core.as_ref().map(|c| c.mixed_port())
+            } else {
+                None
+            },
             message: s.issue.clone(),
         })
     })
     .await
+}
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+fn install_tray(app: &tauri::App) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "preview-open", "打开 Litchi", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "preview-quit", "退出", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("litchi-preview-tray")
+        .menu(&menu)
+        .tooltip("Litchi · 未连接")
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "preview-open" => show_main(app),
+            "preview-quit" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.close();
+                }
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if matches!(
+                event,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                }
+            ) {
+                show_main(tray.app_handle());
+            }
+        });
+    let icon = app
+        .default_window_icon()
+        .ok_or_else(|| tauri::Error::AssetNotFound("window icon".into()))?;
+    tray = tray.icon(icon.clone());
+    tray.build(app)?;
+    Ok(())
 }
 fn main() {
     let application = tauri::Builder::default()
@@ -1154,6 +1323,7 @@ fn main() {
             };
             let state = Arc::new(Mutex::new(Session {
                 _lease: lease,
+                closing: false,
                 dir,
                 exe,
                 panel: None,
@@ -1180,12 +1350,51 @@ fn main() {
                 missed: 0,
             }));
             app.manage(state.clone());
-            // Observe the actual child independently of the renderer.
+            app.manage(QuitGuard(Arc::new(AtomicBool::new(false))));
+            let tray_ready = install_tray(app).is_ok();
+            if !tray_ready {
+                if let Ok(mut s) = state.lock() {
+                    let message = "系统托盘不可用，主窗口保持显示";
+                    s.settings_warning = Some(match s.settings_warning.take() {
+                        Some(previous) => format!("{previous}；{message}"),
+                        None => message.into(),
+                    });
+                }
+            } else if std::env::args_os().skip(1).any(|arg| arg == "--silent") {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
+            // Observe the actual child independently of the renderer. Never
+            // hold the session lock while notifying the main-thread tray API.
+            let handle = app.handle().clone();
             std::thread::spawn(move || {
+                let mut last = "";
                 loop {
                     std::thread::sleep(Duration::from_secs(1));
-                    if let Ok(mut s) = state.try_lock() {
+                    let state_label = if let Ok(mut s) = state.try_lock() {
                         s.check();
+                        if s.holding {
+                            "断网保护中"
+                        } else if s.issue.is_some() {
+                            "连接异常"
+                        } else if s.core.is_some() && s.mode.is_some() {
+                            "已连接"
+                        } else {
+                            "未连接"
+                        }
+                    } else {
+                        continue;
+                    };
+                    if state_label != last {
+                        if let Some(tray) = handle.tray_by_id("litchi-preview-tray") {
+                            if tray
+                                .set_tooltip(Some(format!("Litchi · {state_label}")))
+                                .is_ok()
+                            {
+                                last = state_label;
+                            }
+                        }
                     }
                 }
             });
@@ -1249,19 +1458,44 @@ fn main() {
             set_dns_mode,
             disconnect,
             logout,
-            status
+            status,
+            about,
+            get_startup,
+            set_startup,
+            set_theme,
+            repair_owned_proxy
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                let state = window.state::<Shared>();
-                if let Ok(mut s) = state.lock() {
-                    if let Err(e) = s.disconnect() {
-                        s.issue = Some(e);
-                        api.prevent_close();
-                    }
-                } else {
-                    api.prevent_close();
+                api.prevent_close();
+                let guard = window.state::<QuitGuard>().inner().0.clone();
+                if guard.swap(true, Ordering::AcqRel) {
+                    return;
                 }
+                let state = window.state::<Shared>().inner().clone();
+                let app = window.app_handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let success = match state.lock() {
+                        Ok(mut s) => {
+                            s.closing = true;
+                            match s.disconnect() {
+                                Ok(()) => true,
+                                Err(e) => {
+                                    s.issue = Some(e);
+                                    s.closing = false;
+                                    false
+                                }
+                            }
+                        }
+                        Err(_) => false,
+                    };
+                    if success {
+                        app.exit(0);
+                    } else {
+                        guard.store(false, Ordering::Release);
+                        show_main(&app);
+                    }
+                });
             }
         })
         .build(tauri::generate_context!())
@@ -1311,6 +1545,7 @@ mod tests {
         let proxy = SystemProxy::new(dir.path());
         let mut s = Session {
             _lease: TcpListener::bind(("127.0.0.1", 0)).unwrap(),
+            closing: false,
             dir: dir.path().to_path_buf(),
             exe,
             panel: None,
@@ -1433,6 +1668,7 @@ mod tests {
         let _cleanup = Cleanup(dir.path().to_path_buf(), exe.clone());
         let mut s = Session {
             _lease: TcpListener::bind(("127.0.0.1", 0)).unwrap(),
+            closing: false,
             dir: dir.path().to_path_buf(),
             exe,
             panel: None,

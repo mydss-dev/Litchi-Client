@@ -9,6 +9,8 @@ pub mod panel;
 pub mod profile;
 pub mod security;
 pub mod settings;
+#[cfg(windows)]
+pub mod startup;
 pub mod support;
 #[cfg(windows)]
 pub mod system_proxy;

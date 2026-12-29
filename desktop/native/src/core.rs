@@ -4,6 +4,7 @@ use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
+    io::Read,
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -127,8 +128,15 @@ fn decode_selection(raw: &str) -> Result<usize, String> {
         .filter(|v| *v > 0)
         .ok_or("核心节点状态无效".into())
 }
+pub const PREFERRED_PROXY_PORT: u16 = 7890;
 pub fn free_ports() -> io::Result<[u16; 3]> {
-    let a = TcpListener::bind(("127.0.0.1", 0))?;
+    allocate_ports(0)
+}
+fn allocate_ports(preferred: u16) -> io::Result<[u16; 3]> {
+    // Match the legacy client: prefer 7890 without displacing another owner.
+    // The active port is displayed in diagnostics, including any alternative.
+    let a = TcpListener::bind(("127.0.0.1", preferred))
+        .or_else(|_| TcpListener::bind(("127.0.0.1", 0)))?;
     let b = TcpListener::bind(("127.0.0.1", 0))?;
     let c = TcpListener::bind(("127.0.0.1", 0))?;
     Ok([
@@ -181,6 +189,58 @@ fn provision(dir: &Path) -> Result<(), String> {
     }
     Ok(())
 }
+/// Read the executable's actual version without starting its network service.
+pub fn executable_version(exe: &Path) -> Result<String, String> {
+    if !exe.is_absolute() || !exe.is_file() {
+        return Err("缺少本地核心文件".into());
+    }
+    let mut cmd = Command::new(exe);
+    cmd.arg("version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let mut child = cmd.spawn().map_err(|_| "无法读取核心版本")?;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("核心版本读取超时或失败".into());
+            }
+        }
+    };
+    if !status.success() {
+        return Err("核心版本读取失败".into());
+    }
+    let mut raw = Vec::new();
+    child
+        .stdout
+        .take()
+        .ok_or("核心版本输出缺失")?
+        .take(256)
+        .read_to_end(&mut raw)
+        .map_err(|_| "核心版本读取失败")?;
+    let v = String::from_utf8(raw).map_err(|_| "核心版本输出无效")?;
+    let v = v.trim();
+    if v.is_empty()
+        || v.len() > 128
+        || !v
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".+-_".contains(&b))
+    {
+        return Err("核心版本输出无效".into());
+    }
+    Ok(v.to_owned())
+}
+
 impl RunningCore {
     pub fn start(
         exe: &Path,
@@ -215,7 +275,12 @@ impl RunningCore {
             .build()
             .map_err(|_| "本地控制客户端初始化失败")?;
         provision(dir)?;
-        let [mixed, clash, control] = free_ports().map_err(|_| "无法分配本地端口")?;
+        let [mixed, clash, control] = if probe_only {
+            free_ports()
+        } else {
+            allocate_ports(PREFERRED_PROXY_PORT)
+        }
+        .map_err(|_| "无法分配本地端口")?;
         let token = token();
         let secret = token.clone() + &crate::core::token();
         let mut data = profile::build(nodes, id, mixed, clash, &secret, proxy, dns, None, false)?;
@@ -536,4 +601,20 @@ impl Drop for RunningCore {
     fn drop(&mut self) {
         let _ = self.stop();
     }
+}
+
+#[cfg(test)]
+#[test]
+fn preferred_proxy_port_preserves_an_existing_listener() {
+    let owner = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let chosen = owner.local_addr().unwrap().port();
+    let ports = allocate_ports(chosen).unwrap();
+    assert_ne!(ports[0], chosen);
+    assert_ne!(ports[0], ports[1]);
+    assert_ne!(ports[0], ports[2]);
+    assert!(TcpStream::connect(("127.0.0.1", chosen)).is_ok());
+    let available = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let preferred = available.local_addr().unwrap().port();
+    drop(available);
+    assert_eq!(allocate_ports(preferred).unwrap()[0], preferred);
 }

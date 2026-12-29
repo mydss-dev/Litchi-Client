@@ -1,0 +1,123 @@
+"""Visual-only renderer fixture; NOT a backend, proxy, TUN or installer test.
+Runs the actual production renderer build and captures layout/keyboard/appearance
+using a disposable Windows Chromium browser with strictly synthetic IPC data.
+"""
+import os
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "qa" / "visual-output"
+OUT.mkdir(exist_ok=True)
+SCRIPT = r"""
+(() => {
+ let prefs={network_mode:"system",proxy_mode:"rule",dns_mode:"system",kill_switch:true,theme:"system",silent_start:false};
+ let start={enabled:false,silent:false};
+ const nodes=[{id:1,name:"香港 02 · 高速线路",protocol:"vless"},{id:2,name:"日本 01",protocol:"shadowsocks"},{id:3,name:"美国 · 测试长名称用于检查节点列表宽度",protocol:"trojan"}];
+ const now=Math.floor(Date.now()/1000);
+ const currency={currency:"CNY",currency_symbol:"¥"};
+ const acc={email:"preview@example.invalid",balance_cents:5800,banned:false,plan_name:"标准套餐",plan_id:1,discount_percent:0,expired_at:now+86400*30,uploaded_bytes:1024**3*3,downloaded_bytes:1024**3*13,quota_bytes:1024**3*100,device_limit:3,speed_limit:100,next_reset_at:now+86400*18,currency};
+ const plan={id:1,name:"标准套餐",transfer_enable:100,device_limit:3,speed_limit:100,month_price:1500,quarter_price:3900,half_year_price:null,year_price:12000,two_year_price:null,onetime_price:null,reset_price:300};
+ window.__TAURI_INTERNALS__={invoke:async(cmd,args={})=>{
+   switch(cmd){
+    case "status":return {connected:true,selection:1,auto_node:null,preferences:prefs,routing_mode:"rule",settings_warning:null,traffic:{upload_bps:1024*58,download_bps:1024*1024*4.3,session_bytes:1024*1024*143,connections:17},connected_seconds:3604,mode:"system",holding:false,kill_switch:true,tun_available:true,tray_available:true,mixed_port:7890,message:null};
+    case "restore_session":return {nodes,node_error:null,session_error:null,requires_two_factor:false};
+    case "account":return acc;
+    case "popup_notice":return null;
+    case "get_startup":return start;
+    case "set_startup":start=args;prefs.silent_start=args.silent;return start;
+    case "about":return {app_version:"0.1.0",core_version:"1.13.13",core_error:null};
+    case "set_theme":prefs={...prefs,theme:args.theme};return;
+    case "repair_owned_proxy":return "系统代理配置正常";
+    case "catalog":return {currency,plans:[plan]};
+    case "orders":return [];
+    case "payment_methods":return [];
+    case "tickets":return [];
+    case "ticket_image_enabled":return true;
+    case "notices":return {data:[],total:0};
+    case "knowledge":return {};
+    case "invite_info":return {codes:[],stat:[0,0,0,0,0]};
+    case "invite_config":return {currency:"CNY",currency_symbol:"¥",withdraw_close:1,withdraw_methods:[]};
+    case "commission_details":return {data:[],total:0};
+    case "account_reminders":return {remind_expire:true,remind_traffic:false};
+    case "account_sessions":return [{id:"1",is_current:true,device:"Windows",ip:"192.0.2.1",last_used_at:now,created_at:now,expires_at:now+86400}];
+    case "traffic_records":return [{u:128000,d:550000,record_at:now,server_rate:1}];
+    default:throw Error("Visual-only fixture: "+cmd);
+   }
+ }};
+})();
+"""
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+def geometry(page, label):
+    width=page.evaluate("""() => {const main=document.querySelector('.page-content');return [document.documentElement.scrollWidth,innerWidth,main.scrollWidth,main.clientWidth]}""")
+    assert width[0] <= width[1]+1 and width[2] <= width[3]+1, (label,width)
+
+def browser_path():
+    paths = [
+        os.environ.get("LITCHI_VISUAL_BROWSER",""),
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    ]
+    return next((x for x in paths if x and Path(x).is_file()),None)
+
+def main():
+    executable=browser_path()
+    assert executable, "Windows Chromium executable required for visual acceptance"
+    server=ThreadingHTTPServer(("127.0.0.1",0),partial(QuietHandler,directory=ROOT/"dist"))
+    thread=Thread(target=server.serve_forever,daemon=True)
+    thread.start()
+    url=f"http://127.0.0.1:{server.server_port}"
+    try:
+        with sync_playwright() as p:
+            browser=p.chromium.launch(executable_path=executable,headless=True)
+            for w,h in [(900,700),(1120,840),(720,560)]:
+                page=browser.new_page(viewport={"width":w,"height":h},color_scheme="light",locale="zh-CN")
+                errors=[]
+                page.on("pageerror",lambda e:errors.append(str(e)))
+                page.add_init_script(SCRIPT)
+                # No external page or real API traffic; every visual fixture
+                # response is synthetic and the built assets stay loopback.
+                page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
+                page.goto(url,wait_until="networkidle")
+                page.get_by_text("香港 02 · 高速线路",exact=True).first.wait_for(timeout=5000)
+                geometry(page,f"connect {w}")
+                primary=page.get_by_role("button",name="断开连接",exact=True)
+                assert primary.bounding_box()["y"]+primary.bounding_box()["height"] <= h, "primary action below fold"
+                page.screenshot(path=str(OUT/f"connect-light-{w}.png"))
+                page.get_by_role("button",name="设置",exact=True).click()
+                page.get_by_text("核心版本",exact=True).wait_for()
+                geometry(page,f"settings {w}")
+                page.screenshot(path=str(OUT/f"settings-light-{w}.png"))
+                theme=page.get_by_label("主题",exact=True)
+                theme.focus()
+                assert theme.evaluate("(el) => document.activeElement === el"), "keyboard focus missing"
+                theme.select_option("dark")
+                page.wait_for_function("document.documentElement.dataset.theme === 'dark'")
+                geometry(page,f"settings-dark {w}")
+                page.screenshot(path=str(OUT/f"settings-dark-{w}.png"))
+                for title in ["连接","套餐与订单","权益与邀请","账户与安全","帮助与工单"]:
+                    page.get_by_role("button",name=title,exact=True).click()
+                    page.wait_for_timeout(250)
+                    geometry(page,f"{title} {w}")
+                    page.screenshot(path=str(OUT/f"dark-{w}-{title}.png"))
+                page.get_by_role("button",name="公告",exact=True).click()
+                geometry(page,f"notices {w}")
+                page.get_by_role("button",name="使用帮助",exact=True).click()
+                geometry(page,f"knowledge {w}")
+                assert not errors, errors
+                page.close()
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
+
+if __name__=="__main__":
+    main()

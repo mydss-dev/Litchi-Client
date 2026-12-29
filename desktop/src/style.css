@@ -115,3 +115,49 @@ button.text-link{width:auto;min-height:0;padding:0;border:0;background:transpare
 .node-delay{font-size:12px;padding:6px;white-space:nowrap}
 
 .local-traffic{padding:16px 0;border-block:1px solid var(--line)}.local-traffic dd,.connection-duration{font-variant-numeric:tabular-nums}
+
+/* Windows navigation rail uses a dedicated scrolling workspace, so the
+   header never overflows at the minimum window or high DPI. */
+:root[data-theme="light"]{color:#22212a;background:#f5f5f8;--surface:#fff;--line:#e5e5eb;--action:#c92f52;--accent:#b52b4b;--muted:#656572;color-scheme:light}
+:root[data-theme="dark"]{color:#f3f2f7;background:#17171b;--surface:#232328;--line:#3a3a42;--action:#c92f52;--accent:#f17c98;--muted:#b9b8c3;color-scheme:dark}
+.app-shell:not(.signed-out){display:grid;grid-template-columns:168px minmax(0,1fr);height:100dvh;max-width:none;padding:0}
+.app-sidebar{display:flex;flex-direction:column;gap:32px;align-items:stretch;margin:0;padding:24px 16px;border-inline-end:1px solid var(--line);background:var(--surface);overflow-y:auto}
+.brand-lockup{display:grid;gap:8px;justify-items:start;padding:0 8px}
+.app-sidebar .desktop-nav{display:grid;gap:8px;margin:0}
+.app-sidebar .desktop-nav button{display:flex;align-items:center;gap:8px;justify-content:flex-start;text-align:left;min-width:0;min-height:48px;padding:8px 8px;background:transparent;color:var(--muted);border:1px solid transparent;border-radius:12px}
+.app-sidebar .desktop-nav button svg{flex-shrink:0}
+.app-sidebar .desktop-nav button span{min-width:0;overflow-wrap:anywhere}
+.app-sidebar .desktop-nav button:hover{background:color-mix(in srgb,var(--surface),var(--accent) 5%)}
+.app-sidebar .desktop-nav button[aria-current="page"]{color:var(--accent);border-color:transparent;background:color-mix(in srgb,var(--surface),var(--accent) 10%)}
+.page-content{min-width:0;padding:32px;overflow:auto;container-type:inline-size}
+.signed-out .app-sidebar{background:transparent;border:0;padding:0;margin:0 0 32px}
+.signed-out .page-content{padding:0;overflow:visible}
+.settings-view{display:grid;gap:24px;max-width:820px;margin:0 auto}
+.settings-view h1{margin:0}
+.settings-card{display:grid;gap:16px;padding:32px}
+.setting-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:48px;color:inherit}
+.setting-row select{max-width:176px}
+.setting-row+.setting-row{border-top:1px solid var(--line);padding-top:16px}
+.setting-row .compact{flex-shrink:0}
+.setting-error{display:flex;align-items:center;gap:8px;justify-content:space-between;color:var(--accent)}
+.settings-toast{position:fixed;right:24px;top:24px;z-index:30;display:flex;gap:12px;align-items:center;max-width:min(420px,calc(100vw - 48px));background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px 16px;box-shadow:0 8px 30px #0002}
+.settings-toast.success{color:#15803d}.settings-toast.error{color:var(--accent)}
+:root[data-theme="dark"] .settings-toast.success{color:#86efac}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .settings-toast.success{color:#86efac}}
+.toast-close{background:transparent;color:inherit;min-height:32px;width:32px;flex-shrink:0;padding:0;border-radius:8px}
+@container (max-width:640px){.workspace,.commerce-grid,.support-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* Consistent native-accessible switch semantic and geometry. */
+input[role="switch"]{appearance:none;position:relative;flex:0 0 44px;width:44px;height:26px;min-height:26px;margin:0;padding:0;border-radius:999px;border:1px solid var(--line);background:color-mix(in srgb,var(--line),var(--muted) 20%);cursor:pointer;transition:background-color .15s}
+input[role="switch"]::before{content:"";position:absolute;inset-block-start:3px;inset-inline-start:3px;width:18px;height:18px;background:#fff;border-radius:50%;box-shadow:0 1px 2px #0002;transition:transform .15s}
+input[role="switch"]:checked{background:var(--action);border-color:var(--action)}
+input[role="switch"]:checked::before{transform:translateX(18px)}
+input[role="switch"]:disabled{opacity:.6;cursor:not-allowed}
+.connection-mode-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.connection h1{margin:0}
+.connection{min-width:0}
+.connection-mode-grid select{min-width:0}
+@media(prefers-reduced-motion:reduce){input[role="switch"],input[role="switch"]::before{transition:none}}
+
+.section-head>.desktop-nav{flex-wrap:wrap;justify-content:flex-end}
+@container(max-width:460px){.section-head{flex-wrap:wrap}.section-head>.desktop-nav{margin-left:0;justify-content:flex-start}.connection-mode-grid{grid-template-columns:1fr}}

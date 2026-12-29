@@ -171,3 +171,27 @@ jobs:
               if ($LASTEXITCODE -ne 0) { throw 'QA TUN cleanup failed' }
             }
           }
+  visual:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Build production renderer
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build
+      - name: Test isolated renderer layout and theme
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.62.0
+          if ($LASTEXITCODE -ne 0) { throw 'Visual test dependency unavailable' }
+          python desktop/qa/visual_fixture.py
+          if ($LASTEXITCODE -ne 0) { throw 'Visual fixture acceptance failed' }
+      - name: Upload visual-only screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: renderer-visual-fixture
+          path: desktop/qa/visual-output
+          if-no-files-found: error

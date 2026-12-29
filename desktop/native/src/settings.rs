@@ -13,6 +13,15 @@ pub enum NetworkMode {
     Tun,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodePreference {
     name: String,
@@ -24,6 +33,10 @@ pub struct Preferences {
     pub proxy_mode: ProxyMode,
     pub dns_mode: DnsMode,
     pub kill_switch: bool,
+    #[serde(default)]
+    pub theme: ThemeMode,
+    #[serde(default)]
+    pub silent_start: bool,
     node: Option<NodePreference>,
 }
 impl Default for Preferences {
@@ -33,6 +46,8 @@ impl Default for Preferences {
             proxy_mode: ProxyMode::Rule,
             dns_mode: DnsMode::System,
             kill_switch: true,
+            theme: ThemeMode::System,
+            silent_start: false,
             node: None,
         }
     }
@@ -139,6 +154,8 @@ mod tests {
         p.dns_mode = DnsMode::Cloudflare;
         p.network_mode = NetworkMode::Tun;
         p.kill_switch = false;
+        p.theme = ThemeMode::Dark;
+        p.silent_start = true;
         p.save(dir.path()).unwrap();
         let loaded = Preferences::load(dir.path()).unwrap();
         assert_eq!(loaded, p);
