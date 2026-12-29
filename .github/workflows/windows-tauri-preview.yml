@@ -36,7 +36,7 @@ jobs:
         timeout-minutes: 8
         working-directory: desktop/native
         run: |
-          cargo test --locked --lib -- --include-ignored --skip real_tun_and_wfp_traffic --skip real_rust_xboard_account_catalog --skip real_guest_auth_mail_flows --skip real_captcha_enabled_fails_closed --skip real_telegram_bound_fixture
+          cargo test --locked --lib -- --include-ignored --skip real_tun_and_wfp_traffic --skip real_rust_xboard_account_catalog --skip real_guest_auth_mail_flows --skip real_captcha_enabled_fails_closed --skip real_telegram_bound_fixture --skip actual_signed_nsis_upgrade
           if ($LASTEXITCODE -ne 0) { throw 'Native unit acceptance failed' }
           # The retained core URLTest requires HTTPS and uses the OS root store.
           # Install only a freshly generated QA CA in this disposable runner.
@@ -108,6 +108,24 @@ jobs:
           path: |
             desktop/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
+      - name: Build second isolated version for actual upgrade
+        shell: pwsh
+        working-directory: desktop
+        env:
+          LITCHI_CONFIG_URL: https://localhost:7443/config.json
+          LITCHI_SIGNING_PUBLIC_KEY: ''
+          LITCHI_PREVIOUS_SIGNING_PUBLIC_KEY: ''
+          LITCHI_PREVIEW_UPDATE_URL: ''
+        run: |
+          New-Item -ItemType Directory -Force qa/base-installer | Out-Null
+          Copy-Item src-tauri/target/release/bundle/nsis/*.exe qa/base-installer/
+          $overlay = (Resolve-Path qa/upgrade-config.json).Path
+          npm run tauri build -- --ci --config "$overlay"
+          if ($LASTEXITCODE -ne 0) { throw 'Second version build failed' }
+      - name: Verified signed HTTPS upgrade of actual installed package
+        shell: pwsh
+        timeout-minutes: 8
+        run: ./desktop/qa/upgrade_fixture.ps1
   tun:
     runs-on: windows-latest
     needs: windows
@@ -210,3 +228,57 @@ jobs:
           name: renderer-visual-fixture
           path: desktop/qa/visual-output
           if-no-files-found: error
+
+  device-preview:
+    # Device test artifact only, no tag, release, upload to CDN or deployment.
+    # The owner decides when to install it on their actual machine.
+    runs-on: windows-latest
+    # Build in parallel; deliver only after ALL jobs at this same commit pass.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.24.7'
+          cache-dependency-path: core/singbox/go.sum
+      - name: Build exact retained core
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force desktop/src-tauri/binaries | Out-Null
+          ./tool/bundle_windows_singbox.ps1 -ReleaseDir desktop/src-tauri/binaries
+      - name: Pin tested Rust toolchain
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal
+          rustup default 1.101.0
+      - name: Build device preview with existing public signed configuration
+        working-directory: desktop
+        shell: pwsh
+        env:
+          CDN_BASE_URL: ${{ vars.CDN_BASE_URL }}
+          LITCHI_SIGNING_PUBLIC_KEY: ${{ vars.SIGNING_PUBLIC_KEY }}
+          LITCHI_PREVIOUS_SIGNING_PUBLIC_KEY: ${{ vars.SIGNING_PREVIOUS_PUBLIC_KEY }}
+          LITCHI_PREVIEW_UPDATE_URL: ''
+        run: |
+          $base = $env:CDN_BASE_URL.Trim().TrimEnd('/')
+          if ($base -notmatch '^https://') { throw 'Existing HTTPS CDN URL required' }
+          if ($env:LITCHI_SIGNING_PUBLIC_KEY -notmatch '^[A-Za-z0-9_-]{43}$') { throw 'Existing Ed25519 public config key required' }
+          $env:LITCHI_CONFIG_URL = "$base/config.json"
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'Renderer dependency restore failed' }
+          npm run tauri build -- --ci
+          if ($LASTEXITCODE -ne 0) { throw 'Device preview build failed' }
+          $package = @(Get-ChildItem src-tauri/target/release/bundle/nsis -Filter '*.exe')
+          if ($package.Count -ne 1) { throw 'Device preview installer missing' }
+          $hash = (Get-FileHash -LiteralPath $package[0].FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($package[0].Name)" | Set-Content -Encoding ascii (Join-Path $package[0].DirectoryName 'SHA256SUMS.txt')
+      - name: Upload owner device-test artifact (not a release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: litchi-windows-device-preview
+          path: |
+            desktop/src-tauri/target/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/release/bundle/nsis/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7

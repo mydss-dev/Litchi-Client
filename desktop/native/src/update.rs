@@ -253,11 +253,16 @@ impl VerifiedInstaller {
         }
         let verb: Vec<u16> = "runas".encode_utf16().chain([0]).collect();
         let file: Vec<u16> = self.path.as_os_str().encode_wide().chain([0]).collect();
+        // Tauri's NSIS template distinguishes an update from uninstall:
+        // /UPDATE preserves app data, startup entries and shortcuts.
+        // It still displays the installation progress and Windows UAC.
+        let parameters: Vec<u16> = "/UPDATE".encode_utf16().chain([0]).collect();
         let mut info = SHELLEXECUTEINFOW {
             cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
             fMask: SEE_MASK_NOCLOSEPROCESS,
             lpVerb: verb.as_ptr(),
             lpFile: file.as_ptr(),
+            lpParameters: parameters.as_ptr(),
             nShow: 1,
             ..Default::default()
         };
@@ -412,5 +417,114 @@ mod tests {
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
         assert!(source.check("0.1.0").is_err());
         server.join().unwrap();
+    }
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires actual second-version NSIS installer in disposable Windows CI"]
+    fn actual_signed_nsis_upgrade() {
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+        use ed25519_dalek::{Signer, SigningKey};
+        use rustls::{
+            ServerConfig, ServerConnection, StreamOwned,
+            pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer},
+        };
+        use std::{
+            io::{BufRead, BufReader},
+            net::TcpListener,
+            sync::Arc,
+            thread,
+        };
+        let package_path = PathBuf::from(std::env::var("LITCHI_QA_UPGRADE_INSTALLER").unwrap());
+        let package = fs::read(&package_path).unwrap();
+        assert!(package.starts_with(b"MZ") && package.len() > 1024 * 1024);
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let rcgen::CertifiedKey { cert, signing_key } =
+            rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let ca = cert.der().clone();
+        let tls = Arc::new(
+            ServerConfig::builder()
+                .with_no_client_auth()
+                .with_single_cert(
+                    vec![ca.clone()],
+                    PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(signing_key.serialize_der())),
+                )
+                .unwrap(),
+        );
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let base = format!(
+            "https://localhost:{}",
+            listener.local_addr().unwrap().port()
+        );
+        let key = SigningKey::from_bytes(&rand::random::<[u8; 32]>());
+        let public = URL_SAFE_NO_PAD.encode(key.verifying_key().to_bytes());
+        let payload=serde_json::to_vec(&json!({"channel": CHANNEL, "update_version":"0.1.1",
+            "update_download_url":format!("{base}/setup.exe"), "update_sha256":format!("{:x}",Sha256::digest(&package)), "update_changelog":"Isolated upgrade fixture"})).unwrap();
+        let envelope=serde_json::to_vec(&json!({"payload_b64":URL_SAFE_NO_PAD.encode(&payload),"signature":URL_SAFE_NO_PAD.encode(key.sign(&payload).to_bytes())})).unwrap();
+        let server = thread::spawn(move || {
+            for (path, body) in [
+                ("/manifest", envelope.clone()),
+                ("/manifest", envelope),
+                ("/setup.exe", package),
+            ] {
+                let (socket, _) = listener.accept().unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(10)))
+                    .unwrap();
+                let mut stream =
+                    StreamOwned::new(ServerConnection::new(tls.clone()).unwrap(), socket);
+                let mut reader = BufReader::new(&mut stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                assert_eq!(line, format!("GET {path} HTTP/1.1\r\n"));
+                loop {
+                    line.clear();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                    assert!(!line.to_ascii_lowercase().starts_with("authorization:"));
+                }
+                drop(reader);
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .unwrap();
+                stream.write_all(&body).unwrap();
+                stream.flush().unwrap();
+            }
+        });
+        let client = Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .add_root_certificate(reqwest::Certificate::from_der(ca.as_ref()).unwrap())
+            .timeout(Duration::from_secs(90))
+            .build()
+            .unwrap();
+        let source = UpdateSource {
+            client,
+            manifest: https(&format!("{base}/manifest")).unwrap(),
+            keys: vec![public],
+        };
+        let stage = tempfile::tempdir().unwrap();
+        assert!(
+            matches!(source.check("0.1.0").unwrap(),UpdateCheck::Available {update} if update.version=="0.1.1")
+        );
+        let file = source.download("0.1.0", "0.1.1", stage.path()).unwrap();
+        server.join().unwrap();
+        assert!(OpenOptions::new().write(true).open(file.path()).is_err());
+        // Elevated disposable runner only; apply actual verified NSIS package
+        // silently using the same /UPDATE mode as interactive native launch.
+        // No UAC bypass, no production endpoint; normal user consent is
+        // exercised separately on the device with its owner.
+        let result = std::process::Command::new(file.path())
+            .args(["/S", "/UPDATE"])
+            .status()
+            .unwrap();
+        assert!(result.success(), "verified second-version installer failed");
+        drop(file);
+        assert_eq!(fs::read_dir(stage.path()).unwrap().count(), 0);
     }
 }
