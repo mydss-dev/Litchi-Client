@@ -153,10 +153,17 @@ jobs:
         shell: pwsh
         run: |
           if (Get-Service -Name LitchiTunService -ErrorAction SilentlyContinue) { throw 'Existing service' }
+          # Copy the exact artifact's installed core to an untrusted directory.
+          $unsafeDir = Join-Path $env:RUNNER_TEMP 'litchi-unsafe-fixture'
+          New-Item -ItemType Directory $unsafeDir | Out-Null
+          $unsafeCore = Join-Path $unsafeDir 'litchi-core.exe'
+          Copy-Item -LiteralPath $env:LITCHI_TEST_TUN_CORE $unsafeCore
+          Copy-Item (Join-Path (Split-Path $env:LITCHI_TEST_TUN_CORE) 'wintun.dll') $unsafeDir
+          if ((Get-FileHash $unsafeCore).Hash -ne (Get-FileHash $env:LITCHI_TEST_TUN_CORE).Hash) { throw 'Unsafe fixture copy mismatch' }
           $original = "$env:SystemRoot\System32\cmd.exe /c exit"
           New-Service -Name LitchiTunService -BinaryPathName $original -StartupType Manual | Out-Null
           try {
-            & .\runtime\singbox\windows-amd64\litchi-core.exe tun-service install --auth-hash ('a'*64) --port 49123
+            & $unsafeCore tun-service install --auth-hash ('a'*64) --port 49123
             if ($LASTEXITCODE -eq 0) { throw 'Unsafe service install unexpectedly succeeded' }
             $existing = Get-CimInstance Win32_Service -Filter "Name='LitchiTunService'"
             if (!$existing -or $existing.PathName -ne $original) { throw 'Unsafe install changed the previous service' }
@@ -170,6 +177,7 @@ jobs:
           } finally {
             sc.exe delete LitchiTunService
             Start-Sleep -Seconds 2
+            Remove-Item -LiteralPath $unsafeDir -Recurse -Force
           }
       - name: Real TUN, WFP, and direct traffic
         shell: pwsh
@@ -257,8 +265,12 @@ jobs:
         shell: pwsh
         env:
           CDN_BASE_URL: ${{ vars.CDN_BASE_URL }}
-          LITCHI_SIGNING_PUBLIC_KEY: ${{ vars.SIGNING_PUBLIC_KEY }}
-          LITCHI_PREVIOUS_SIGNING_PUBLIC_KEY: ${{ vars.SIGNING_PREVIOUS_PUBLIC_KEY }}
+          # Public config trust root verified against the published v1.2.28
+          # arm64 APK (GitHub release SHA-256 f1ba19df...413e) and current
+          # signed config.json. The repository CI variable is empty.
+          # This owner preview does not use the legacy update manifest.
+          LITCHI_SIGNING_PUBLIC_KEY: 'O8oSXuZ5h_3TM4_QlIE-QQfpzVXTmaVujhBVPn8cHjY'
+          LITCHI_PREVIOUS_SIGNING_PUBLIC_KEY: ''
           LITCHI_PREVIEW_UPDATE_URL: ''
         run: |
           $base = $env:CDN_BASE_URL.Trim().TrimEnd('/')

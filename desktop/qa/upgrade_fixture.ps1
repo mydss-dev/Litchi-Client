@@ -21,14 +21,33 @@ function Invoke-NSIS($file) {
     $proc = Start-Process -FilePath $file -ArgumentList '/S' -PassThru -Wait
     if ($proc.ExitCode -ne 0) { throw "NSIS failed: $($proc.ExitCode)" }
 }
+# Verify the precisely embedded payload, not the adjacent build-tree exe,
+# whose PE metadata may have changed during bundling. For each actual package
+# independently extract its executable using the runner's 7-Zip.
+$seven = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+if (!(Test-Path $seven)) { throw '7-Zip required for exact payload verification' }
+function Package-AppHash($package, $label) {
+    $out = Join-Path $env:RUNNER_TEMP "litchi-nsis-$label"
+    if (Test-Path $out) { throw 'Existing payload fixture' }
+    try {
+        & $seven x -y "-o$out" $package | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'NSIS payload extraction failed' }
+        $apps = @(Get-ChildItem -LiteralPath $out -Recurse -Filter 'litchi-desktop-preview.exe')
+        if ($apps.Count -ne 1) { throw "Expected exactly one embedded app, got $($apps.Count)" }
+        return (Get-FileHash -LiteralPath $apps[0].FullName).Hash
+    } finally { if (Test-Path $out) { Remove-Item -LiteralPath $out -Recurse -Force } }
+}
+$oldHash = Package-AppHash $old[0].FullName 'old'
+$expected = Package-AppHash $new[0].FullName 'new'
+if ($oldHash -eq $expected) { throw 'Distinct actual packaged upgraded binary required' }
 $state = Join-Path $env:LOCALAPPDATA 'com.litchi.client.preview'
 $marker = Join-Path $state 'qa-upgrade-state.txt'
 if (Test-Path $marker) { throw 'Existing fixture marker' }
 try {
     Invoke-NSIS $old[0].FullName
     $before = (Get-FileHash -LiteralPath $app).Hash
-    $expected = (Get-FileHash -LiteralPath 'desktop/src-tauri/target/release/litchi-desktop-preview.exe').Hash
-    if ($before -eq $expected) { throw 'Distinct upgraded binary required' }
+    if ($before -ne $oldHash) { throw "Original install hash mismatch: actual=$before expected=$oldHash" }
+    Write-Host "Old embedded app SHA256: $oldHash; new embedded app SHA256: $expected"
     if (!(Test-Path $key)) { New-Item $key -Force | Out-Null }
     New-ItemProperty -Path $key -Name $name -PropertyType String -Value $launch -Force | Out-Null
     New-Item -ItemType Directory -Path $state -Force | Out-Null
@@ -39,7 +58,8 @@ try {
     Push-Location desktop/native
     try { cargo test --locked --lib actual_signed_nsis_upgrade -- --ignored --nocapture --test-threads=1; if ($LASTEXITCODE -ne 0) { throw 'Verified upgrade acceptance failed' } }
     finally { Pop-Location }
-    if ((Get-FileHash -LiteralPath $app).Hash -ne $expected) { throw 'Upgrade did not install the exact new binary' }
+    $actual = (Get-FileHash -LiteralPath $app).Hash
+    if ($actual -ne $expected) { throw "Upgrade did not install the exact new binary: actual=$actual expected=$expected old=$oldHash" }
     if ((Get-ItemPropertyValue -Path $key -Name $name) -ne $launch) { throw 'Upgrade changed the owned startup entry' }
     if ((Get-Content -LiteralPath $marker -Raw) -ne 'fixture-retained-v1') { throw 'Upgrade lost existing application state' }
     if (Get-Service LitchiTunService -ErrorAction SilentlyContinue) { throw 'Upgrade left an obsolete TUN service' }

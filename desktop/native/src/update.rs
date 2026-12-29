@@ -519,8 +519,12 @@ mod tests {
         // silently using the same /UPDATE mode as interactive native launch.
         // No UAC bypass, no production endpoint; normal user consent is
         // exercised separately on the device with its owner.
-        let result = std::process::Command::new(file.path())
-            .args(["/S", "/UPDATE"])
+        // NSIS can spawn a detached child. Wait for the entire process tree,
+        // just like installer_fixture.ps1, while keeping the verified file locked.
+        let result = std::process::Command::new("pwsh.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                "$ErrorActionPreference='Stop'; $p=Start-Process -FilePath $env:LITCHI_VERIFIED_QA_PACKAGE -ArgumentList '/S','/UPDATE' -PassThru -Wait; exit $p.ExitCode"])
+            .env("LITCHI_VERIFIED_QA_PACKAGE", file.path())
             .status()
             .unwrap();
         assert!(result.success(), "verified second-version installer failed");
