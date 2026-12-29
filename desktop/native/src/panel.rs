@@ -1129,6 +1129,7 @@ mod tests {
         assert!(new_account.account().is_ok());
         let config =
             json!({"panel_type":"xboard","api_prefix":"api/v1","api_base_list":[panel.bases[0]]});
+        let baseline = panel.sessions().unwrap();
         let mut second = Panel::from_config(panel.client.clone(), &config).unwrap();
         assert!(
             !second
@@ -1136,13 +1137,27 @@ mod tests {
                 .unwrap()
         );
         let sessions = panel.sessions().unwrap();
-        assert_eq!(sessions.len(), 2);
+        // The fixture's initial registration may itself have created an
+        // active session. Revoke the actual second login, not an arbitrary one.
+        assert_eq!(sessions.len(), baseline.len() + 1);
         let current = sessions.iter().find(|s| s.is_current).unwrap();
-        let revoke = sessions.iter().find(|s| !s.is_current).unwrap();
+        let revoke = second
+            .sessions()
+            .unwrap()
+            .into_iter()
+            .find(|s| s.is_current)
+            .unwrap();
+        assert!(sessions.iter().any(|s| s.id == revoke.id && !s.is_current));
         assert!(panel.revoke_other_session(&current.id).is_err());
         panel.revoke_other_session(&revoke.id).unwrap();
         assert!(second.account().is_err());
-        assert_eq!(panel.sessions().unwrap().len(), 1);
+        let remaining = panel.sessions().unwrap();
+        assert_eq!(remaining.len(), baseline.len());
+        assert!(
+            baseline
+                .iter()
+                .all(|b| remaining.iter().any(|r| r.id == b.id))
+        );
         let mut second = Panel::from_config(panel.client.clone(), &config).unwrap();
         assert!(
             !second
@@ -1160,6 +1175,9 @@ mod tests {
             .unwrap();
         assert!(panel.account().is_ok());
         assert!(second.account().is_err());
+        let remaining = panel.sessions().unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert!(remaining[0].is_current);
         let mut again = Panel::from_config(panel.client.clone(), &config).unwrap();
         assert!(
             again
