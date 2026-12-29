@@ -33,7 +33,38 @@ jobs:
         working-directory: desktop/native
         run: |
           cargo test --locked --lib -- --include-ignored --skip real_tun_and_wfp_traffic --skip real_rust_xboard_account_catalog --skip real_guest_auth_mail_flows --skip real_captcha_enabled_fails_closed
-          cargo test --locked --test real_core -- --ignored
+          if ($LASTEXITCODE -ne 0) { throw 'Native unit acceptance failed' }
+          # The retained core URLTest requires HTTPS and uses the OS root store.
+          # Install only a freshly generated QA CA in this disposable runner.
+          if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Disposable CI only' }
+          $qa = Join-Path $env:RUNNER_TEMP 'litchi-delay-tls'
+          New-Item -ItemType Directory -Path $qa | Out-Null
+          $openssl = (Get-Command openssl -ErrorAction SilentlyContinue).Source
+          if (-not $openssl) { $openssl = 'C:\Program Files\Git\usr\bin\openssl.exe' }
+          if (-not (Test-Path $openssl)) { throw 'OpenSSL required for isolated TLS fixture' }
+          $env:MSYS_NO_PATHCONV = "1"
+          & $openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Litchi Isolated Delay QA' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout "$qa/root.key" -out "$qa/root.crt"
+          if ($LASTEXITCODE -ne 0) { throw 'Generate QA CA failed' }
+          & $openssl req -new -newkey rsa:2048 -nodes -subj '/CN=Litchi Delay Fixture' -keyout "$qa/leaf.key" -out "$qa/leaf.csr"
+          if ($LASTEXITCODE -ne 0) { throw 'Generate leaf CSR failed' }
+          @('basicConstraints=critical,CA:FALSE','keyUsage=critical,digitalSignature,keyEncipherment','extendedKeyUsage=serverAuth','subjectAltName=IP:203.0.113.44') | Set-Content -Encoding ascii "$qa/leaf.ext"
+          & $openssl x509 -req -in "$qa/leaf.csr" -CA "$qa/root.crt" -CAkey "$qa/root.key" -CAcreateserial -days 1 -extfile "$qa/leaf.ext" -out "$qa/leaf.crt"
+          if ($LASTEXITCODE -ne 0) { throw 'Sign QA leaf failed' }
+          & $openssl x509 -in "$qa/root.crt" -outform DER -out "$qa/root.cer"
+          if ($LASTEXITCODE -ne 0) { throw 'Encode QA CA failed' }
+          $ca = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new("$qa/root.cer")
+          $entry = "Cert:\CurrentUser\Root\$($ca.Thumbprint)"
+          if (Test-Path $entry) { throw 'Unexpected existing QA CA' }
+          try {
+            Import-Certificate -FilePath "$qa/root.cer" -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+            $env:LITCHI_TEST_TLS_CERT = "$qa/leaf.crt"
+            $env:LITCHI_TEST_TLS_KEY = "$qa/leaf.key"
+            cargo test --locked --test real_core -- --ignored --test-threads=1
+            if ($LASTEXITCODE -ne 0) { throw 'Actual core traffic acceptance failed' }
+          } finally {
+            if (Test-Path $entry) { Remove-Item -Path $entry -Force }
+            Remove-Item -Path $qa -Recurse -Force
+          }
       - name: Build renderer
         working-directory: desktop
         run: |

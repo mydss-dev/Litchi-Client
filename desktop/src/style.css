@@ -103,3 +103,13 @@ button.text-link{width:auto;min-height:0;padding:0;border:0;background:transpare
 .traffic-table th,.traffic-table td{text-align:right;border-bottom:1px solid var(--line);padding:12px 8px;white-space:nowrap}
 .traffic-table th:first-child,.traffic-table td:first-child{text-align:left}
 .traffic-table th{position:sticky;top:0;background:var(--surface);color:var(--muted)}
+.current-node{display:grid;gap:8px}.current-node strong{font-size:15px;overflow-wrap:anywhere}
+.node-picker{display:grid;gap:16px;min-width:0}
+.node-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.65fr);gap:8px}
+.node-list{display:grid;gap:8px;max-height:330px;overflow:auto;padding:2px}
+.node-row{display:grid;grid-template-columns:minmax(0,1fr) 94px;gap:8px}
+.node-option{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;min-width:0}
+.node-option span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.node-option small{font-size:12px;color:var(--muted);flex-shrink:0}
+.node-option[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.node-delay{font-size:12px;padding:6px;white-space:nowrap}

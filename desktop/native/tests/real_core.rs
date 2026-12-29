@@ -79,3 +79,232 @@ fn connect_traffic_and_disconnect() {
     done.store(true, Ordering::SeqCst);
     thread_handle.join().unwrap();
 }
+
+#[test]
+#[ignore = "requires real retained core in LITCHI_TEST_CORE"]
+fn actual_selector_and_delay_through_outbound() {
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
+    use rustls::{ServerConfig, ServerConnection, StreamOwned};
+    use std::io::{Read, Write};
+    use std::sync::atomic::AtomicUsize;
+    // Each synthetic SOCKS outbound returns a distinct HTTP body and records
+    // actual tunneled request delivery; third accepts TCP but refuses SOCKS.
+    struct Lab {
+        port: u16,
+        hits: Arc<AtomicUsize>,
+        done: Arc<AtomicBool>,
+        thread: Option<thread::JoinHandle<()>>,
+    }
+    impl Lab {
+        fn start(body: &'static str, good: bool, tls: Arc<ServerConfig>) -> Self {
+            let server = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            server.set_nonblocking(true).unwrap();
+            let port = server.local_addr().unwrap().port();
+            let hits = Arc::new(AtomicUsize::new(0));
+            let done = Arc::new(AtomicBool::new(false));
+            let (h, d) = (hits.clone(), done.clone());
+            let thread = thread::spawn(move || {
+                while !d.load(Ordering::SeqCst) {
+                    match server.accept() {
+                        Ok((mut c, _)) => {
+                            let h = h.clone();
+                            let tls = tls.clone();
+                            thread::spawn(move || {
+                                let _ = (|| -> std::io::Result<()> {
+                                    c.set_nonblocking(false)?;
+                                    c.set_read_timeout(Some(Duration::from_secs(5)))?;
+                                    c.set_write_timeout(Some(Duration::from_secs(5)))?;
+                                    let mut hello = [0; 2];
+                                    c.read_exact(&mut hello)?;
+                                    if hello[0] != 5 {
+                                        return Ok(());
+                                    }
+                                    let mut methods = vec![0; hello[1] as usize];
+                                    c.read_exact(&mut methods)?;
+                                    if !good {
+                                        c.write_all(&[5, 255])?;
+                                        return Ok(());
+                                    }
+                                    c.write_all(&[5, 0])?;
+                                    let mut hdr = [0; 4];
+                                    c.read_exact(&mut hdr)?;
+                                    let host = match hdr[3] {
+                                        1 => 4,
+                                        4 => 16,
+                                        3 => {
+                                            let mut n = [0];
+                                            c.read_exact(&mut n)?;
+                                            n[0] as usize
+                                        }
+                                        _ => return Ok(()),
+                                    };
+                                    let mut addr = vec![0; host + 2];
+                                    c.read_exact(&mut addr)?;
+                                    // Absolutely no real upstream access; all responses served locally.
+                                    let https = addr[host..] == [1, 187];
+                                    if !(addr[..host] == [203, 0, 113, 44]
+                                        || &addr[..host] == b"203.0.113.44")
+                                        || (!https && addr[host..] != [0, 80])
+                                    {
+                                        return Ok(());
+                                    }
+                                    c.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 0])?;
+                                    trait Io: Read + Write {}
+                                    impl<T: Read + Write> Io for T {}
+                                    let mut c: Box<dyn Io> = if https {
+                                        Box::new(StreamOwned::new(
+                                            ServerConnection::new(tls)
+                                                .map_err(std::io::Error::other)?,
+                                            c,
+                                        ))
+                                    } else {
+                                        Box::new(c)
+                                    };
+                                    let mut request = vec![];
+                                    while !request.ends_with(b"\r\n\r\n") && request.len() < 8192 {
+                                        let mut b = [0];
+                                        c.read_exact(&mut b)?;
+                                        request.push(b[0])
+                                    }
+                                    if !request.starts_with(b"GET /litchi-native-smoke ")
+                                        && !request.starts_with(b"HEAD /litchi-native-smoke ")
+                                    {
+                                        return Ok(());
+                                    }
+                                    h.fetch_add(1, Ordering::SeqCst);
+                                    thread::sleep(Duration::from_millis(30));
+                                    let headers = format!(
+                                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                        body.len()
+                                    );
+                                    c.write_all(headers.as_bytes())?;
+                                    if request.starts_with(b"GET ") {
+                                        c.write_all(body.as_bytes())?
+                                    }
+                                    Ok(())
+                                })();
+                            });
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(10))
+                        }
+                        Err(e) => panic!("{e}"),
+                    }
+                }
+            });
+            Self {
+                port,
+                hits,
+                done,
+                thread: Some(thread),
+            }
+        }
+    }
+    impl Drop for Lab {
+        fn drop(&mut self) {
+            self.done.store(true, Ordering::SeqCst);
+            self.thread.take().unwrap().join().unwrap()
+        }
+    }
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let cert = CertificateDer::from_pem_file(
+        std::env::var("LITCHI_TEST_TLS_CERT").expect("isolated delay TLS leaf"),
+    )
+    .unwrap();
+    let key = PrivateKeyDer::from_pem_file(
+        std::env::var("LITCHI_TEST_TLS_KEY").expect("isolated delay TLS key"),
+    )
+    .unwrap();
+    let tls = Arc::new(
+        ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert], key)
+            .unwrap(),
+    );
+    let a = Lab::start("outbound-a", true, tls.clone());
+    let b = Lab::start("outbound-b", true, tls.clone());
+    let bad = Lab::start("not reachable", false, tls);
+    let nodes=profile::parse(&serde_json::to_vec(&json!({"outbounds":[
+        {"type":"socks","tag":"A","server":"127.0.0.1","server_port":a.port,"version":"5"},
+        {"type":"socks","tag":"B","server":"127.0.0.1","server_port":b.port,"version":"5"},
+        {"type":"socks","tag":"Broken","server":"127.0.0.1","server_port":bad.port,"version":"5"}]})).unwrap()).unwrap();
+    let exe = PathBuf::from(std::env::var("LITCHI_TEST_CORE").unwrap());
+    let work = tempfile::tempdir().unwrap();
+    let mut core = RunningCore::start(&exe, work.path(), &nodes, 1).unwrap();
+    let identity = (core.pid(), core.mixed_port());
+    let url = "http://203.0.113.44/litchi-native-smoke";
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .proxy(reqwest::Proxy::all(format!("http://127.0.0.1:{}", identity.1)).unwrap())
+        .timeout(Duration::from_secs(8))
+        .build()
+        .unwrap();
+    assert_eq!(
+        client
+            .get(url)
+            .send()
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .text()
+            .unwrap(),
+        "outbound-a"
+    );
+    core.select_node(&nodes, 2).unwrap();
+    assert_eq!(core.current_selection().unwrap(), 2);
+    assert_eq!((core.pid(), core.mixed_port()), identity);
+    assert_eq!(
+        client
+            .get(url)
+            .send()
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .text()
+            .unwrap(),
+        "outbound-b"
+    );
+    assert!(core.select_node(&nodes, 99).is_err());
+    assert_eq!(core.current_selection().unwrap(), 2);
+    let before = (a.hits.load(Ordering::SeqCst), b.hits.load(Ordering::SeqCst));
+    // Pinned core rejects cleartext test URLs and substitutes its public
+    // default. Use trusted isolated TLS with a documentation-range IP.
+    let delay_url = "https://203.0.113.44/litchi-native-smoke";
+    let results = core.probe_handle().delays_at(&[1, 2, 3], delay_url);
+    assert!(results[0].delay_ms.unwrap() >= 20);
+    assert!(results[1].delay_ms.unwrap() >= 20);
+    assert!(results[2].delay_ms.is_none() && results[2].error.is_some());
+    assert!(a.hits.load(Ordering::SeqCst) > before.0 && b.hits.load(Ordering::SeqCst) > before.1);
+    assert_eq!(core.current_selection().unwrap(), 2);
+    core.reload_dns(&nodes, None).unwrap();
+    assert_eq!(core.current_selection().unwrap(), 2);
+    assert_eq!(
+        client
+            .get(url)
+            .send()
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .text()
+            .unwrap(),
+        "outbound-b"
+    );
+    core.select_node(&nodes, 0).unwrap();
+    assert_eq!(core.current_selection().unwrap(), 0);
+    core.stop().unwrap();
+    // Disconnected explicit probe: no selector-cache changes, no auto probes.
+    let mut temporary = RunningCore::start_probe(&exe, work.path(), &nodes).unwrap();
+    let port = temporary.mixed_port();
+    assert!(
+        temporary
+            .probe_handle()
+            .delay_at(2, delay_url)
+            .delay_ms
+            .is_some()
+    );
+    temporary.stop().unwrap();
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+    let mut restarted = RunningCore::start(&exe, work.path(), &nodes, 1).unwrap();
+    assert_eq!(restarted.current_selection().unwrap(), 1);
+    restarted.stop().unwrap();
+}

@@ -114,7 +114,7 @@ pub fn build(
     if mixed == 0 || clash == 0 || mixed == clash || secret.is_empty() {
         return Err("本地端口或控制凭据无效".into());
     }
-    if !nodes.iter().any(|n| n.id == selected_id) {
+    if nodes.is_empty() || (selected_id != 0 && !nodes.iter().any(|n| n.id == selected_id)) {
         return Err("选中的节点不存在".into());
     }
     let mut tags = Vec::new();
@@ -142,7 +142,7 @@ pub fn build(
     selection.extend(tags.clone());
     outbounds.extend([
         json!({"type":"urltest","tag":"auto","outbounds":tags,"url":"https://www.gstatic.com/generate_204","interval":"10m","tolerance":50}),
-        json!({"type":"selector","tag":"proxy","outbounds":selection,"default":format!("node-{selected_id}")}),
+        json!({"type":"selector","tag":"proxy","outbounds":selection,"default":if selected_id==0 {"auto".to_owned()} else {format!("node-{selected_id}")}}),
         json!({"type":"direct","tag":"direct"}),
         json!({"type":"block","tag":"block"}),
     ]);
@@ -203,6 +203,27 @@ mod tests {
             false,
         )
         .unwrap();
+        let auto = build(
+            &nodes,
+            0,
+            7890,
+            9090,
+            "fixture",
+            ProxyMode::Rule,
+            DnsMode::System,
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            auto["outbounds"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|v| v["tag"] == "proxy")
+                .unwrap()["default"],
+            "auto"
+        );
         assert_eq!(c["outbounds"][0]["flow"], "xtls-rprx-vision");
         assert_eq!(c["outbounds"][0]["tls"]["reality"]["public_key"], "fixture");
         assert!(c["outbounds"][0].get("domain_resolver").is_none());

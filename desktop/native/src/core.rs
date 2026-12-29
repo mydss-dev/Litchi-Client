@@ -1,7 +1,7 @@
 use crate::profile::{self, DnsMode, Node, ProxyMode};
 use rand::Rng;
 use reqwest::blocking::Client;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
     net::{TcpListener, TcpStream},
@@ -19,13 +19,101 @@ pub struct RunningCore {
     control: u16,
     clash: u16,
     mixed: u16,
-    selected_id: usize,
+    probe_only: bool,
     client: Client,
 }
 #[derive(Deserialize)]
 struct Status {
     state: String,
     pid: u32,
+}
+#[derive(Clone)]
+pub struct ProbeHandle {
+    client: Client,
+    secret: String,
+    clash: u16,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct DelayResult {
+    pub id: usize,
+    pub delay_ms: Option<u64>,
+    pub error: Option<String>,
+}
+#[derive(Deserialize)]
+struct SelectorState {
+    now: String,
+}
+impl ProbeHandle {
+    /// Per-outbound actual HTTP delay through sing-box, not a TCP port probe.
+    /// The Tauri entrypoint always supplies the existing official test URL.
+    pub fn delay_at(&self, id: usize, test_url: &str) -> DelayResult {
+        let result = (|| {
+            let res = self
+                .client
+                .get(format!(
+                    "http://127.0.0.1:{}/proxies/node-{id}/delay",
+                    self.clash
+                ))
+                .bearer_auth(&self.secret)
+                .query(&[("url", test_url), ("timeout", "5000")])
+                .timeout(Duration::from_secs(8))
+                .send()
+                .map_err(|_| "测速请求超时或核心已停止")?;
+            if !res.status().is_success() {
+                return Err("节点端到端测速失败");
+            }
+            #[derive(Deserialize)]
+            struct Delay {
+                delay: u64,
+            }
+            let result: Delay = res.json().map_err(|_| "测速返回格式错误")?;
+            if result.delay == 0 {
+                return Err("测速返回无效延迟");
+            }
+            Ok(result.delay)
+        })();
+        match result {
+            Ok(delay) => DelayResult {
+                id,
+                delay_ms: Some(delay),
+                error: None,
+            },
+            Err(e) => DelayResult {
+                id,
+                delay_ms: None,
+                error: Some(e.into()),
+            },
+        }
+    }
+    pub fn delays_at(&self, ids: &[usize], url: &str) -> Vec<DelayResult> {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = ids
+                .iter()
+                .copied()
+                .map(|id| scope.spawn(move || self.delay_at(id, url)))
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("probe thread"))
+                .collect()
+        })
+    }
+}
+fn selection_tag(id: usize) -> String {
+    if id == 0 {
+        "auto".into()
+    } else {
+        format!("node-{id}")
+    }
+}
+fn decode_selection(raw: &str) -> Result<usize, String> {
+    if raw == "auto" {
+        return Ok(0);
+    }
+    raw.strip_prefix("node-")
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|v| *v > 0)
+        .ok_or("核心节点状态无效".into())
 }
 pub fn free_ports() -> io::Result<[u16; 3]> {
     let a = TcpListener::bind(("127.0.0.1", 0))?;
@@ -83,6 +171,19 @@ fn provision(dir: &Path) -> Result<(), String> {
 }
 impl RunningCore {
     pub fn start(exe: &Path, dir: &Path, nodes: &[Node], id: usize) -> Result<Self, String> {
+        Self::start_inner(exe, dir, nodes, id, false)
+    }
+    pub fn start_probe(exe: &Path, dir: &Path, nodes: &[Node]) -> Result<Self, String> {
+        let id = nodes.first().ok_or("没有待测速节点")?.id;
+        Self::start_inner(exe, dir, nodes, id, true)
+    }
+    fn start_inner(
+        exe: &Path,
+        dir: &Path,
+        nodes: &[Node],
+        id: usize,
+        probe_only: bool,
+    ) -> Result<Self, String> {
         if !exe.is_absolute() || !exe.is_file() {
             return Err("缺少受信任的 Windows 核心文件".into());
         }
@@ -96,7 +197,7 @@ impl RunningCore {
         let [mixed, clash, control] = free_ports().map_err(|_| "无法分配本地端口")?;
         let token = token();
         let secret = token.clone() + &crate::core::token();
-        let data = profile::build(
+        let mut data = profile::build(
             nodes,
             id,
             mixed,
@@ -107,6 +208,19 @@ impl RunningCore {
             None,
             false,
         )?;
+        if probe_only {
+            // Temporary core shares neither persistent selector cache nor auto probes;
+            // only the explicit per-node delay requests run.
+            data["experimental"]["cache_file"]["enabled"] = serde_json::json!(false);
+            let outbounds = data["outbounds"].as_array_mut().ok_or("核心配置无效")?;
+            outbounds.retain(|v| v["tag"] != "auto");
+            for v in outbounds.iter_mut().filter(|v| v["tag"] == "proxy") {
+                v["outbounds"]
+                    .as_array_mut()
+                    .ok_or("核心选择器无效")?
+                    .retain(|tag| tag != "auto");
+            }
+        }
         let config = dir.join(format!("litchi_singbox_{}.json", crate::core::token()));
         fs::write(
             &config,
@@ -148,7 +262,7 @@ impl RunningCore {
             control,
             clash,
             mixed,
-            selected_id: id,
+            probe_only,
             client,
         };
         let deadline = Instant::now() + Duration::from_secs(12);
@@ -166,6 +280,9 @@ impl RunningCore {
                     return Err("Windows 主核心拒绝配置".into());
                 }
                 if state.state == "running" && running.ready() {
+                    // Cache can carry a previous selector. Explicitly verify the
+                    // requested choice, including after restart.
+                    running.select_node(nodes, id)?;
                     return Ok(running);
                 }
             }
@@ -204,11 +321,59 @@ impl RunningCore {
                 .send()
                 .is_ok_and(|r| r.status().is_success())
     }
+    pub fn probe_handle(&self) -> ProbeHandle {
+        ProbeHandle {
+            client: self.client.clone(),
+            secret: self.secret.clone(),
+            clash: self.clash,
+        }
+    }
+    pub fn current_selection(&self) -> Result<usize, String> {
+        self.group_selection("proxy")
+    }
+    pub fn auto_selection(&self) -> Result<usize, String> {
+        self.group_selection("auto")
+    }
+    fn group_selection(&self, group: &str) -> Result<usize, String> {
+        let res = self
+            .client
+            .get(format!("http://127.0.0.1:{}/proxies/{group}", self.clash))
+            .bearer_auth(&self.secret)
+            .send()
+            .map_err(|_| "读取当前节点失败")?;
+        let state: SelectorState = res
+            .error_for_status()
+            .map_err(|_| "读取当前节点失败")?
+            .json()
+            .map_err(|_| "当前节点响应无效")?;
+        decode_selection(&state.now)
+    }
+    pub fn select_node(&self, nodes: &[Node], id: usize) -> Result<(), String> {
+        if (id == 0 && self.probe_only) || (id != 0 && !nodes.iter().any(|n| n.id == id)) {
+            return Err("所选节点不存在".into());
+        }
+        let response = self
+            .client
+            .put(format!("http://127.0.0.1:{}/proxies/proxy", self.clash))
+            .bearer_auth(&self.secret)
+            .json(&serde_json::json!({"name":selection_tag(id)}))
+            .timeout(Duration::from_secs(3))
+            .send();
+        // Read actual selection even on ambiguous transport reply. Later
+        // status and DNS reloads query the selector itself, not cached UI state.
+        let observed = self.current_selection()?;
+        if observed != id || !response.is_ok_and(|r| r.status() == reqwest::StatusCode::NO_CONTENT)
+        {
+            return Err("节点切换未获确认，请核对当前节点后重试".into());
+        }
+        Ok(())
+    }
     /// Keep the user-owned process and ports stable when changing Windows network layers.
     pub fn reload_dns(&self, nodes: &[Node], local_dns: Option<&str>) -> Result<(), String> {
+        let observed = self.current_selection()?;
         let config = profile::build(
             nodes,
-            self.selected_id,
+            observed,
             self.mixed,
             self.clash,
             &self.secret,
@@ -226,7 +391,10 @@ impl RunningCore {
             .json(&serde_json::json!({"path":"","payload":payload}))
             .send()
             .map_err(|_| "核心 DNS 重载失败")?;
-        if response.status() != reqwest::StatusCode::NO_CONTENT || !self.ready() {
+        if response.status() != reqwest::StatusCode::NO_CONTENT
+            || !self.ready()
+            || self.current_selection().ok() != Some(observed)
+        {
             return Err("核心 DNS 重载结果未确认".into());
         }
         Ok(())

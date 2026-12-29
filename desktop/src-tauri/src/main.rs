@@ -2,7 +2,7 @@
 
 use litchi_native::{
     commerce::{self, Checkout, Coupon, Order, PaymentMethod},
-    core::RunningCore,
+    core::{DelayResult, RunningCore},
     credentials,
     panel::{AccountSummary, Catalog, GuestConfig, Panel},
     profile::Node,
@@ -15,10 +15,13 @@ use serde::{Deserialize, Serialize};
 use std::{
     net::{Ipv4Addr, TcpListener},
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 type Shared = Arc<Mutex<Session>>;
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +38,7 @@ struct Session {
     guest_panel: Option<Panel>,
     nodes: Vec<Node>,
     core: Option<RunningCore>,
+    node_probe: Option<Arc<AtomicBool>>,
     proxy: SystemProxy,
     mode: Option<NetworkMode>,
     tun: Option<TunManager>,
@@ -58,6 +62,8 @@ struct LoginResult {
 #[derive(Serialize)]
 struct Status {
     connected: bool,
+    selection: Option<usize>,
+    auto_node: Option<usize>,
     mode: Option<NetworkMode>,
     holding: bool,
     kill_switch: bool,
@@ -88,6 +94,9 @@ impl Session {
         Ok(())
     }
     fn disconnect(&mut self) -> Result<(), String> {
+        if let Some(probe) = &self.node_probe {
+            probe.store(true, Ordering::Relaxed);
+        }
         // Keep protection until privileged TUN teardown and proxy restoration
         // are confirmed; do not close core or guard on an uncertain stop.
         self.stop_tun()?;
@@ -321,6 +330,9 @@ async fn register_account(
     invite_code: Option<String>,
 ) -> Result<LoginResult, String> {
     blocking(state.inner().clone(), move |s| {
+        if s.node_probe.is_some() {
+            return Err("测速尚未结束，请先停止测速".into());
+        }
         if s.core.is_some() {
             return Err("请先断开连接".into());
         }
@@ -443,6 +455,9 @@ async fn login_two_factor(state: State<'_, Shared>, code: String) -> Result<Logi
 #[tauri::command]
 async fn refresh_nodes(state: State<'_, Shared>) -> Result<Vec<Node>, String> {
     blocking(state.inner().clone(), |s| {
+        if s.node_probe.is_some() {
+            return Err("测速尚未结束，请先停止测速".into());
+        }
         if s.core.is_some() {
             return Err("请先断开连接".into());
         }
@@ -550,6 +565,9 @@ struct SubscriptionResetResult {
 #[tauri::command]
 async fn reset_subscription(state: State<'_, Shared>) -> Result<SubscriptionResetResult, String> {
     blocking(state.inner().clone(), |s| {
+        if s.node_probe.is_some() {
+            return Err("测速尚未结束，请先停止测速".into());
+        }
         let panel = s.panel.clone().ok_or("请先登录")?;
         // Disconnect first; if cleanup fails, do not rotate credentials.
         s.disconnect()?;
@@ -757,6 +775,114 @@ fn open_support_link(url: String) -> Result<(), String> {
     commerce::open_https_url(&url)
 }
 #[tauri::command]
+async fn select_node(state: State<'_, Shared>, id: usize) -> Result<(), String> {
+    blocking(state.inner().clone(), move |s| {
+        if s.holding || s.issue.is_some() {
+            return Err("请先处理连接异常".into());
+        }
+        let core = s.core.as_mut().ok_or("请先连接")?;
+        core.select_node(&s.nodes, id)
+    })
+    .await
+}
+#[tauri::command]
+async fn cancel_node_probe(state: State<'_, Shared>) -> Result<(), String> {
+    blocking(state.inner().clone(), |s| {
+        if let Some(probe) = &s.node_probe {
+            probe.store(true, Ordering::Relaxed)
+        }
+        Ok(())
+    })
+    .await
+}
+#[tauri::command]
+async fn test_node_delays(
+    state: State<'_, Shared>,
+    app: tauri::AppHandle,
+    ids: Vec<usize>,
+) -> Result<bool, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (exe, dir, nodes, existing, cancel) = {
+            let mut s = state.lock().map_err(|_| "应用状态损坏，请重启")?;
+            if s.panel.is_none() || s.holding || s.issue.is_some() {
+                return Err("当前连接状态不可测速".into());
+            }
+            if s.node_probe.is_some() {
+                return Err("测速已在进行".into());
+            }
+            if ids.is_empty() || ids.len() > s.nodes.len() {
+                return Err("测速节点无效".into());
+            }
+            let mut seen = std::collections::HashSet::new();
+            let nodes = ids
+                .iter()
+                .map(|id| {
+                    if !seen.insert(*id) {
+                        return Err("重复测速节点".to_owned());
+                    }
+                    s.nodes
+                        .iter()
+                        .find(|n| n.id == *id)
+                        .cloned()
+                        .ok_or("测速节点已不存在".to_owned())
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let cancel = Arc::new(AtomicBool::new(false));
+            s.node_probe = Some(cancel.clone());
+            (
+                s.exe.clone(),
+                s.dir.clone(),
+                nodes,
+                s.core.as_ref().map(|c| c.probe_handle()),
+                cancel,
+            )
+        };
+        struct Clear(Shared, Arc<AtomicBool>);
+        impl Drop for Clear {
+            fn drop(&mut self) {
+                if let Ok(mut s) = self.0.lock() {
+                    if s.node_probe
+                        .as_ref()
+                        .is_some_and(|c| Arc::ptr_eq(c, &self.1))
+                    {
+                        s.node_probe = None
+                    }
+                }
+            }
+        }
+        let _clear = Clear(state, cancel.clone());
+        let mut temporary = None;
+        let probe = if let Some(handle) = existing {
+            handle
+        } else {
+            let core = RunningCore::start_probe(&exe, &dir, &nodes)?;
+            let handle = core.probe_handle();
+            temporary = Some(core);
+            handle
+        };
+        // Bounded batches, progressive actual results; no state mutex held
+        // while the core does network I/O. User may disconnect or cancel.
+        for batch in ids.chunks(5) {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let results = probe.delays_at(batch, "https://www.gstatic.com/generate_204");
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            app.emit("node-delays", results)
+                .map_err(|_| "测速结果通知失败")?;
+        }
+        if let Some(mut core) = temporary {
+            core.stop()?
+        }
+        Ok(!cancel.load(Ordering::Relaxed))
+    })
+    .await
+    .map_err(|_| "测速任务执行失败")?
+}
+#[tauri::command]
 async fn connect(
     state: State<'_, Shared>,
     id: usize,
@@ -764,6 +890,9 @@ async fn connect(
     kill_switch: bool,
 ) -> Result<(), String> {
     blocking(state.inner().clone(), move |s| {
+        if s.node_probe.is_some() {
+            return Err("测速尚未结束，请先停止测速".into());
+        }
         if s.panel.is_none() {
             return Err("请先登录".into());
         }
@@ -806,6 +935,9 @@ async fn disconnect(state: State<'_, Shared>) -> Result<(), String> {
 #[tauri::command]
 async fn logout(state: State<'_, Shared>) -> Result<Option<String>, String> {
     blocking(state.inner().clone(), |s| {
+        if s.node_probe.is_some() {
+            return Err("测速尚未结束，请先停止测速".into());
+        }
         s.disconnect()?;
         credentials::clear_session(&s.dir)?;
         let warning = s
@@ -822,8 +954,19 @@ async fn logout(state: State<'_, Shared>) -> Result<Option<String>, String> {
 #[tauri::command]
 async fn status(state: State<'_, Shared>) -> Result<Status, String> {
     blocking(state.inner().clone(), |s| {
+        let selection = s.core.as_ref().and_then(|c| c.current_selection().ok());
+        let auto_node = if selection == Some(0) {
+            s.core
+                .as_ref()
+                .and_then(|c| c.auto_selection().ok())
+                .filter(|id| *id > 0)
+        } else {
+            None
+        };
         Ok(Status {
             connected: s.core.is_some() && s.mode.is_some() && s.issue.is_none() && !s.holding,
+            selection,
+            auto_node,
             mode: s.mode,
             holding: s.holding,
             kill_switch: s.kill_switch,
@@ -854,6 +997,7 @@ fn main() {
                 guest_panel: None,
                 nodes: vec![],
                 core: None,
+                node_probe: None,
                 proxy,
                 mode: None,
                 tun: None,
@@ -928,6 +1072,9 @@ fn main() {
             knowledge,
             knowledge_detail,
             open_support_link,
+            select_node,
+            cancel_node_probe,
+            test_node_delays,
             connect,
             switch_network,
             disconnect,
@@ -992,6 +1139,7 @@ mod tests {
             guest_panel: None,
             nodes,
             core: Some(core),
+            node_probe: None,
             proxy,
             mode: None,
             tun: None,
@@ -1060,7 +1208,7 @@ mod tests {
                 }
             }
         });
-        let body=serde_json::to_vec(&serde_json::json!({"outbounds":[{"type":"socks","tag":"fixture","server":"127.0.0.1","server_port":socks_port,"version":"5"}]})).unwrap();
+        let body=serde_json::to_vec(&serde_json::json!({"outbounds":[{"type":"socks","tag":"fixture","server":"127.0.0.1","server_port":socks_port,"version":"5"},{"type":"socks","tag":"fixture-2","server":"127.0.0.1","server_port":socks_port,"version":"5"}]})).unwrap();
         let nodes = litchi_native::profile::parse(&body).unwrap();
         let core = RunningCore::start(&exe, dir.path(), &nodes, 1).unwrap();
         let (pid, port) = (core.pid(), core.mixed_port());
@@ -1082,6 +1230,7 @@ mod tests {
             guest_panel: None,
             nodes,
             core: Some(core),
+            node_probe: None,
             proxy: SystemProxy::new(dir.path()),
             mode: None,
             tun: None,
@@ -1100,6 +1249,8 @@ mod tests {
         s.activate(NetworkMode::Tun, true).unwrap();
         assert!(s.tun.as_ref().unwrap().ready() && s.wfp.is_some());
         assert!(!dir.path().join("proxy_snapshot.json").exists());
+        s.core.as_ref().unwrap().select_node(&s.nodes, 2).unwrap();
+        assert_eq!(s.core.as_ref().unwrap().current_selection().unwrap(), 2);
         let c = reqwest::blocking::Client::builder()
             .no_proxy()
             .timeout(Duration::from_secs(10))
@@ -1124,6 +1275,7 @@ mod tests {
             (pid, port)
         );
         s.activate(NetworkMode::System, false).unwrap();
+        assert_eq!(s.core.as_ref().unwrap().current_selection().unwrap(), 2);
         assert!(s.proxy.is_owned(port).unwrap() && s.wfp.is_none() && !s.tun_may_be_active);
         assert_eq!(
             (
