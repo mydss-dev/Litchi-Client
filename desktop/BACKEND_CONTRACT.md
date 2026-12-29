@@ -28,3 +28,7 @@ All paths below use /api/v1. Authentication is the actual Bearer value returned 
 5. Gift card redemption, top-up and other money-affecting paths are verified through isolated backend/DB and UI flows, never by mutating live customer accounts.
 
 These are confirmed client gaps/semantic differences, not evidence of a Rust backend fault. Backend defects should be reproduced and classified separately rather than silently worked around. The complete route DTO/error matrix remains part of P2 before code for each workflow.
+
+## Session restoration and revocation
+
+Native persistence stores only the confirmed Bearer and exact signed API base under current-user Windows DPAPI, never the password. Restoration re-verifies the signed configuration and requires the original base to remain present before sending credentials, then calls authenticated GET /user/checkLogin. The current backend returns HTTP 403 with status=fail and message=未登录或登陆已过期 for invalid/revoked sessions (AuthService::verify_user_bearer); a generic gateway 403 or transport failure is not proof of expiry. On explicit logout, local storage is cleared and the currently authenticated session is identified via GET /user/getActiveSession (is_current), then revoked using POST /user/removeActiveSession with session_id. A failed server revoke is reported as unconfirmed, not as success. Other sessions are untouched.

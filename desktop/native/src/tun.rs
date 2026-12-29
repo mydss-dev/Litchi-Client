@@ -1,5 +1,6 @@
 //! The existing LocalSystem bridge is controlled through authenticated loopback.
 //! The preview never replaces an installed service belonging to the old client.
+use crate::credentials::dpapi;
 use rand::Rng;
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
@@ -15,14 +16,11 @@ use std::{
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, ERROR_BUFFER_OVERFLOW, ERROR_CANCELLED, LocalFree, WAIT_OBJECT_0},
+    Foundation::{CloseHandle, ERROR_BUFFER_OVERFLOW, ERROR_CANCELLED, WAIT_OBJECT_0},
     NetworkManagement::IpHelper::{
         GetAdaptersAddresses, IF_TYPE_SOFTWARE_LOOPBACK, IF_TYPE_TUNNEL, IP_ADAPTER_ADDRESSES_LH,
     },
     Networking::WinSock::{AF_INET, AF_UNSPEC, SOCKADDR_IN, SOCKET_ADDRESS},
-    Security::Cryptography::{
-        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
-    },
     System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
     UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
 };
@@ -45,49 +43,6 @@ struct Status {
 }
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-fn dpapi(data: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
-    let input = CRYPT_INTEGER_BLOB {
-        cbData: data.len().try_into().map_err(|_| "凭据数据过大")?,
-        pbData: data.as_ptr() as *mut u8,
-    };
-    let mut output = CRYPT_INTEGER_BLOB::default();
-    let ok = unsafe {
-        if encrypt {
-            CryptProtectData(
-                &input,
-                null(),
-                null(),
-                null(),
-                null(),
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut output,
-            )
-        } else {
-            CryptUnprotectData(
-                &input,
-                null_mut(),
-                null(),
-                null(),
-                null(),
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut output,
-            )
-        }
-    };
-    if ok == 0 {
-        return Err("Windows DPAPI 凭据保护失败".into());
-    }
-    if output.pbData.is_null() {
-        return Err("Windows DPAPI 返回空数据".into());
-    }
-    let result = unsafe {
-        let bytes = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
-        // The OS owns this allocation.
-        LocalFree(output.pbData.cast());
-        bytes
-    };
-    Ok(result)
 }
 fn service_image() -> Result<Option<PathBuf>, String> {
     let key = match RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(SERVICE_KEY, KEY_READ)

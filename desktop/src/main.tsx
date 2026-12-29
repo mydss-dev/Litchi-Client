@@ -5,7 +5,7 @@ import "./style.css";
 import { AccountPanel, CatalogPanel } from "./account";
 
 type Node = { id: number; name: string; protocol: string };
-type LoginResult = { requires_two_factor: boolean; nodes: Node[]; node_error: string | null };
+type LoginResult = { requires_two_factor: boolean; nodes: Node[]; node_error: string | null; session_error: string | null };
 type NetworkMode = "system" | "tun";
 type Status = { connected: boolean; mode: NetworkMode | null; holding: boolean; kill_switch: boolean; tun_available: boolean; message: string | null };
 const disconnected: Status = {connected:false,mode:null,holding:false,kill_switch:false,tun_available:false,message:null};
@@ -14,6 +14,9 @@ function App() {
   const [nodes, setNodes] = useState<Node[] | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [restoring,setRestoring]=useState(true);
+  const [restoreFailed,setRestoreFailed]=useState(false);
+  const [sessionError,setSessionError]=useState<string|null>(null);
   const [state, setState] = useState<Status>(disconnected);
   const [mode,setMode]=useState<NetworkMode>("system");
   const [killSwitch,setKillSwitch]=useState(false);
@@ -35,6 +38,20 @@ function App() {
     catch(e) { setError(String(e)); try { setState(await invoke<Status>("status")); } catch { /* preserve last known state */ } }
     finally {setBusy(false);}
   }
+  function applyLogin(result:LoginResult) {
+    setNodes(result.nodes);setSelected(result.nodes[0]?.id??null);setNodeError(result.node_error);
+    setSessionError(result.session_error);
+    setRestoreFailed(false);
+  }
+  async function restore() {
+    setRestoring(true);setError("");setRestoreFailed(false);
+    try {
+      const result=await invoke<LoginResult|null>("restore_session");
+      if(result)applyLogin(result);
+    }catch(e){setError(String(e));setRestoreFailed(true);}
+    finally{setRestoring(false);}
+  }
+  useEffect(()=>{void restore()},[]);
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -45,21 +62,22 @@ function App() {
     await operation(async () => {
       const result = await invoke<LoginResult>("login", { email, password });
       if(result.requires_two_factor) setChallenge(true);
-      else {setNodes(result.nodes);setSelected(result.nodes[0]?.id ?? null);setNodeError(result.node_error);}
+      else applyLogin(result);
     });
   }
   async function completeChallenge(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();const form=event.currentTarget;const code=String(new FormData(form).get("code")??"");
-    await operation(async()=>{const result=await invoke<LoginResult>("login_two_factor",{code});setChallenge(false);setNodes(result.nodes);setSelected(result.nodes[0]?.id??null);setNodeError(result.node_error);});
+    await operation(async()=>{const result=await invoke<LoginResult>("login_two_factor",{code});setChallenge(false);applyLogin(result);});
   }
   return <main>
     <header><span className="brand">Litchi</span><span className="preview">Windows 预览</span></header>
-    {nodes === null ? <section className="login card">
+    {restoring?<section className="login card" role="status">正在恢复登录…</section>:nodes === null ? <section className="login card">
       <h1>{challenge?"二次验证":"登录"}</h1>
+      {restoreFailed&&!challenge&&<button className="secondary" disabled={busy} onClick={()=>void restore()}>重试恢复登录</button>}
       {challenge?<form onSubmit={completeChallenge}>
         <label>验证码或恢复码<input name="code" autoComplete="one-time-code" required disabled={busy}/></label>
         <button disabled={busy} type="submit">{busy?"验证中…":"验证"}</button>
-        <button disabled={busy} type="button" className="secondary" onClick={()=>void operation(async()=>{await invoke("logout");setChallenge(false);})}>返回登录</button>
+        <button disabled={busy} type="button" className="secondary" onClick={()=>void operation(async()=>{const warning=await invoke<string|null>("logout");setChallenge(false);setSessionError(warning);})}>返回登录</button>
       </form>:<form onSubmit={login}>
         <label>邮箱<input name="email" autoComplete="username" type="email" required disabled={busy}/></label>
         <label>密码<input name="password" autoComplete="current-password" type="password" required disabled={busy}/></label>
@@ -92,11 +110,12 @@ function App() {
         })}>{busy?"处理中…":state.connected?"断开连接":state.holding?"解除断网保护":state.message?"清理连接":"连接"}</button>
         {nodeError&&<div role="status">{nodeError}</div>}
         <button className="secondary" disabled={busy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const updated=await invoke<Node[]>("refresh_nodes");setNodes(updated);setSelected(updated.find(n=>n.id===selected)?.id??updated[0]?.id??null);setNodeError(null);})}>刷新节点</button>
-        <button className="secondary" disabled={busy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{await invoke("logout");setNodes(null);setSelected(null);})}>退出登录</button>
+        <button className="secondary" disabled={busy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const warning=await invoke<string|null>("logout");setNodes(null);setSelected(null);setSessionError(warning);})}>退出登录</button>
       </div>
       <div className="account-stack"><AccountPanel/><CatalogPanel/></div>
     </section>}
     {(error || state.message) && <div role="alert" className="notice">{error || state.message}</div>}
+    {sessionError&&<div role="status" className="notice">{sessionError}</div>}
   </main>;
 }
 createRoot(document.getElementById("root")!).render(<App/>);

@@ -2,6 +2,7 @@
 
 use litchi_native::{
     core::RunningCore,
+    credentials,
     panel::{AccountSummary, Catalog, Panel},
     profile::Node,
     system_proxy::SystemProxy,
@@ -49,6 +50,7 @@ struct LoginResult {
     requires_two_factor: bool,
     nodes: Vec<Node>,
     node_error: Option<String>,
+    session_error: Option<String>,
 }
 #[derive(Serialize)]
 struct Status {
@@ -248,6 +250,45 @@ async fn blocking<T: Send + 'static>(
     .await
     .map_err(|_| "本地任务执行失败")?
 }
+fn signed_panel() -> Result<Panel, String> {
+    let url = option_env!("LITCHI_CONFIG_URL").unwrap_or("");
+    let key = option_env!("LITCHI_SIGNING_PUBLIC_KEY").unwrap_or("");
+    let previous = option_env!("LITCHI_PREVIOUS_SIGNING_PUBLIC_KEY").unwrap_or("");
+    if url.is_empty() || key.is_empty() {
+        return Err("此预览缺少已签名的面板配置".into());
+    }
+    Panel::fetch_signed(url, &[key, previous])
+}
+
+#[tauri::command]
+async fn restore_session(state: State<'_, Shared>) -> Result<Option<LoginResult>, String> {
+    blocking(state.inner().clone(), |s| {
+        if s.core.is_some() || s.panel.is_some() {
+            return Err("当前已有会话".into());
+        }
+        let Some(saved) = credentials::load_session(&s.dir)? else {
+            return Ok(None);
+        };
+        let mut candidate = signed_panel()?;
+        if !candidate.restore_session(saved)? {
+            credentials::clear_session(&s.dir)?;
+            return Err("保存的会话已失效，请重新登录".into());
+        }
+        let (nodes, node_error) = match candidate.nodes() {
+            Ok(nodes) => (nodes, None),
+            Err(e) => (vec![], Some(e)),
+        };
+        s.nodes = nodes.clone();
+        s.panel = Some(candidate);
+        Ok(Some(LoginResult {
+            requires_two_factor: false,
+            nodes,
+            node_error,
+            session_error: None,
+        }))
+    })
+    .await
+}
 #[tauri::command]
 async fn login(
     state: State<'_, Shared>,
@@ -258,13 +299,8 @@ async fn login(
         if s.core.is_some() {
             return Err("请先断开连接".into());
         }
-        let url = option_env!("LITCHI_CONFIG_URL").unwrap_or("");
-        let key = option_env!("LITCHI_SIGNING_PUBLIC_KEY").unwrap_or("");
-        let previous = option_env!("LITCHI_PREVIOUS_SIGNING_PUBLIC_KEY").unwrap_or("");
-        if url.is_empty() || key.is_empty() {
-            return Err("此预览缺少已签名的面板配置".into());
-        }
-        let mut candidate = Panel::fetch_signed(url, &[key, previous])?;
+        credentials::clear_session(&s.dir)?;
+        let mut candidate = signed_panel()?;
         let requires_two_factor = candidate.login(&email, &password)?;
         let (nodes, node_error) = if requires_two_factor {
             (vec![], None)
@@ -274,12 +310,21 @@ async fn login(
                 Err(e) => (vec![], Some(e)),
             }
         };
+        let session_error = if requires_two_factor {
+            None
+        } else {
+            candidate
+                .saved_session()
+                .and_then(|saved| credentials::save_session(&s.dir, &saved))
+                .err()
+        };
         s.panel = Some(candidate);
         s.nodes = nodes.clone();
         Ok(LoginResult {
             requires_two_factor,
             nodes,
             node_error,
+            session_error,
         })
     })
     .await
@@ -293,11 +338,16 @@ async fn login_two_factor(state: State<'_, Shared>, code: String) -> Result<Logi
             Ok(nodes) => (nodes, None),
             Err(e) => (vec![], Some(e)),
         };
+        let session_error = panel
+            .saved_session()
+            .and_then(|saved| credentials::save_session(&s.dir, &saved))
+            .err();
         s.nodes = nodes.clone();
         Ok(LoginResult {
             requires_two_factor: false,
             nodes,
             node_error,
+            session_error,
         })
     })
     .await
@@ -388,12 +438,17 @@ async fn disconnect(state: State<'_, Shared>) -> Result<(), String> {
     blocking(state.inner().clone(), |s| s.disconnect()).await
 }
 #[tauri::command]
-async fn logout(state: State<'_, Shared>) -> Result<(), String> {
+async fn logout(state: State<'_, Shared>) -> Result<Option<String>, String> {
     blocking(state.inner().clone(), |s| {
         s.disconnect()?;
-        s.panel = None;
+        credentials::clear_session(&s.dir)?;
+        let warning = s
+            .panel
+            .take()
+            .and_then(|panel| panel.revoke_current().err())
+            .map(|err| format!("已退出本机登录，但服务端会话撤销未确认：{err}"));
         s.nodes.clear();
-        Ok(())
+        Ok(warning)
     })
     .await
 }
@@ -457,6 +512,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            restore_session,
             login,
             login_two_factor,
             refresh_nodes,

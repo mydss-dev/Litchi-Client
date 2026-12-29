@@ -60,6 +60,7 @@ fn https(raw: &str) -> Result<Url, String> {
 fn client() -> Result<Client, String> {
     Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .user_agent(concat!("Litchi/", env!("CARGO_PKG_VERSION"), " (Windows)"))
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(15))
         .build()
@@ -211,6 +212,21 @@ fn bearer(value: String) -> Result<String, String> {
         Err("登录未返回有效 Bearer 会话".into())
     }
 }
+/// Serialized only to the current-user DPAPI file; never returned over IPC.
+#[derive(Serialize, Deserialize)]
+pub struct SavedSession {
+    base: String,
+    authorization: String,
+}
+#[derive(Deserialize)]
+struct LoginCheck {
+    is_login: bool,
+}
+#[derive(Deserialize)]
+struct ActiveSession {
+    id: i64,
+    is_current: bool,
+}
 #[derive(Clone)]
 pub struct Panel {
     client: Client,
@@ -315,6 +331,68 @@ impl Panel {
         let result: AuthData = panel_response(res)?;
         self.auth = Some(bearer(result.auth_data)?);
         self.challenge = None;
+        Ok(())
+    }
+    pub fn saved_session(&self) -> Result<SavedSession, String> {
+        Ok(SavedSession {
+            base: self.bases[self.active].clone(),
+            authorization: self.auth.clone().ok_or("请先登录")?,
+        })
+    }
+    /// Reuse the saved bearer only on a still-trusted exact signed endpoint.
+    /// Explicit unauthorized response expires the stored session; network
+    /// failure does not silently log the user out or replay the password.
+    pub fn restore_session(&mut self, saved: SavedSession) -> Result<bool, String> {
+        self.auth = None;
+        self.challenge = None;
+        let Some(active) = self.bases.iter().position(|base| base == &saved.base) else {
+            return Ok(false);
+        };
+        let auth = bearer(saved.authorization)?;
+        self.active = active;
+        let response = self
+            .client
+            .get(self.url("/user/checkLogin"))
+            .header("Authorization", &auth)
+            .send()
+            .map_err(|_| "恢复会话时无法连接后端，请重试")?;
+        // The pinned Rust-Xboard verifier rejects expired/revoked JWTs with
+        // a 403 JSON envelope. Do not confuse a CDN's generic 403 with expiry.
+        if response.status() == reqwest::StatusCode::FORBIDDEN {
+            let body = limited_body(response)?;
+            let result: Value =
+                serde_json::from_slice(&body).map_err(|_| "恢复会话请求被拒绝（HTTP 403）")?;
+            if result["status"] == "fail" && result["message"] == "未登录或登陆已过期" {
+                return Ok(false);
+            }
+            return Err("恢复会话请求被拒绝（HTTP 403）".into());
+        }
+        let check: LoginCheck = panel_response(response)?;
+        if check.is_login {
+            self.auth = Some(auth);
+        }
+        Ok(check.is_login)
+    }
+    pub fn revoke_current(&self) -> Result<(), String> {
+        if self.auth.is_none() {
+            return Ok(());
+        }
+        let sessions: Vec<ActiveSession> = self.authenticated_get("/user/getActiveSession")?;
+        let mut current = sessions.iter().filter(|s| s.is_current);
+        let id = current.next().ok_or("后端未确认当前登录会话")?.id;
+        if current.next().is_some() {
+            return Err("后端返回多个当前会话".into());
+        }
+        let response = self
+            .client
+            .post(self.url("/user/removeActiveSession"))
+            .header("Authorization", self.auth.as_ref().unwrap())
+            .json(&json!({"session_id":id}))
+            .send()
+            .map_err(|_| "无法确认服务端会话退出")?;
+        if !panel_response::<bool>(response)? {
+            return Err("服务端未确认会话退出".into());
+        }
         Ok(())
     }
     pub fn logout(&mut self) {
@@ -530,9 +608,14 @@ mod tests {
             .unwrap();
         // Assert transport first so a TLS failure cannot count as rejected credentials.
         let guest: GuestConfig = panel_response(
-            client.get(format!("{base}/api/v1/guest/comm/config")).send()
-                .expect("Rustls must validate the QA leaf certificate and reach the actual backend"),
-        ).expect("actual guest configuration");
+            client
+                .get(format!("{base}/api/v1/guest/comm/config"))
+                .send()
+                .expect(
+                    "Rustls must validate the QA leaf certificate and reach the actual backend",
+                ),
+        )
+        .expect("actual guest configuration");
         assert_eq!(guest.is_captcha, 0);
         let mut panel = Panel::from_config(
             client,
@@ -543,8 +626,13 @@ mod tests {
         .unwrap();
         assert!(panel.account().is_err());
         assert!(panel.catalog().is_err());
-        let denied = panel.login("litchi-qa@example.org", "wrong-password").unwrap_err();
-        assert!(denied.contains("HTTP"), "expected actual HTTP authentication denial: {denied}");
+        let denied = panel
+            .login("litchi-qa@example.org", "wrong-password")
+            .unwrap_err();
+        assert!(
+            denied.contains("HTTP"),
+            "expected actual HTTP authentication denial: {denied}"
+        );
         assert!(panel.account().is_err());
         assert!(
             !panel
@@ -581,10 +669,38 @@ mod tests {
                 .iter()
                 .any(|n| n.name.contains("Litchi QA node") && n.protocol == "shadowsocks")
         );
+        let saved = panel.saved_session().unwrap();
+        let config =
+            json!({"panel_type":"xboard","api_prefix":"api/v1","api_base_list":[panel.bases[0]]});
+        let mut restored = Panel::from_config(panel.client.clone(), &config).unwrap();
+        assert!(restored.restore_session(saved).unwrap());
+        assert_eq!(restored.account().unwrap().email, "litchi-qa@example.org");
+        let saved = restored.saved_session().unwrap();
+        restored.revoke_current().unwrap();
+        restored.logout();
+        // Server-side revocation, not just clearing local state.
+        assert!(!restored.restore_session(saved).unwrap());
+        assert!(
+            panel.account().is_err(),
+            "earlier bearer must be invalidated"
+        );
         panel.logout();
         assert!(panel.account().is_err());
         assert!(panel.catalog().is_err());
         assert!(panel.nodes().is_err());
+    }
+
+    #[test]
+    fn removed_signed_endpoint_never_receives_saved_bearer() {
+        let mut panel=Panel::from_config(client().unwrap(), &json!({
+            "panel_type":"xboard","api_prefix":"api/v1","api_base_list":["https://current.example.org"]
+        })).unwrap();
+        let old = SavedSession {
+            base: "https://removed.example.org".into(),
+            authorization: "Bearer synthetic".into(),
+        };
+        assert!(!panel.restore_session(old).unwrap());
+        assert!(panel.auth.is_none());
     }
 
     #[test]
