@@ -1,3 +1,4 @@
+import {t,currentLocale} from "./i18n";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 
@@ -6,13 +7,13 @@ type Session={id:string;is_current:boolean;device:string;ip:string;last_used_at:
 type Traffic={u:number;d:number;record_at:number;server_rate:number};
 type Node={id:number;name:string;protocol:string};
 export type ResetResult={confirmed:boolean;nodes:Node[];reset_error:string|null;node_error:string|null};
-const datetime=(v:number|null)=>v===null?"—":new Date(v*1000).toLocaleString("zh-CN",{hour12:false});
-const trafficDate=(v:number)=>new Date(v*1000).toLocaleDateString("zh-CN",{timeZone:"Asia/Shanghai"});
+const datetime=(v:number|null)=>v===null?"—":new Date(v*1000).toLocaleString(currentLocale(),{hour12:false});
+const trafficDate=(v:number)=>new Date(v*1000).toLocaleDateString(currentLocale(),{timeZone:"Asia/Shanghai"});
 function bytes(n:number){
- if(!Number.isFinite(n)||n<0)return "无效";
+ if(!Number.isFinite(n)||n<0)return t("无效");
  const units=["B","KB","MB","GB","TB","PB"];
  let i=0;while(n>=1024&&i<units.length-1){n/=1024;i++}
- return n.toLocaleString("zh-CN",{maximumFractionDigits:2})+" "+units[i];
+ return n.toLocaleString(currentLocale(),{maximumFractionDigits:2})+" "+units[i];
 }
 export function SecurityPanel({visible,networkBusy,onBusy,onResetting,onReset}:{visible:boolean;networkBusy:boolean;onBusy:(v:boolean)=>void;onResetting:(v:boolean)=>void;onReset:(r:ResetResult)=>void}){
  const [reminders,setReminders]=useState<Reminders|null>(null),[sessions,setSessions]=useState<Session[]|null>(null),[traffic,setTraffic]=useState<Traffic[]|null>(null);
@@ -35,30 +36,30 @@ export function SecurityPanel({visible,networkBusy,onBusy,onResetting,onReset}:{
  const valid=old.length>0&&[...password].length>=8&&new TextEncoder().encode(password).length<=128&&password===repeat;
  const trafficTotal=traffic?.reduce((s,r)=>s+r.u+r.d,0);
  return <section hidden={!visible} className="commerce-view">
- <div className="section-head"><h1>账户与安全</h1><button className="secondary compact" disabled={busy||loading} onClick={()=>void load()}>{loading?"刷新中…":"刷新"}</button></div>
- {notice&&<p role="status" className="commerce-notice">{notice}</p>}{error&&<p role="alert" className="inline-error">{error}</p>}
+ <div className="section-head"><h1>{t("账户与安全")}</h1><button className="secondary compact" disabled={busy||loading} onClick={()=>void load()}>{loading?t("刷新中…"):t("刷新")}</button></div>
+ {notice&&<p role="status" className="commerce-notice">{t(notice)}</p>}{error&&<p role="alert" className="inline-error">{t(error)}</p>}
  <div className="commerce-grid">
  <div className="commerce-column">
- <section className="card commerce-column"><h2>邮件提醒</h2>{fieldError("reminders")}
- {reminders?<>{(["remind_expire","remind_traffic"] as const).map(field=><label className="toggle-row" key={field}><span>{field==="remind_expire"?"套餐到期提醒":"流量使用提醒"}</span><input role="switch" type="checkbox" checked={reminders[field]} disabled={busy||loading||!!readErrors.reminders} onChange={e=>{const enabled=e.target.checked;void run(async()=>{await invoke("update_reminder",{field,enabled});setNotice("提醒已更新");await load()})}}/></label>)}</>:<p role="status">{loading?"读取提醒设置…":"未能读取提醒设置"}</p>}</section>
- <section className="card commerce-column"><h2>修改密码</h2>
- <label>当前密码<input type="password" value={old} disabled={busy} onChange={e=>setOld(e.target.value)} autoComplete="current-password"/></label>
- <label>新密码<input type="password" value={password} disabled={busy} onChange={e=>setPassword(e.target.value)} autoComplete="new-password" placeholder="至少8个字符"/></label>
- <label>确认新密码<input type="password" value={repeat} disabled={busy} onChange={e=>setRepeat(e.target.value)} autoComplete="new-password"/></label>
- {repeat&&repeat!==password&&<p role="alert">两次密码不一致</p>}
- <p className="muted">修改后其他登录会话将失效，当前会话保留。</p>
- <button disabled={busy||!valid} onClick={()=>void run(async()=>{try{await invoke("change_password",{old,newPassword:password});setNotice("密码已修改，其他会话已撤销");await load()}finally{setOld("");setPassword("");setRepeat("")}})}>修改密码</button></section>
- <section className="card commerce-column"><h2>订阅安全</h2>
- {confirm==="reset"?<><p>重置会断开本机连接、重新生成订阅凭据。旧订阅链接将失效；旧节点凭据在节点同步后失效，其他设备需要重新获取订阅。</p><div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setConfirm(null)}>取消</button><button disabled={busy||networkBusy} onClick={()=>void run(async()=>{setConfirm(null);onResetting(true);try{const result=await invoke<ResetResult>("reset_subscription");onReset(result);if(result.confirmed)setNotice("订阅已重置"+(result.node_error?"；节点刷新失败，请到连接页重新刷新":"，节点已刷新"));else setError("重置未确认："+(result.reset_error??"未知错误")+"，已尝试重新获取节点，请勿重复提交。")}finally{onResetting(false)}})}>确认重置</button></div></>:<button className="secondary" disabled={busy||networkBusy} onClick={()=>setConfirm("reset")}>重置订阅</button>}
+ <section className="card commerce-column"><h2>{t("邮件提醒")}</h2>{fieldError("reminders")}
+ {reminders?<>{(["remind_expire","remind_traffic"] as const).map(field=><label className="toggle-row" key={field}><span>{field==="remind_expire"?t("套餐到期提醒"):t("流量使用提醒")}</span><input role="switch" type="checkbox" checked={reminders[field]} disabled={busy||loading||!!readErrors.reminders} onChange={e=>{const enabled=e.target.checked;void run(async()=>{await invoke("update_reminder",{field,enabled});setNotice(t("提醒已更新"));await load()})}}/></label>)}</>:<p role="status">{loading?t("读取提醒设置…"):t("未能读取提醒设置")}</p>}</section>
+ <section className="card commerce-column"><h2>{t("修改密码")}</h2>
+ <label>{t("当前密码")}<input type="password" value={old} disabled={busy} onChange={e=>setOld(e.target.value)} autoComplete="current-password"/></label>
+ <label>{t("新密码")}<input type="password" value={password} disabled={busy} onChange={e=>setPassword(e.target.value)} autoComplete="new-password" placeholder={t("至少8个字符")}/></label>
+ <label>{t("确认新密码")}<input type="password" value={repeat} disabled={busy} onChange={e=>setRepeat(e.target.value)} autoComplete="new-password"/></label>
+ {repeat&&repeat!==password&&<p role="alert">{t("两次密码不一致")}</p>}
+ <p className="muted">{t("修改后其他登录会话将失效，当前会话保留。")}</p>
+ <button disabled={busy||!valid} onClick={()=>void run(async()=>{try{await invoke("change_password",{old,newPassword:password});setNotice(t("密码已修改，其他会话已撤销"));await load()}finally{setOld("");setPassword("");setRepeat("")}})}>{t("修改密码")}</button></section>
+ <section className="card commerce-column"><h2>{t("订阅安全")}</h2>
+ {confirm==="reset"?<><p>{t("重置会断开本机连接、重新生成订阅凭据。旧订阅链接将失效；旧节点凭据在节点同步后失效，其他设备需要重新获取订阅。")}</p><div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setConfirm(null)}>{t("取消")}</button><button disabled={busy||networkBusy} onClick={()=>void run(async()=>{setConfirm(null);onResetting(true);try{const result=await invoke<ResetResult>("reset_subscription");onReset(result);if(result.confirmed)setNotice(t("订阅已重置")+(result.node_error?t("；节点刷新失败，请到连接页重新刷新"):t("，节点已刷新")));else setError(t("重置未确认：")+(result.reset_error??t("未知错误"))+t("，已尝试重新获取节点，请勿重复提交。"))}finally{onResetting(false)}})}>{t("确认重置")}</button></div></>:<button className="secondary" disabled={busy||networkBusy} onClick={()=>setConfirm("reset")}>{t("重置订阅")}</button>}
  </section></div>
  <div className="commerce-column">
- <section className="card commerce-column"><h2>登录会话</h2>{fieldError("sessions")}
- {sessions?.map(s=><div key={s.id} className="catalog-item"><div className="section-head"><strong>{s.device}</strong>{s.is_current&&<span className="muted">当前会话</span>}</div><p>{s.ip}</p><p>登录 {datetime(s.created_at)}</p><p>最后活动 {datetime(s.last_used_at)}</p>
- {!s.is_current&&(confirm===s.id?<div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setConfirm(null)}>取消</button><button disabled={busy||!!readErrors.sessions} onClick={()=>void run(async()=>{setConfirm(null);await invoke("revoke_other_session",{id:s.id});setNotice("会话已撤销");await load()})}>确认撤销</button></div>:<button className="secondary" disabled={busy||loading||!!readErrors.sessions} onClick={()=>setConfirm(s.id)}>撤销会话</button>)}</div>)}
- {!sessions&&<p role="status">{loading?"读取登录会话…":"未能读取登录会话"}</p>}</section>
- <section className="card commerce-column"><h2>本月流量记录</h2>{fieldError("traffic")}
- {traffic&&<><p className="muted">已返回 {traffic.length} 条 · 计费流量 {bytes(trafficTotal??0)}{traffic.length===500?"（达到后端500条上限）":""}</p>
- {traffic.length===0?<p className="muted">本月暂无记录</p>:<div className="traffic-table"><table><thead><tr><th>日期</th><th>计费上传</th><th>计费下载</th><th>倍率</th></tr></thead><tbody>{traffic.map((row,i)=><tr key={i}><td>{trafficDate(row.record_at)}</td><td>{bytes(row.u)}</td><td>{bytes(row.d)}</td><td>{row.server_rate}×</td></tr>)}</tbody></table></div>}</>}
- {!traffic&&<p role="status">{loading?"读取流量记录…":"未能读取流量记录"}</p>}</section></div>
+ <section className="card commerce-column"><h2>{t("登录会话")}</h2>{fieldError("sessions")}
+ {sessions?.map(s=><div key={s.id} className="catalog-item"><div className="section-head"><strong>{s.device}</strong>{s.is_current&&<span className="muted">{t("当前会话")}</span>}</div><p>{s.ip}</p><p>{t("登录 ")}{datetime(s.created_at)}</p><p>{t("最后活动 ")}{datetime(s.last_used_at)}</p>
+ {!s.is_current&&(confirm===s.id?<div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setConfirm(null)}>{t("取消")}</button><button disabled={busy||!!readErrors.sessions} onClick={()=>void run(async()=>{setConfirm(null);await invoke("revoke_other_session",{id:s.id});setNotice(t("会话已撤销"));await load()})}>{t("确认撤销")}</button></div>:<button className="secondary" disabled={busy||loading||!!readErrors.sessions} onClick={()=>setConfirm(s.id)}>{t("撤销会话")}</button>)}</div>)}
+ {!sessions&&<p role="status">{loading?t("读取登录会话…"):t("未能读取登录会话")}</p>}</section>
+ <section className="card commerce-column"><h2>{t("本月流量记录")}</h2>{fieldError("traffic")}
+ {traffic&&<><p className="muted">{t("已返回 ")}{traffic.length}{t(" 条 · 计费流量 ")}{bytes(trafficTotal??0)}{traffic.length===500?t("（达到后端500条上限）"):""}</p>
+ {traffic.length===0?<p className="muted">{t("本月暂无记录")}</p>:<div className="traffic-table"><table><thead><tr><th>{t("日期")}</th><th>{t("计费上传")}</th><th>{t("计费下载")}</th><th>{t("倍率")}</th></tr></thead><tbody>{traffic.map((row,i)=><tr key={i}><td>{trafficDate(row.record_at)}</td><td>{bytes(row.u)}</td><td>{bytes(row.d)}</td><td>{row.server_rate}×</td></tr>)}</tbody></table></div>}</>}
+ {!traffic&&<p role="status">{loading?t("读取流量记录…"):t("未能读取流量记录")}</p>}</section></div>
  </div></section>
 }

@@ -1,9 +1,10 @@
+import {t,type LanguagePreference} from "./i18n";
 import {useEffect,useRef,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 export type ThemeMode="system"|"light"|"dark";
 type Startup={enabled:boolean;silent:boolean};
 type About={app_version:string;core_version:string|null;core_error:string|null};
-type Props={visible:boolean;theme:ThemeMode;silentStart:boolean;trayAvailable:boolean;mixedPort:number|null;networkMode:"system"|"tun";networkBusy:boolean;onChanged:()=>void};
+type Props={visible:boolean;theme:ThemeMode;language:LanguagePreference;silentStart:boolean;trayAvailable:boolean;mixedPort:number|null;networkMode:"system"|"tun";networkBusy:boolean;onChanged:()=>void};
 export function DesktopSettings(p:Props) {
   const [startup,setStartup]=useState<Startup|null>(null),[about,setAbout]=useState<About|null>(null);
   const [startupError,setStartupError]=useState(""),[aboutError,setAboutError]=useState("");
@@ -30,29 +31,30 @@ export function DesktopSettings(p:Props) {
   const silent=startup?.enabled?startup.silent:p.silentStart;
   function changeStartup(enabled:boolean,wantsSilent:boolean){
     void run("startup",async()=>{
-      try{setStartup(await invoke<Startup>("set_startup",{enabled,silent:wantsSilent}));setResult({text:"启动设置已保存",error:false});}
+      try{setStartup(await invoke<Startup>("set_startup",{enabled,silent:wantsSilent}));setResult({text:t("启动设置已保存"),error:false});}
       catch(e){await refreshStartup();throw e;}
     });
   }
   return <section className="settings-view" hidden={!p.visible}>
-    <h1>设置</h1>
-    <section className="card settings-card"><h2>系统</h2>
-      <label className="setting-row"><span>开机启动</span><input type="checkbox" role="switch" checked={startup?.enabled===true} disabled={!startup||pending.has("startup")} onChange={e=>changeStartup(e.target.checked,silent)}/></label>
-      <label className="setting-row"><span>静默启动</span><input type="checkbox" role="switch" checked={silent} disabled={!startup||pending.has("startup")||(!p.trayAvailable&&!silent)} onChange={e=>changeStartup(startup?.enabled===true,e.target.checked)}/></label>
-      {startupError&&<div className="setting-error"><span role="alert">{startupError}</span><button className="secondary compact" onClick={()=>void refreshStartup()}>重试</button></div>}
-      {!p.trayAvailable&&<span className="muted">系统托盘不可用，静默启动不会隐藏窗口。</span>}
+    <h1>{t("设置")}</h1>
+    <section className="card settings-card"><h2>{t("系统")}</h2>
+      <label className="setting-row"><span>{t("开机启动")}</span><input type="checkbox" role="switch" checked={startup?.enabled===true} disabled={!startup||pending.has("startup")} onChange={e=>changeStartup(e.target.checked,silent)}/></label>
+      <label className="setting-row"><span>{t("静默启动")}</span><input type="checkbox" role="switch" checked={silent} disabled={!startup||pending.has("startup")||(!p.trayAvailable&&!silent)} onChange={e=>changeStartup(startup?.enabled===true,e.target.checked)}/></label>
+      {startupError&&<div className="setting-error"><span role="alert">{t(startupError)}</span><button className="secondary compact" onClick={()=>void refreshStartup()}>{t("重试")}</button></div>}
+      {!p.trayAvailable&&<span className="muted">{t("系统托盘不可用，静默启动不会隐藏窗口。")}</span>}
     </section>
-    <section className="card settings-card"><h2>外观</h2>
-      <label className="setting-row"><span>主题</span><select value={p.theme} disabled={pending.has("theme")} onChange={e=>{const theme=e.target.value as ThemeMode;void run("theme",async()=>{await invoke("set_theme",{theme});setResult({text:"主题已保存",error:false});});}}><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+    <section className="card settings-card"><h2>{t("外观")}</h2>
+      <label className="setting-row"><span>{t("主题")}</span><select aria-label={t("主题")} value={p.theme} disabled={pending.has("theme")} onChange={e=>{const theme=e.target.value as ThemeMode;void run("theme",async()=>{await invoke("set_theme",{theme});setResult({text:t("主题已保存"),error:false});});}}><option value="system">{t("跟随系统")}</option><option value="light">{t("浅色")}</option><option value="dark">{t("深色")}</option></select></label>
+      <label className="setting-row"><span>{t("语言")}</span><select aria-label={t("语言")} value={p.language} disabled={pending.has("language")} onChange={e=>{const language=e.target.value as LanguagePreference;void run("language",async()=>{await invoke("set_language",{language});setResult({text:"语言已保存",error:false});});}}><option value="system">{t("跟随系统")}</option><option value="zh_CN">简体中文</option><option value="zh_TW">繁體中文</option><option value="en">English</option></select></label>
     </section>
-    <section className="card settings-card"><h2>网络诊断</h2>
-      <dl className="data-grid"><div><dt>连接模式</dt><dd>{p.networkMode==="tun"?"TUN":"系统代理"}</dd></div><div><dt>本地代理端口</dt><dd>{p.mixedPort===null?"未连接":p.mixedPort}{p.mixedPort!==null&&p.mixedPort!==7890&&<small className="muted">（备用端口）</small>}</dd></div></dl>
-      <div className="setting-row"><span>系统代理修复</span><button className="secondary compact" disabled={p.networkBusy||pending.has("repair")} onClick={()=>void run("repair",async()=>{const text=await invoke<string>("repair_owned_proxy");setResult({text,error:false});})}>{pending.has("repair")?"检查中…":"检查并修复"}</button></div>
+    <section className="card settings-card"><h2>{t("网络诊断")}</h2>
+      <dl className="data-grid"><div><dt>{t("连接模式")}</dt><dd>{p.networkMode==="tun"?"TUN":t("系统代理")}</dd></div><div><dt>{t("本地代理端口")}</dt><dd>{p.mixedPort===null?t("未连接"):p.mixedPort}{p.mixedPort!==null&&p.mixedPort!==7890&&<small className="muted">{t("（备用端口）")}</small>}</dd></div></dl>
+      <div className="setting-row"><span>{t("系统代理修复")}</span><button className="secondary compact" disabled={p.networkBusy||pending.has("repair")} onClick={()=>void run("repair",async()=>{const text=await invoke<string>("repair_owned_proxy");setResult({text,error:false});})}>{pending.has("repair")?t("检查中…"):t("检查并修复")}</button></div>
     </section>
-    <section className="card settings-card"><h2>关于</h2>
-      <dl className="data-grid"><div><dt>应用版本</dt><dd>{about?.app_version??"—"}</dd></div><div><dt>核心版本</dt><dd>{about?.core_version??"—"}</dd></div></dl>
-      {(aboutError||about?.core_error)&&<div className="setting-error"><span role="alert">{aboutError||about?.core_error}</span><button className="secondary compact" onClick={()=>void refreshAbout()}>重试</button></div>}
+    <section className="card settings-card"><h2>{t("关于")}</h2>
+      <dl className="data-grid"><div><dt>{t("应用版本")}</dt><dd>{about?.app_version??"—"}</dd></div><div><dt>{t("核心版本")}</dt><dd>{about?.core_version??"—"}</dd></div></dl>
+      {(aboutError||about?.core_error)&&<div className="setting-error"><span role="alert">{aboutError||about?.core_error}</span><button className="secondary compact" onClick={()=>void refreshAbout()}>{t("重试")}</button></div>}
     </section>
-    {result&&<div className={"settings-toast "+(result.error?"error":"success")} role={result.error?"alert":"status"}>{result.text}<button type="button" className="toast-close" aria-label="关闭通知" onClick={()=>setResult(null)}>×</button></div>}
+    {result&&<div className={"settings-toast "+(result.error?"error":"success")} role={result.error?"alert":"status"}>{t(result.text)}<button type="button" className="toast-close" aria-label={t("关闭通知")} onClick={()=>setResult(null)}>×</button></div>}
   </section>;
 }

@@ -14,7 +14,7 @@ OUT = ROOT / "qa" / "visual-output"
 OUT.mkdir(exist_ok=True)
 SCRIPT = r"""
 (() => {
- let prefs={network_mode:"system",proxy_mode:"rule",dns_mode:"system",kill_switch:true,theme:"system",silent_start:false};
+ let prefs={network_mode:"system",proxy_mode:"rule",dns_mode:"system",kill_switch:true,theme:"system",language:"zh_CN",silent_start:false};
  let start={enabled:false,silent:false};
  const nodes=[{id:1,name:"香港 02 · 高速线路",protocol:"vless"},{id:2,name:"日本 01",protocol:"shadowsocks"},{id:3,name:"美国 · 测试长名称用于检查节点列表宽度",protocol:"trojan"}];
  const now=Math.floor(Date.now()/1000);
@@ -31,6 +31,8 @@ SCRIPT = r"""
     case "set_startup":start=args;prefs.silent_start=args.silent;return start;
     case "about":return {app_version:"0.1.0",core_version:"1.13.13",core_error:null};
     case "set_theme":prefs={...prefs,theme:args.theme};return;
+    case "set_language":prefs={...prefs,language:args.language};return;
+    case "set_tray_locale":return;
     case "repair_owned_proxy":return "系统代理配置正常";
     case "catalog":return {currency,plans:[plan]};
     case "orders":return [];
@@ -111,6 +113,22 @@ def main():
                 geometry(page,f"notices {w}")
                 page.get_by_role("button",name="使用帮助",exact=True).click()
                 geometry(page,f"knowledge {w}")
+                page.get_by_role("button",name="设置",exact=True).click()
+                page.get_by_label("语言",exact=True).select_option("en")
+                page.wait_for_function("document.documentElement.lang === 'en-US'")
+                page.get_by_role("heading",name="Settings",exact=True).wait_for()
+                geometry(page,f"English settings {w}")
+                page.screenshot(path=str(OUT/f"english-settings-{w}.png"))
+                for title in ["Connect","Plans & orders","Benefits & referrals","Account & security","Help & tickets"]:
+                    page.get_by_role("button",name=title,exact=True).click()
+                    page.wait_for_timeout(200)
+                    geometry(page,f"English {title} {w}")
+                page.get_by_role("button",name="Settings",exact=True).click()
+                page.get_by_label("Language",exact=True).select_option("zh_TW")
+                page.wait_for_function("document.documentElement.lang === 'zh-TW'")
+                page.get_by_role("heading",name="設定",exact=True).wait_for()
+                geometry(page,f"Traditional settings {w}")
+                page.screenshot(path=str(OUT/f"traditional-settings-{w}.png"))
                 assert not errors, errors
                 page.close()
             browser.close()

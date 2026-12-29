@@ -1,0 +1,1554 @@
+{
+  "TUN 网络配置正常": [
+    "TUN network is configured correctly.",
+    "TUN 網路設定正常。"
+  ],
+  "TUN 防泄漏保护": [
+    "TUN leak protection",
+    "TUN 防洩漏保護"
+  ],
+  "TUN 需要安全安装后才可用，请选择系统代理": [
+    "TUN requires a safe installation. Choose system proxy.",
+    "TUN 需安全安裝後才可用，請選擇系統代理。"
+  ],
+  "Windows 预览": [
+    "Windows preview",
+    "Windows 預覽"
+  ],
+  "一次性": [
+    "One-time",
+    "一次性"
+  ],
+  "三年付": [
+    "Every 3 years",
+    "三年付"
+  ],
+  "上一页": [
+    "Previous",
+    "上一頁"
+  ],
+  "上传": [
+    "Upload",
+    "上傳"
+  ],
+  "下一页": [
+    "Next",
+    "下一頁"
+  ],
+  "下次重置": [
+    "Next reset",
+    "下次重置"
+  ],
+  "下载": [
+    "Download",
+    "下載"
+  ],
+  "不限": [
+    "Unlimited",
+    "不限"
+  ],
+  "两年付": [
+    "Every 2 years",
+    "兩年付"
+  ],
+  "两次密码不一致": [
+    "The passwords do not match",
+    "兩次密碼不一致"
+  ],
+  "两次输入的密码不一致": [
+    "Passwords do not match",
+    "兩次輸入的密碼不一致"
+  ],
+  "个节点": [
+    "nodes",
+    "個節點"
+  ],
+  "中级": [
+    "Medium",
+    "中級"
+  ],
+  "主导航": [
+    "Main navigation",
+    "主導航"
+  ],
+  "主题": [
+    "Theme",
+    "主題"
+  ],
+  "主题已保存": [
+    "Theme saved",
+    "主題已儲存"
+  ],
+  "二次验证": [
+    "Two-factor authentication",
+    "二次驗證"
+  ],
+  "仅保护使用系统代理的应用": [
+    "Protects only apps that use the system proxy",
+    "僅保護使用系統代理的應用"
+  ],
+  "仅支持5 MB以内的PNG、JPEG、GIF、WebP": [
+    "PNG, JPEG, GIF or WebP up to 5 MB",
+    "僅支援5 MB以內的PNG、JPEG、GIF、WebP"
+  ],
+  "付款二维码": [
+    "Payment QR code",
+    "付款二維碼"
+  ],
+  "付款码已生成，等待支付。": [
+    "Payment code ready. Awaiting payment.",
+    "付款碼已生成，等待支付。"
+  ],
+  "代理模式": [
+    "Proxy mode",
+    "代理模式"
+  ],
+  "代理模式切换未获确认": [
+    "Routing mode change unconfirmed",
+    "代理模式切換未確認"
+  ],
+  "优先级": [
+    "Priority",
+    "優先級"
+  ],
+  "优惠减免": [
+    "Discount",
+    "優惠折抵"
+  ],
+  "优惠券金额无效": [
+    "Invalid coupon amount",
+    "優惠券金額無效"
+  ],
+  "优惠券（选填）": [
+    "Coupon (optional)",
+    "優惠券（選填）"
+  ],
+  "优惠金额已更新，请重新确认": [
+    "Discount changed. Confirm again.",
+    "優惠金額已更新，請重新確認"
+  ],
+  "会员减免": [
+    "Member discount",
+    "會員減免"
+  ],
+  "会话已撤销": [
+    "Session revoked",
+    "會話已撤銷"
+  ],
+  "会话未能刷新：": [
+    "Could not refresh conversation:",
+    "會話未能重新整理："
+  ],
+  "低级": [
+    "Low",
+    "低階"
+  ],
+  "余额": [
+    "Balance",
+    "餘額"
+  ],
+  "余额充值": [
+    "Balance top-up",
+    "餘額充值"
+  ],
+  "余额抵扣": [
+    "Balance credit",
+    "餘額抵扣"
+  ],
+  "佣金转入账户余额？": [
+    "in commission to your balance?",
+    "佣金轉入賬戶餘額？"
+  ],
+  "使用帮助": [
+    "Knowledge base",
+    "使用幫助"
+  ],
+  "修改后其他登录会话将失效，当前会话保留。": [
+    "Other login sessions will be revoked. This session stays signed in.",
+    "修改後其他登入會話將失效，當前會話保留。"
+  ],
+  "修改密码": [
+    "Change password",
+    "修改密碼"
+  ],
+  "倍率": [
+    "Multiplier",
+    "倍率"
+  ],
+  "停止测速": [
+    "Stop tests",
+    "停止測速"
+  ],
+  "充值": [
+    "Recharge",
+    "儲值"
+  ],
+  "充值订单已创建": [
+    "Top-up order created",
+    "充值訂單已建立"
+  ],
+  "充值金额（": [
+    "Top-up amount (",
+    "充值金額（"
+  ],
+  "兑换成功": [
+    "Redeemed successfully",
+    "兌換成功"
+  ],
+  "兑换码": [
+    "Code",
+    "兌換碼"
+  ],
+  "全局": [
+    "Global",
+    "全域"
+  ],
+  "全部协议": [
+    "All protocols",
+    "全部協議"
+  ],
+  "全部测速": [
+    "Test all",
+    "全部測速"
+  ],
+  "公告": [
+    "Announcements",
+    "公告"
+  ],
+  "关于": [
+    "About",
+    "關於"
+  ],
+  "关闭": [
+    "Close",
+    "關閉"
+  ],
+  "关闭工单": [
+    "Close ticket",
+    "關閉工單"
+  ],
+  "关闭通知": [
+    "Dismiss notification",
+    "關閉通知"
+  ],
+  "具体权益以到账结果为准。": [
+    "The redemption result determines the actual benefits.",
+    "具體權益以到賬結果為準。"
+  ],
+  "内容 *": [
+    "Message *",
+    "內容 *"
+  ],
+  "划转到余额": [
+    "Transfer to balance",
+    "劃轉到餘額"
+  ],
+  "划转成功": [
+    "Transfer completed",
+    "劃轉成功"
+  ],
+  "划转金额（": [
+    "Transfer amount (",
+    "劃轉金額（"
+  ],
+  "创建充值订单": [
+    "Create top-up order",
+    "建立充值訂單"
+  ],
+  "创建订单时后端核算优惠和余额，付款前核对实际应付金额。": [
+    "Discounts and balance are calculated by the server. Review the final amount before paying.",
+    "建立訂單時後端核算優惠和餘額，付款前核對實際應付金額。"
+  ],
+  "创建账户": [
+    "Create account",
+    "建立帳戶"
+  ],
+  "到期时间": [
+    "Expiry time",
+    "到期時間"
+  ],
+  "刷新": [
+    "Refresh",
+    "重新整理"
+  ],
+  "刷新中…": [
+    "Refreshing…",
+    "重新整理中…"
+  ],
+  "刷新节点": [
+    "Refresh nodes",
+    "重新整理節點"
+  ],
+  "前往官网": [
+    "Open website:",
+    "前往官網："
+  ],
+  "前往支付": [
+    "Pay now",
+    "前往支付"
+  ],
+  "加载图片…": [
+    "Loading image…",
+    "載入圖片…"
+  ],
+  "半年付": [
+    "Every 6 months",
+    "半年付"
+  ],
+  "发送回复": [
+    "Send reply",
+    "傳送回覆"
+  ],
+  "发送验证码": [
+    "Send code",
+    "傳送驗證碼"
+  ],
+  "取消": [
+    "Cancel",
+    "取消"
+  ],
+  "取消订单": [
+    "Cancel order",
+    "取消訂單"
+  ],
+  "可注册邮箱后缀：": [
+    "Allowed email domains:",
+    "可註冊郵箱字尾："
+  ],
+  "可用佣金": [
+    "Available commission",
+    "可用佣金"
+  ],
+  "可购买套餐": [
+    "Available plans",
+    "可購買套餐"
+  ],
+  "后端已开启人机验证。此预览暂不能在桌面完成该验证。": [
+    "Human verification is required. This desktop preview cannot complete it yet.",
+    "後端已開啟人機驗證。此預覽暫不能在桌面完成該驗證。"
+  ],
+  "启动设置已保存": [
+    "Startup settings saved",
+    "啟動設定已儲存"
+  ],
+  "启动项已指向其他程序或安装路径，未修改": [
+    "Startup entry points to another executable or install path. Left unchanged.",
+    "啟動項目指向其他程式或安裝路徑，未變更。"
+  ],
+  "周期": [
+    "Billing period",
+    "週期"
+  ],
+  "回复内容": [
+    "Reply",
+    "回覆內容"
+  ],
+  "回复已发送": [
+    "Reply sent",
+    "回覆已傳送"
+  ],
+  "图片加载失败，重试": [
+    "Image failed to load. Retry.",
+    "圖片載入失敗，重試"
+  ],
+  "图片响应异常": [
+    "Invalid image response",
+    "圖片響應異常"
+  ],
+  "图片读取失败": [
+    "Could not read image",
+    "圖片讀取失敗"
+  ],
+  "处理中…": [
+    "Working…",
+    "處理中…"
+  ],
+  "复制": [
+    "Copy",
+    "複製"
+  ],
+  "复制失败，请选中文本手动复制": [
+    "Copy failed. Select and copy the text manually.",
+    "複製失敗，請選中文字手動複製"
+  ],
+  "复制邀请链接": [
+    "Copy referral link",
+    "複製邀請連結"
+  ],
+  "外观": [
+    "Appearance",
+    "外觀"
+  ],
+  "天": [
+    "days",
+    "天"
+  ],
+  "失败": [
+    "Failed",
+    "失敗"
+  ],
+  "套餐与订单": [
+    "Plans & orders",
+    "套餐與訂單"
+  ],
+  "套餐到期提醒": [
+    "Plan expiration reminder",
+    "套餐到期提醒"
+  ],
+  "套餐已下架": [
+    "Plan unavailable",
+    "套餐已下架"
+  ],
+  "套餐有效期": [
+    "Plan validity",
+    "套餐有效期"
+  ],
+  "套餐权益": [
+    "Plan benefits",
+    "套餐權益"
+  ],
+  "季付": [
+    "Quarterly",
+    "季付"
+  ],
+  "实际应付": [
+    "Amount due",
+    "實際應付"
+  ],
+  "客服": [
+    "Support",
+    "客服"
+  ],
+  "密码": [
+    "Password",
+    "密碼"
+  ],
+  "密码已修改，其他会话已撤销": [
+    "Password changed; other sessions revoked",
+    "密碼已修改，其他會話已撤銷"
+  ],
+  "密码已重置，请使用新密码登录。": [
+    "Password reset. Sign in with your new password.",
+    "密碼已重置，請使用新密碼登入。"
+  ],
+  "密码至少8个字符，且不超过128字节": [
+    "Use at least 8 characters and no more than 128 bytes.",
+    "密碼至少8個字元，且不超過128位元組"
+  ],
+  "将": [
+    "Transfer",
+    "將"
+  ],
+  "工单": [
+    "Tickets",
+    "工單"
+  ],
+  "工单列表": [
+    "Tickets",
+    "工單列表"
+  ],
+  "工单图片": [
+    "Ticket image",
+    "工單圖片"
+  ],
+  "工单已关闭": [
+    "Ticket closed",
+    "工單已關閉"
+  ],
+  "工单已创建": [
+    "Ticket created",
+    "工單已建立"
+  ],
+  "工单附件": [
+    "Ticket attachments",
+    "工單附件"
+  ],
+  "工单附件原图": [
+    "Original ticket image",
+    "工單附件原圖"
+  ],
+  "已关闭": [
+    "Closed",
+    "已關閉"
+  ],
+  "已取消": [
+    "Cancelled",
+    "已取消"
+  ],
+  "已回复": [
+    "Replied",
+    "已回覆"
+  ],
+  "已复制": [
+    "Copied",
+    "已複製"
+  ],
+  "已完成": [
+    "Completed",
+    "已完成"
+  ],
+  "已应用": [
+    "Applied",
+    "已應用"
+  ],
+  "已折抵": [
+    "Discounted",
+    "已折抵"
+  ],
+  "已有未关闭工单": [
+    "An open ticket already exists",
+    "已有未關閉工單"
+  ],
+  "已用流量": [
+    "Data used",
+    "已用流量"
+  ],
+  "已返回": [
+    "Returned",
+    "已返回"
+  ],
+  "已连接": [
+    "Connected",
+    "已連線"
+  ],
+  "已邀请": [
+    "Referrals",
+    "已邀請"
+  ],
+  "帮助与工单": [
+    "Help & tickets",
+    "幫助與工單"
+  ],
+  "年付": [
+    "Yearly",
+    "年付"
+  ],
+  "应用正在退出": [
+    "App is closing",
+    "應用程式正在結束"
+  ],
+  "应用版本": [
+    "App version",
+    "應用程式版本"
+  ],
+  "开机启动": [
+    "Launch at startup",
+    "開機啟動"
+  ],
+  "开通中": [
+    "Activating",
+    "開通中"
+  ],
+  "当前不符合兑换条件": [
+    "Not eligible to redeem this card",
+    "當前不符合兌換條件"
+  ],
+  "当前会话": [
+    "Current session",
+    "當前會話"
+  ],
+  "当前密码": [
+    "Current password",
+    "目前密碼"
+  ],
+  "当前节点": [
+    "Current node",
+    "目前節點"
+  ],
+  "待回复": [
+    "Awaiting reply",
+    "待回覆"
+  ],
+  "待支付": [
+    "Pending payment",
+    "待付款"
+  ],
+  "待确认返佣": [
+    "Pending commission",
+    "待確認返傭"
+  ],
+  "我": [
+    "Me",
+    "我"
+  ],
+  "我的套餐": [
+    "My plan",
+    "我的套餐"
+  ],
+  "所选节点不存在": [
+    "Selected node does not exist",
+    "所選節點不存在"
+  ],
+  "托盘语言更新失败": [
+    "Unable to update the tray language",
+    "無法更新系統匣語言"
+  ],
+  "托盘语言状态损坏": [
+    "Tray language state unavailable",
+    "系統匣語言狀態無效"
+  ],
+  "扫码支付后刷新订单状态。": [
+    "Scan to pay, then refresh the order status.",
+    "掃碼支付後重新整理訂單狀態。"
+  ],
+  "找回密码": [
+    "Reset password",
+    "找回密碼"
+  ],
+  "按延迟排序": [
+    "Sort by latency",
+    "按延遲排序"
+  ],
+  "提交工单": [
+    "Submit ticket",
+    "提交工單"
+  ],
+  "提现工单已提交，请在帮助与工单查看": [
+    "Withdrawal ticket submitted. View it in Help & tickets.",
+    "提現工單已提交，請在幫助與工單檢視"
+  ],
+  "提现方式": [
+    "Withdrawal method",
+    "提現方式"
+  ],
+  "提现账户": [
+    "Withdrawal account",
+    "提現帳戶"
+  ],
+  "提醒已更新": [
+    "Reminders updated",
+    "提醒已更新"
+  ],
+  "搜索": [
+    "Search",
+    "搜尋"
+  ],
+  "搜索文档": [
+    "Search articles",
+    "搜尋文件"
+  ],
+  "搜索节点": [
+    "Search nodes",
+    "搜尋節點"
+  ],
+  "撤销会话": [
+    "Revoke session",
+    "撤銷會話"
+  ],
+  "支付手续费": [
+    "Payment handling fee",
+    "付款手續費"
+  ],
+  "支付方式": [
+    "Payment method",
+    "支付方式"
+  ],
+  "支付页面已在系统浏览器打开，付款后返回查看订单。": [
+    "Payment page opened in your browser. Return here after paying.",
+    "支付頁面已在系統瀏覽器開啟，付款後返回檢視訂單。"
+  ],
+  "支持导航": [
+    "Support navigation",
+    "支援導航"
+  ],
+  "断开连接": [
+    "Disconnect",
+    "中斷連線"
+  ],
+  "断网保护": [
+    "Kill switch",
+    "斷網保護"
+  ],
+  "断网保护中": [
+    "Kill switch active",
+    "斷網保護中"
+  ],
+  "断网保护中，请先解除保护": [
+    "Release the kill switch first.",
+    "網路保護中，請先解除保護。"
+  ],
+  "新密码": [
+    "New password",
+    "新密碼"
+  ],
+  "新建工单": [
+    "New ticket",
+    "新增工單"
+  ],
+  "无效": [
+    "Invalid",
+    "無效"
+  ],
+  "无法保存网络设置": [
+    "Could not save network settings",
+    "無法儲存網路設定"
+  ],
+  "无法读取 Windows 启动项": [
+    "Could not read Windows startup entry",
+    "無法讀取 Windows 啟動項目"
+  ],
+  "无法读取本地连接状态": [
+    "Could not read local connection status",
+    "無法讀取本地連線狀態"
+  ],
+  "日期": [
+    "Date",
+    "日期"
+  ],
+  "旧套餐折抵": [
+    "Previous plan credit",
+    "舊套餐折抵"
+  ],
+  "旧连接关闭未获确认，请重连": [
+    "Old connection closure unconfirmed. Reconnect.",
+    "舊連線關閉未確認，請重新連線。"
+  ],
+  "暂无公告": [
+    "No announcements",
+    "暫無公告"
+  ],
+  "暂无可用支付渠道。": [
+    "No payment methods available.",
+    "暫無可用支付渠道。"
+  ],
+  "暂无可购买套餐": [
+    "No plans available",
+    "暫無可購買套餐"
+  ],
+  "暂无工单": [
+    "No tickets",
+    "暫無工單"
+  ],
+  "暂无文档": [
+    "No articles",
+    "暫無文件"
+  ],
+  "暂无订单": [
+    "No orders",
+    "暫無訂單"
+  ],
+  "暂无返佣记录": [
+    "No commission records",
+    "暫無返傭記錄"
+  ],
+  "暂无邀请码": [
+    "No referral codes",
+    "暫無邀請碼"
+  ],
+  "最后活动": [
+    "Last activity",
+    "最後活動"
+  ],
+  "月付": [
+    "Monthly",
+    "月付"
+  ],
+  "有效期": [
+    "Validity",
+    "有效期"
+  ],
+  "有效至": [
+    "Valid until",
+    "有效至"
+  ],
+  "服务条款": [
+    "Terms of Service",
+    "服務條款"
+  ],
+  "未测速": [
+    "Not tested",
+    "未測速"
+  ],
+  "未知": [
+    "Unknown",
+    "未知"
+  ],
+  "未知状态": [
+    "Unknown status",
+    "未知狀態"
+  ],
+  "未知错误": [
+    "Unknown error",
+    "未知錯誤"
+  ],
+  "未确认": [
+    "Unconfirmed",
+    "未確認"
+  ],
+  "未能读取套餐": [
+    "Could not load plan",
+    "未能讀取套餐"
+  ],
+  "未能读取提醒设置": [
+    "Could not load reminders",
+    "未能讀取提醒設定"
+  ],
+  "未能读取流量记录": [
+    "Could not load data records",
+    "未能讀取流量記錄"
+  ],
+  "未能读取登录会话": [
+    "Could not load sessions",
+    "未能讀取登入會話"
+  ],
+  "未能读取返佣数据": [
+    "Could not load commissions",
+    "未能讀取返傭資料"
+  ],
+  "未订阅": [
+    "Not subscribed",
+    "未訂閱"
+  ],
+  "未订阅套餐": [
+    "No active plan",
+    "未訂閱套餐"
+  ],
+  "未连接": [
+    "Not connected",
+    "未連線"
+  ],
+  "未选择": [
+    "Not selected",
+    "未選擇"
+  ],
+  "本地代理端口": [
+    "Local proxy port",
+    "本地代理埠"
+  ],
+  "本地已统计流量，不是套餐计费流量": [
+    "Observed local data, not billed plan usage",
+    "本機已統計流量，並非方案計費流量"
+  ],
+  "本地核心未确认就绪，请断开后重新连接": [
+    "Local core is not confirmed ready. Disconnect, then reconnect.",
+    "本機核心尚未確認就緒，請中斷後重新連線。"
+  ],
+  "本地连接统计": [
+    "Local connection statistics",
+    "本地連線統計"
+  ],
+  "本客户端遗留代理记录已处理": [
+    "The app’s leftover proxy record was handled.",
+    "本用戶端遺留的代理記錄已處理。"
+  ],
+  "本月暂无记录": [
+    "No records this month",
+    "本月暫無記錄"
+  ],
+  "本月流量记录": [
+    "This month's data",
+    "本月流量記錄"
+  ],
+  "本次流量": [
+    "Session data",
+    "本次流量"
+  ],
+  "本次流量（已统计）": [
+    "Session data (observed)",
+    "本次流量（已統計）"
+  ],
+  "权益与邀请": [
+    "Benefits & referrals",
+    "權益與邀請"
+  ],
+  "权益数据加载失败：": [
+    "Could not load benefits:",
+    "權益資料載入失敗："
+  ],
+  "条 · 计费流量": [
+    "records · Billed data",
+    "條 · 計費流量"
+  ],
+  "查看公告图片": [
+    "View notice image",
+    "檢視公告圖片"
+  ],
+  "查看图片": [
+    "View image",
+    "檢視圖片"
+  ],
+  "查看外链图片": [
+    "Open external image",
+    "檢視外鏈圖片"
+  ],
+  "查看工单图片": [
+    "View ticket image",
+    "檢視工單圖片"
+  ],
+  "查询礼品卡": [
+    "Check gift card",
+    "查詢禮品卡"
+  ],
+  "标题 *": [
+    "Title *",
+    "標題 *"
+  ],
+  "校验优惠券": [
+    "Validate coupon",
+    "校驗優惠券"
+  ],
+  "核心 DNS 重载失败": [
+    "Could not reload core DNS",
+    "核心 DNS 重新載入失敗"
+  ],
+  "核心 DNS 重载结果未确认": [
+    "Core DNS reload unconfirmed",
+    "核心 DNS 重新載入結果未確認"
+  ],
+  "核心版本": [
+    "Core version",
+    "核心版本"
+  ],
+  "核心版本读取失败": [
+    "Could not read core version",
+    "無法讀取核心版本"
+  ],
+  "核心自动测速": [
+    "Automatic latency test",
+    "核心自動測速"
+  ],
+  "检查中…": [
+    "Checking…",
+    "檢查中…"
+  ],
+  "检查并修复": [
+    "Check and repair",
+    "檢查並修復"
+  ],
+  "次 ·": [
+    " ·",
+    "次 ·"
+  ],
+  "正在恢复登录…": [
+    "Restoring session…",
+    "正在恢復登入…"
+  ],
+  "正在读取…": [
+    "Loading…",
+    "正在讀取…"
+  ],
+  "正在读取会话…": [
+    "Loading conversation…",
+    "正在讀取會話…"
+  ],
+  "正在读取公告…": [
+    "Loading announcements…",
+    "正在讀取公告…"
+  ],
+  "正在读取商城…": [
+    "Loading shop…",
+    "正在讀取商城…"
+  ],
+  "正在读取套餐…": [
+    "Loading plan…",
+    "正在讀取套餐…"
+  ],
+  "正在读取文档…": [
+    "Loading article…",
+    "正在讀取文件…"
+  ],
+  "正在读取订单详情…": [
+    "Loading order details…",
+    "正在讀取訂單詳情…"
+  ],
+  "正在读取认证配置…": [
+    "Loading sign-in settings…",
+    "正在讀取認證配置…"
+  ],
+  "没有匹配节点": [
+    "No matching nodes",
+    "沒有匹配節點"
+  ],
+  "没有本客户端遗留代理设置": [
+    "No leftover proxy settings from this app.",
+    "沒有本用戶端遺留的代理設定。"
+  ],
+  "注册": [
+    "Sign up",
+    "註冊"
+  ],
+  "活动连接": [
+    "Active connections",
+    "活動連線"
+  ],
+  "流量": [
+    "Data",
+    "流量"
+  ],
+  "流量使用提醒": [
+    "Data usage reminder",
+    "流量使用提醒"
+  ],
+  "流量重置": [
+    "Data reset",
+    "流量重置"
+  ],
+  "浅色": [
+    "Light",
+    "淺色"
+  ],
+  "测试该节点端到端延迟": [
+    "Test this node’s end-to-end latency",
+    "測試該節點端到端延遲"
+  ],
+  "测速中": [
+    "Testing",
+    "測速中"
+  ],
+  "测速尚未结束，请先停止测速": [
+    "Stop the node test first",
+    "請先停止測速"
+  ],
+  "测速筛选结果": [
+    "Test filtered nodes",
+    "測速篩選結果"
+  ],
+  "测速请求超时或核心已停止": [
+    "Node test timed out or core stopped",
+    "測速逾時或核心已停止"
+  ],
+  "测速返回无效延迟": [
+    "Invalid latency value",
+    "測速延遲值無效"
+  ],
+  "测速返回格式错误": [
+    "Invalid latency response",
+    "測速回應格式錯誤"
+  ],
+  "深色": [
+    "Dark",
+    "深色"
+  ],
+  "添加图片（最多5张）": [
+    "Add images (up to 5)",
+    "新增圖片（最多5張）"
+  ],
+  "清理连接": [
+    "Clean up connection",
+    "清理連線"
+  ],
+  "生成邀请码": [
+    "Create referral code",
+    "生成邀請碼"
+  ],
+  "申请提现": [
+    "Request withdrawal",
+    "申請提現"
+  ],
+  "登录": [
+    "Sign in",
+    "登入"
+  ],
+  "登录会话": [
+    "Login sessions",
+    "登入會話"
+  ],
+  "登录公告": [
+    "Sign-in announcement",
+    "登入公告"
+  ],
+  "登录公告读取失败：": [
+    "Could not load sign-in announcement:",
+    "登入公告讀取失敗："
+  ],
+  "盲盒奖励以实际兑换结果为准。": [
+    "Mystery rewards are revealed when redeemed.",
+    "盲盒獎勵以實際兌換結果為準。"
+  ],
+  "直连": [
+    "Direct",
+    "直連"
+  ],
+  "知识库语言无效": [
+    "Invalid knowledge base language",
+    "知識庫語言無效"
+  ],
+  "确认兑换": [
+    "Confirm redemption",
+    "確認兌換"
+  ],
+  "确认关闭": [
+    "Confirm close",
+    "確認關閉"
+  ],
+  "确认划转": [
+    "Confirm transfer",
+    "確認劃轉"
+  ],
+  "确认创建订单": [
+    "Confirm order",
+    "確認建立訂單"
+  ],
+  "确认取消订单": [
+    "Confirm cancellation",
+    "確認取消訂單"
+  ],
+  "确认密码": [
+    "Confirm password",
+    "確認密碼"
+  ],
+  "确认提交提现工单？提交不代表已付款。": [
+    "Submit a withdrawal ticket? This does not mean payment has been made.",
+    "確認提交提現工單？提交不代表已付款。"
+  ],
+  "确认撤销": [
+    "Confirm revocation",
+    "確認撤銷"
+  ],
+  "确认新密码": [
+    "Confirm new password",
+    "確認新密碼"
+  ],
+  "确认申请": [
+    "Confirm request",
+    "確認申請"
+  ],
+  "确认结算": [
+    "Confirm checkout",
+    "確認結算"
+  ],
+  "确认订单": [
+    "Confirm order",
+    "確認訂單"
+  ],
+  "确认重置": [
+    "Confirm reset",
+    "確認重置"
+  ],
+  "礼品卡兑换": [
+    "Gift card redemption",
+    "禮品卡兌換"
+  ],
+  "秒后重发": [
+    "s until resend",
+    "秒後重發"
+  ],
+  "移除": [
+    "Remove",
+    "移除"
+  ],
+  "等待加载": [
+    "Waiting to load",
+    "等待載入"
+  ],
+  "筛选协议": [
+    "Filter protocol",
+    "篩選協議"
+  ],
+  "系统": [
+    "System",
+    "系統"
+  ],
+  "系统代理": [
+    "System proxy",
+    "系統代理"
+  ],
+  "系统代理修复": [
+    "System proxy recovery",
+    "系統代理修復"
+  ],
+  "系统代理已被其他程序修改，请断开后重新连接": [
+    "Another app changed the system proxy. Disconnect, then reconnect.",
+    "系統代理已由其他程式變更，請中斷後重新連線。"
+  ],
+  "系统代理配置正常": [
+    "System proxy is configured correctly.",
+    "系統代理設定正常。"
+  ],
+  "系统托盘不可用，不能设置静默启动": [
+    "The system tray is unavailable. Silent startup cannot be enabled.",
+    "系統匣無法使用，不能設定靜默啟動。"
+  ],
+  "系统托盘不可用，主窗口保持显示": [
+    "System tray unavailable. The main window remains visible.",
+    "系統匣無法使用，主視窗保持顯示。"
+  ],
+  "系统托盘不可用，静默启动不会隐藏窗口。": [
+    "The system tray is unavailable. Silent startup will show the window.",
+    "系統托盤不可用，靜默啟動不會隱藏視窗。"
+  ],
+  "累计返佣": [
+    "Total commission",
+    "累計返傭"
+  ],
+  "缺少本地核心文件": [
+    "Local core missing",
+    "缺少本機核心檔案"
+  ],
+  "网络层状态未确认，请断开后重新连接": [
+    "Network state is unconfirmed. Disconnect, then reconnect.",
+    "網路層狀態未確認，請中斷後重新連線。"
+  ],
+  "网络诊断": [
+    "Network diagnostics",
+    "網路診斷"
+  ],
+  "自动选择": [
+    "Auto select",
+    "自動選擇"
+  ],
+  "至少8个字符": [
+    "At least 8 characters",
+    "至少8個字元"
+  ],
+  "节点切换未获确认，请核对当前节点后重试": [
+    "Node switch unconfirmed. Check the selected node and retry.",
+    "節點切換未確認，請核對目前節點後重試。"
+  ],
+  "节点名称重复，本次选择有效，刷新或重启后自动选择": [
+    "Duplicate node name. Selection is valid now; refresh or restart restores Auto.",
+    "節點名稱重複，本次選擇有效，重新整理或啟動後將自動選擇。"
+  ],
+  "节点状态未确认": [
+    "Node status unconfirmed",
+    "節點狀態未確認"
+  ],
+  "节点端到端测速失败": [
+    "End-to-end node test failed",
+    "節點端到端測速失敗"
+  ],
+  "节点选择": [
+    "Nodes",
+    "節點選擇"
+  ],
+  "规则": [
+    "Rule",
+    "規則"
+  ],
+  "解除断网保护": [
+    "Release kill switch",
+    "解除斷網保護"
+  ],
+  "计费上传": [
+    "Billed upload",
+    "計費上傳"
+  ],
+  "计费下载": [
+    "Billed download",
+    "計費下載"
+  ],
+  "订单号": [
+    "Order number",
+    "訂單號"
+  ],
+  "订单已创建": [
+    "Order created",
+    "訂單已建立"
+  ],
+  "订单已取消": [
+    "Order cancelled",
+    "訂單已取消"
+  ],
+  "订单结算请求已确认，正在核对订单状态。": [
+    "Checkout confirmed. Checking the order status.",
+    "訂單結算請求已確認，正在核對訂單狀態。"
+  ],
+  "订单记录": [
+    "Orders",
+    "訂單記錄"
+  ],
+  "订单金额": [
+    "Order amount",
+    "訂單金額"
+  ],
+  "订阅安全": [
+    "Subscription security",
+    "訂閱安全"
+  ],
+  "订阅已重置": [
+    "Subscription reset",
+    "訂閱已重置"
+  ],
+  "认证配置加载失败：": [
+    "Could not load sign-in settings:",
+    "認證配置載入失敗："
+  ],
+  "设备限制": [
+    "Device limit",
+    "裝置限制"
+  ],
+  "设备额度 +": [
+    "Device limit +",
+    "裝置額度 +"
+  ],
+  "设置": [
+    "Settings",
+    "設定"
+  ],
+  "访问": [
+    "Visits:",
+    "訪問"
+  ],
+  "语言": [
+    "Language",
+    "語言"
+  ],
+  "语言已保存": [
+    "Language saved",
+    "語言已儲存"
+  ],
+  "请先处理待支付或开通中的订单。": [
+    "Complete or resolve the pending order first.",
+    "請先處理待支付或開通中的訂單。"
+  ],
+  "请先处理连接异常": [
+    "Resolve the connection error first",
+    "請先處理連線異常"
+  ],
+  "请先登录": [
+    "Sign in first",
+    "請先登入"
+  ],
+  "请先选择节点": [
+    "Select a node first",
+    "請先選擇節點"
+  ],
+  "请输入6位邮箱验证码": [
+    "Enter the 6-digit email code",
+    "請輸入6位郵箱驗證碼"
+  ],
+  "请输入有效邮箱": [
+    "Enter a valid email address",
+    "請輸入有效郵箱"
+  ],
+  "请输入正确的充值金额": [
+    "Enter a valid top-up amount",
+    "請輸入正確的充值金額"
+  ],
+  "请选择": [
+    "Select",
+    "請選擇"
+  ],
+  "读取会话失败：": [
+    "Could not load conversation:",
+    "讀取會話失敗："
+  ],
+  "读取商城失败：": [
+    "Could not load shop:",
+    "讀取商城失敗："
+  ],
+  "读取工单失败：": [
+    "Could not load tickets:",
+    "讀取工單失敗："
+  ],
+  "读取提醒设置…": [
+    "Loading reminders…",
+    "讀取提醒設定…"
+  ],
+  "读取流量记录…": [
+    "Loading data records…",
+    "讀取流量記錄…"
+  ],
+  "读取登录会话…": [
+    "Loading sessions…",
+    "讀取登入會話…"
+  ],
+  "读取返佣数据…": [
+    "Loading commissions…",
+    "讀取返傭資料…"
+  ],
+  "账号已封禁": [
+    "Account suspended",
+    "賬號已封禁"
+  ],
+  "账户与安全": [
+    "Account & security",
+    "賬戶與安全"
+  ],
+  "账户余额": [
+    "Account balance",
+    "帳戶餘額"
+  ],
+  "跟随系统": [
+    "Follow system",
+    "跟隨系統"
+  ],
+  "输入兑换码": [
+    "Enter redemption code",
+    "輸入兌換碼"
+  ],
+  "输入收款账户": [
+    "Enter payout account",
+    "輸入收款賬戶"
+  ],
+  "输入金额": [
+    "Enter amount",
+    "輸入金額"
+  ],
+  "返佣明细": [
+    "Commission details",
+    "返傭明細"
+  ],
+  "返佣比例": [
+    "Commission rate",
+    "返傭比例"
+  ],
+  "返回": [
+    "Back",
+    "返回"
+  ],
+  "返回登录": [
+    "Back to sign in",
+    "返回登入"
+  ],
+  "连接": [
+    "Connect",
+    "連線"
+  ],
+  "连接异常": [
+    "Connection error",
+    "連線異常"
+  ],
+  "连接时长": [
+    "Connection time",
+    "連線時長"
+  ],
+  "连接模式": [
+    "Connection mode",
+    "連線模式"
+  ],
+  "退出登录": [
+    "Sign out",
+    "登出"
+  ],
+  "选择工单，或创建新工单": [
+    "Select a ticket or create a new one",
+    "選擇工單，或建立新工單"
+  ],
+  "选择文档": [
+    "Select an article",
+    "選擇文件"
+  ],
+  "速度限制": [
+    "Speed limit",
+    "速度限制"
+  ],
+  "邀请码": [
+    "Invite code",
+    "邀請碼"
+  ],
+  "邀请码已生成": [
+    "Referral code created",
+    "邀請碼已生成"
+  ],
+  "邀请返佣": [
+    "Referral commission",
+    "邀請返佣"
+  ],
+  "邀请链接": [
+    "Invite link",
+    "邀請連結"
+  ],
+  "邮件提醒": [
+    "Email reminders",
+    "郵件提醒"
+  ],
+  "邮箱": [
+    "Email",
+    "信箱"
+  ],
+  "邮箱验证码": [
+    "Email verification code",
+    "郵箱驗證碼"
+  ],
+  "重置会断开本机连接、重新生成订阅凭据。旧订阅链接将失效；旧节点凭据在节点同步后失效，其他设备需要重新获取订阅。": [
+    "Resetting disconnects this device and regenerates subscription credentials. Old subscription links stop working; old node credentials expire after node synchronization. Other devices need a fresh subscription.",
+    "重置會斷開本機連線、重新生成訂閱憑據。舊訂閱連結將失效；舊節點憑據在節點同步後失效，其他裝置需要重新獲取訂閱。"
+  ],
+  "重置密码": [
+    "Reset password",
+    "重設密碼"
+  ],
+  "重置当期流量": [
+    "Reset current data usage",
+    "重置當期流量"
+  ],
+  "重置未确认：": [
+    "Reset unconfirmed:",
+    "重置未確認："
+  ],
+  "重置订阅": [
+    "Reset subscription",
+    "重置訂閱"
+  ],
+  "重试": [
+    "Retry",
+    "重試"
+  ],
+  "重试恢复登录": [
+    "Retry restoring session",
+    "重試恢復登入"
+  ],
+  "重试读取配置": [
+    "Retry loading settings",
+    "重試讀取配置"
+  ],
+  "金额无效": [
+    "Invalid amount",
+    "金額無效"
+  ],
+  "长期有效": [
+    "No expiry",
+    "長期有效"
+  ],
+  "静默启动": [
+    "Start silently",
+    "靜默啟動"
+  ],
+  "预计订单金额": [
+    "Estimated order amount",
+    "預計訂單金額"
+  ],
+  "验证": [
+    "Verify",
+    "驗證"
+  ],
+  "验证中…": [
+    "Verifying…",
+    "驗證中…"
+  ],
+  "验证码已发送，请查收邮件。": [
+    "Verification code sent. Check your email.",
+    "驗證碼已傳送，請查收郵件。"
+  ],
+  "验证码或恢复码": [
+    "Verification or recovery code",
+    "驗證碼或恢復碼"
+  ],
+  "高级": [
+    "High",
+    "高階"
+  ],
+  "默认排序": [
+    "Default order",
+    "預設排序"
+  ],
+  "（备用端口）": [
+    "(alternate)",
+    "（備用埠）"
+  ],
+  "（安全安装后可用）": [
+    "(requires safe installation)",
+    "（安全安裝後可用）"
+  ],
+  "（达到后端500条上限）": [
+    "(server limit of 500 reached)",
+    "（達到後端500條上限）"
+  ],
+  "（选填）": [
+    "(optional)",
+    "（選填）"
+  ],
+  "，已尝试重新获取节点，请勿重复提交。": [
+    ". Node refresh attempted. Do not submit again.",
+    "，已嘗試重新獲取節點，請勿重複提交。"
+  ],
+  "，节点已刷新": [
+    ", nodes refreshed",
+    "，節點已重新整理"
+  ],
+  "；节点刷新失败，请到连接页重新刷新": [
+    "; node refresh failed. Retry from the Connect page.",
+    "；節點重新整理失敗，請到連線頁重新重新整理"
+  ]
+}

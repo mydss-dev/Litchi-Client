@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -120,5 +121,26 @@ func TestReloadChangesActualDNSResolution(t *testing.T) {
 	}
 	if hitsA.Load() <= beforeA {
 		t.Fatal("reloaded DNS A did not receive the query")
+	}
+	// The old physical DNS profile used detour:direct. The pinned version
+	// rejects an empty direct outbound during actual DNS stage Start, not
+	// during JSON parsing. Prove that exact failure, then restore the real
+	// corrected profile and verify a fresh DNS lookup.
+	bad := strings.Replace(config(a), `"tag":"actual","server"`, `"tag":"actual","detour":"direct","server"`, 1)
+	if bad == config(a) {
+		t.Fatal("invalid regression fixture did not change")
+	}
+	err = c.reload(bad, dir)
+	if err == nil || !strings.Contains(err.Error(), "detour to an empty direct outbound makes no sense") {
+		t.Fatalf("expected pinned direct detour rejection, got %v", err)
+	}
+	if c.isRunning() {
+		t.Fatal("failed replacement incorrectly reported running")
+	}
+	if err := c.start(config(a), dir); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := request(); err != nil || body != "verified-resolver" {
+		t.Fatalf("corrected physical DNS config: %q %v", body, err)
 	}
 }

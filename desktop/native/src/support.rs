@@ -251,10 +251,17 @@ impl Panel {
             serde_json::from_slice(&limited_body(res)?).map_err(|_| "登录公告响应格式错误")?,
         )
     }
-    pub fn knowledge(&self, keyword: &str) -> Result<BTreeMap<String, Vec<Knowledge>>, String> {
+    pub fn knowledge(
+        &self,
+        keyword: &str,
+        language: &str,
+    ) -> Result<BTreeMap<String, Vec<Knowledge>>, String> {
+        if !matches!(language, "zh-CN" | "zh-TW" | "en-US") {
+            return Err("知识库语言无效".into());
+        }
         let res = self
             .authenticated_request(Method::GET, "/user/knowledge/fetch")?
-            .query(&[("language", "zh-CN"), ("keyword", keyword.trim())])
+            .query(&[("language", language), ("keyword", keyword.trim())])
             .send()
             .map_err(|_| "知识库请求失败")?;
         let mut data: BTreeMap<String, Vec<Knowledge>> = panel_response(res)?;
@@ -267,7 +274,7 @@ impl Panel {
     pub fn knowledge_detail(&self, id: i64) -> Result<Knowledge, String> {
         let res = self
             .authenticated_request(Method::GET, "/user/knowledge/fetch")?
-            .query(&[("language", "zh-CN"), ("id", &id.to_string())])
+            .query(&[("id", &id.to_string())])
             .send()
             .map_err(|_| "文档请求失败")?;
         let item: Knowledge = panel_response(res)?;

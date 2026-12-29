@@ -6,7 +6,7 @@ use litchi_native::{
     credentials,
     panel::{AccountSummary, Catalog, GuestConfig, Panel},
     profile::{DnsMode, Node, ProxyMode},
-    settings::{NetworkMode, Preferences, ThemeMode},
+    settings::{LanguagePreference, NetworkMode, Preferences, ThemeMode},
     startup::{self, StartupState},
     support::{Knowledge, Notice, NoticePage, Ticket, TicketUpload},
     system_proxy::SystemProxy,
@@ -14,7 +14,7 @@ use litchi_native::{
     tun::{self, TunManager},
     wfp::WfpGuard,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     net::{Ipv4Addr, TcpListener},
     path::PathBuf,
@@ -30,6 +30,53 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 type Shared = Arc<Mutex<Session>>;
 struct QuitGuard(Arc<AtomicBool>);
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+enum TrayLocale {
+    #[serde(rename = "zh-CN")]
+    Simplified,
+    #[serde(rename = "zh-TW")]
+    Traditional,
+    #[serde(rename = "en-US")]
+    English,
+}
+impl TrayLocale {
+    fn open(self) -> &'static str {
+        match self {
+            Self::Simplified => "打开 Litchi",
+            Self::Traditional => "開啟 Litchi",
+            Self::English => "Open Litchi",
+        }
+    }
+    fn quit(self) -> &'static str {
+        match self {
+            Self::Simplified => "退出",
+            Self::Traditional => "結束",
+            Self::English => "Quit",
+        }
+    }
+    fn status(self, s: &str) -> &'static str {
+        match (self, s) {
+            (Self::English, "已连接") => "Connected",
+            (Self::English, "断网保护中") => "Kill switch active",
+            (Self::English, "连接异常") => "Connection error",
+            (Self::English, _) => "Disconnected",
+            (Self::Traditional, "已连接") => "已連線",
+            (Self::Traditional, "断网保护中") => "網路保護中",
+            (Self::Traditional, "连接异常") => "連線異常",
+            (Self::Traditional, _) => "未連線",
+            (Self::Simplified, "已连接") => "已连接",
+            (Self::Simplified, "断网保护中") => "断网保护中",
+            (Self::Simplified, "连接异常") => "连接异常",
+            (Self::Simplified, _) => "未连接",
+        }
+    }
+}
+struct TrayPresentation {
+    locale: Mutex<TrayLocale>,
+    open: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+}
+
 struct Session {
     _lease: TcpListener,
     closing: bool,
@@ -849,8 +896,12 @@ async fn popup_notice(state: State<'_, Shared>) -> Result<Option<Notice>, String
 async fn knowledge(
     state: State<'_, Shared>,
     keyword: String,
+    language: String,
 ) -> Result<std::collections::BTreeMap<String, Vec<Knowledge>>, String> {
-    read_panel(state.inner().clone(), move |p| p.knowledge(&keyword)).await
+    read_panel(state.inner().clone(), move |p| {
+        p.knowledge(&keyword, &language)
+    })
+    .await
 }
 #[tauri::command]
 async fn knowledge_detail(state: State<'_, Shared>, id: i64) -> Result<Knowledge, String> {
@@ -1179,6 +1230,30 @@ async fn set_theme(state: State<'_, Shared>, theme: ThemeMode) -> Result<(), Str
     .await
 }
 #[tauri::command]
+async fn set_language(
+    state: State<'_, Shared>,
+    language: LanguagePreference,
+) -> Result<(), String> {
+    blocking(state.inner().clone(), move |s| {
+        s.preferences.language = language;
+        s.save_preferences()
+    })
+    .await
+}
+#[tauri::command]
+fn set_tray_locale(app: AppHandle, locale: TrayLocale) -> Result<(), String> {
+    if let Some(tray) = app.try_state::<TrayPresentation>() {
+        tray.open
+            .set_text(locale.open())
+            .map_err(|_| "托盘语言更新失败")?;
+        tray.quit
+            .set_text(locale.quit())
+            .map_err(|_| "托盘语言更新失败")?;
+        *tray.locale.lock().map_err(|_| "托盘语言状态损坏")? = locale;
+    }
+    Ok(())
+}
+#[tauri::command]
 async fn repair_owned_proxy(state: State<'_, Shared>) -> Result<String, String> {
     blocking(state.inner().clone(), |s| {
         if s.holding {
@@ -1299,6 +1374,11 @@ fn install_tray(app: &tauri::App) -> tauri::Result<()> {
         .ok_or_else(|| tauri::Error::AssetNotFound("window icon".into()))?;
     tray = tray.icon(icon.clone());
     tray.build(app)?;
+    app.manage(TrayPresentation {
+        locale: Mutex::new(TrayLocale::Simplified),
+        open,
+        quit,
+    });
     Ok(())
 }
 fn main() {
@@ -1369,7 +1449,7 @@ fn main() {
             // hold the session lock while notifying the main-thread tray API.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                let mut last = "";
+                let mut last = String::new();
                 loop {
                     std::thread::sleep(Duration::from_secs(1));
                     let state_label = if let Ok(mut s) = state.try_lock() {
@@ -1386,13 +1466,15 @@ fn main() {
                     } else {
                         continue;
                     };
-                    if state_label != last {
+                    let localized = handle
+                        .try_state::<TrayPresentation>()
+                        .and_then(|s| s.locale.lock().ok().map(|l| l.status(state_label)))
+                        .unwrap_or(state_label);
+                    let tooltip = format!("Litchi · {localized}");
+                    if tooltip != last {
                         if let Some(tray) = handle.tray_by_id("litchi-preview-tray") {
-                            if tray
-                                .set_tooltip(Some(format!("Litchi · {state_label}")))
-                                .is_ok()
-                            {
-                                last = state_label;
+                            if tray.set_tooltip(Some(&tooltip)).is_ok() {
+                                last = tooltip;
                             }
                         }
                     }
@@ -1463,6 +1545,8 @@ fn main() {
             get_startup,
             set_startup,
             set_theme,
+            set_language,
+            set_tray_locale,
             repair_owned_proxy
         ])
         .on_window_event(|window, event| {

@@ -161,3 +161,13 @@ input[role="switch"]:disabled{opacity:.6;cursor:not-allowed}
 
 .section-head>.desktop-nav{flex-wrap:wrap;justify-content:flex-end}
 @container(max-width:460px){.section-head{flex-wrap:wrap}.section-head>.desktop-nav{margin-left:0;justify-content:flex-start}.connection-mode-grid{grid-template-columns:1fr}}
+
+/* Real 900px screenshot showed the protocol caption stealing most of the
+   node title's line. A consistent two-line row preserves the node name. */
+.node-option{display:grid;grid-template-columns:minmax(0,1fr);align-content:center;justify-items:start;gap:4px;min-height:56px;text-align:left}
+.node-option span{width:100%;min-width:0}
+.node-option small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.node-row{grid-template-columns:minmax(0,1fr) 80px}
+.node-delay{min-height:56px}
+.node-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+.node-filters input,.node-filters select{min-width:0}

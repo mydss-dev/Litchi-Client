@@ -22,6 +22,18 @@ pub enum ThemeMode {
     Dark,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LanguagePreference {
+    #[serde(rename = "system")]
+    #[default]
+    System,
+    #[serde(rename = "zh_CN")]
+    SimplifiedChinese,
+    #[serde(rename = "zh_TW")]
+    TraditionalChinese,
+    #[serde(rename = "en")]
+    English,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodePreference {
     name: String,
@@ -36,6 +48,8 @@ pub struct Preferences {
     #[serde(default)]
     pub theme: ThemeMode,
     #[serde(default)]
+    pub language: LanguagePreference,
+    #[serde(default)]
     pub silent_start: bool,
     node: Option<NodePreference>,
 }
@@ -47,6 +61,7 @@ impl Default for Preferences {
             dns_mode: DnsMode::System,
             kill_switch: true,
             theme: ThemeMode::System,
+            language: LanguagePreference::System,
             silent_start: false,
             node: None,
         }
@@ -155,6 +170,7 @@ mod tests {
         p.network_mode = NetworkMode::Tun;
         p.kill_switch = false;
         p.theme = ThemeMode::Dark;
+        p.language = LanguagePreference::English;
         p.silent_start = true;
         p.save(dir.path()).unwrap();
         let loaded = Preferences::load(dir.path()).unwrap();

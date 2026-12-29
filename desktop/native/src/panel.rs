@@ -952,13 +952,19 @@ mod tests {
         assert_eq!((page2.total, page2.data.len()), (6, 1));
         assert_eq!(page1.data[0].title, "QA notice 1");
         assert_eq!(panel.popup_notice().unwrap().unwrap().title, "QA notice 1");
-        let grouped = panel.knowledge("").unwrap();
+        let grouped = panel.knowledge("", "zh-CN").unwrap();
         assert_eq!(grouped["QA help"].len(), 1);
         assert!(grouped["QA help"][0].body.is_none());
         let article = panel.knowledge_detail(grouped["QA help"][0].id).unwrap();
         assert_eq!(article.title, "QA unique article");
         assert!(article.body.unwrap().contains("Actual QA help content"));
-        assert!(panel.knowledge("NO_MATCH_QA").unwrap().is_empty());
+        assert!(panel.knowledge("NO_MATCH_QA", "zh-CN").unwrap().is_empty());
+        let english = panel.knowledge("", "en-US").unwrap();
+        assert_eq!(english["QA help"].len(), 1);
+        assert_eq!(english["QA help"][0].title, "QA English article");
+        assert!(panel.knowledge("", "zh-TW").unwrap().is_empty());
+        assert!(panel.knowledge("", "invalid-language").is_err());
+
         assert!(panel.ticket_image_enabled().unwrap());
         assert!(panel.upload_ticket_image(vec![1, 2, 3]).is_err());
         let image = std::fs::read(std::env::var("LITCHI_XB_QA_TICKET_IMAGE").unwrap()).unwrap();

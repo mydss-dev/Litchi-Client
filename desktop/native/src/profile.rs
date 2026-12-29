@@ -167,7 +167,10 @@ pub fn build(
         json!({"type":"block","tag":"block"}),
     ]);
     let local = match local_dns {
-        Some(server) => json!({"type":"udp","tag":"dns-local","server":server,"detour":"direct"}),
+        // Remote DNS transports have a direct dialer by default. The pinned
+        // sing-box rejects detour to its empty direct outbound at Start
+        // (common/dialer/detour.go). Physical DNS must omit that detour.
+        Some(server) => json!({"type":"udp","tag":"dns-local","server":server}),
         None => json!({"type":"local","tag":"dns-local"}),
     };
     let mut servers = match dns {
@@ -261,6 +264,7 @@ mod tests {
             assert_eq!(d["dns"]["servers"][0]["tls"]["server_name"], sni);
             assert_eq!(d["dns"]["servers"][0]["detour"], "proxy");
             assert_eq!(d["dns"]["servers"][1]["server"], "192.0.2.53");
+            assert!(d["dns"]["servers"][1].get("detour").is_none());
             assert_eq!(d["experimental"]["clash_api"]["default_mode"], "global");
         }
         assert_eq!(c["outbounds"][0]["flow"], "xtls-rprx-vision");
