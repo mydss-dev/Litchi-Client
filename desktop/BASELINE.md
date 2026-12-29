@@ -38,3 +38,8 @@ Run Windows app via real UI on a test host. Sign in to isolated test panel, fetc
 
 The current backend's actual contracts, not Flutter's compatibility adapters, govern the rewrite. Reference Rust-Xboard main `2a2535f003141f1c8b24dea3eb7620a9cb7397b2`: `crates/api/src/response.rs`, `routes/passport.rs`, `routes/user.rs`, `routes/guest.rs`, `crates/core/src/services/{passport,user,guest}.rs`, `crates/protocols/src/lib.rs`. The v1 success envelope is status="success", data present; login sends email/password and CAPTCHA fields when required, returns auth_data as Bearer and requires_two_factor as boolean. Challenge exchange uses two_factor_token + code. Guest is_captcha is an integer. getSubscribe returns data.subscribe_url. Subscription download uses native sing-box UA, no panel Authorization header. No fallback to a legacy bare token, unverified config, fake success, or unsigned URL.
 If frontend and backend disagree, record source and reproduce before changing either. A genuine backend defect is not preserved for parity and must be handled separately.
+
+## Exact legacy CI baseline (recorded 2026-12-29)
+
+The frozen source commit 0153388 has historical Main Guard run 48280739799:
+611 passed, 3 failed (Android traffic light/dark at 390×844: 9.3px overflow; compact at 360×800: 39px overflow), 3 skipped. Native Windows 900×700 visual job 148222313801 passed in run 48280739335. Android remains deferred. These are recorded historical results for the exact commit, not a new same-host benchmark. Do not migrate the mobile overflow or hide failures in the rewrite.

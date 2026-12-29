@@ -5,19 +5,23 @@ import "./style.css";
 
 type Node = { id: number; name: string; protocol: string };
 type LoginResult = { requires_two_factor: boolean; nodes: Node[]; node_error: string | null };
-type Status = { connected: boolean; message: string | null };
+type NetworkMode = "system" | "tun";
+type Status = { connected: boolean; mode: NetworkMode | null; holding: boolean; kill_switch: boolean; tun_available: boolean; message: string | null };
+const disconnected: Status = {connected:false,mode:null,holding:false,kill_switch:false,tun_available:false,message:null};
 function App() {
   const [challenge, setChallenge] = useState(false);
   const [nodes, setNodes] = useState<Node[] | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const [state, setState] = useState<Status>({ connected: false, message: null });
+  const [state, setState] = useState<Status>(disconnected);
+  const [mode,setMode]=useState<NetworkMode>("system");
+  const [killSwitch,setKillSwitch]=useState(false);
   const [error, setError] = useState("");
   const [nodeError,setNodeError]=useState<string|null>(null);
   useEffect(() => {
     let alive = true;
     const read = () => invoke<Status>("status").then(s => { if (alive) setState(s); }).catch(() => {
-      if (alive) setState({connected: false, message: "无法读取本地连接状态"});
+      if (alive) setState(previous=>({...previous,message:"无法读取本地连接状态"}));
     });
     void read();
     const timer = window.setInterval(read, 1500);
@@ -27,7 +31,7 @@ function App() {
     if (busy) return;
     setBusy(true);setError("");
     try { await action(); setState(await invoke<Status>("status")); }
-    catch(e) { setError(String(e)); }
+    catch(e) { setError(String(e)); try { setState(await invoke<Status>("status")); } catch { /* preserve last known state */ } }
     finally {setBusy(false);}
   }
   async function login(event: FormEvent<HTMLFormElement>) {
@@ -62,19 +66,32 @@ function App() {
       </form>}
     </section> : <section className="workspace">
       <div className="card connection">
-        <p className="eyebrow">系统代理</p>
-        <h1>{state.connected ? "已连接" : "未连接"}</h1>
-        <label>节点<select value={selected ?? ""} disabled={busy || state.connected} onChange={e=>setSelected(Number(e.target.value))}>
+        <p className="eyebrow">{state.mode==="tun"?"TUN":"系统代理"}</p>
+        <h1>{state.holding?"断网保护中":state.connected?"已连接":state.message?"连接异常":"未连接"}</h1>
+        <label>节点<select value={selected ?? ""} disabled={busy || state.connected || state.holding || !!state.message} onChange={e=>setSelected(Number(e.target.value))}>
           {nodes.length===0&&<option value="">暂无可用节点</option>}
           {nodes.map(n=><option key={n.id} value={n.id}>{n.name} · {n.protocol}</option>)}
         </select></label>
-        <button disabled={busy || selected===null} onClick={()=>void operation(async()=> {
-          if(state.connected || state.message) await invoke("disconnect");
-          else await invoke("connect", {id:selected});
-        })}>{busy?"处理中…":state.connected?"断开连接":state.message?"清理连接":"连接"}</button>
+        <label>连接模式<select value={state.connected&&state.mode?state.mode:mode} disabled={busy||state.holding||!!state.message} onChange={e=>{
+          const next=e.target.value as NetworkMode;
+          if(state.connected) void operation(async()=>{await invoke("switch_network",{mode:next,killSwitch:state.kill_switch});setMode(next);});
+          else setMode(next);
+        }}>
+          <option value="system">系统代理</option>
+          <option value="tun" disabled={!state.tun_available}>TUN{state.tun_available?"":"（安全安装后可用）"}</option>
+        </select></label>
+        <label className="toggle-row" title={(state.mode??mode)==="system"?"仅保护使用系统代理的应用":"TUN 防泄漏保护"}><span>断网保护</span><input role="switch" type="checkbox" checked={state.connected?state.kill_switch:killSwitch} disabled={busy||state.holding||!!state.message} onChange={e=>{
+          const enabled=e.target.checked;
+          if(state.connected&&state.mode)void operation(async()=>{await invoke("switch_network",{mode:state.mode,killSwitch:enabled});setKillSwitch(enabled);});
+          else setKillSwitch(enabled);
+        }}/></label>
+        <button disabled={busy || (selected===null&&!state.connected&&!state.holding&&!state.message)} onClick={()=>void operation(async()=> {
+          if(state.connected || state.holding || state.message) await invoke("disconnect");
+          else await invoke("connect", {id:selected,mode,killSwitch});
+        })}>{busy?"处理中…":state.connected?"断开连接":state.holding?"解除断网保护":state.message?"清理连接":"连接"}</button>
         {nodeError&&<div role="status">{nodeError}</div>}
-        <button className="secondary" disabled={busy||state.connected} onClick={()=>void operation(async()=>{const updated=await invoke<Node[]>("refresh_nodes");setNodes(updated);setSelected(updated.find(n=>n.id===selected)?.id??updated[0]?.id??null);setNodeError(null);})}>刷新节点</button>
-        <button className="secondary" disabled={busy||state.connected} onClick={()=>void operation(async()=>{await invoke("logout");setNodes(null);setSelected(null);})}>退出登录</button>
+        <button className="secondary" disabled={busy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const updated=await invoke<Node[]>("refresh_nodes");setNodes(updated);setSelected(updated.find(n=>n.id===selected)?.id??updated[0]?.id??null);setNodeError(null);})}>刷新节点</button>
+        <button className="secondary" disabled={busy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{await invoke("logout");setNodes(null);setSelected(null);})}>退出登录</button>
       </div>
     </section>}
     {(error || state.message) && <div role="alert" className="notice">{error || state.message}</div>}

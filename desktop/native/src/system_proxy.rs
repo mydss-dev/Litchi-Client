@@ -15,6 +15,8 @@ const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
 #[derive(Serialize, Deserialize)]
 struct Snapshot {
     owner: String,
+    #[serde(default)]
+    pending_owner: Option<String>,
     server: Option<String>,
     enable: Option<u32>,
 }
@@ -80,7 +82,10 @@ impl SystemProxy {
         let k = key()?;
         let current: Option<String> = optional(k.get_value("ProxyServer"))?;
         let enabled: Option<u32> = optional(k.get_value("ProxyEnable"))?;
-        if current.as_deref() == Some(&s.owner) && (enabled == Some(1) || enabled == s.enable) {
+        if (current.as_deref() == Some(&s.owner)
+            || (s.pending_owner.is_some() && current == s.pending_owner))
+            && (enabled == Some(1) || enabled == s.enable)
+        {
             match s.enable {
                 Some(v) => k
                     .set_value("ProxyEnable", &v)
@@ -100,18 +105,8 @@ impl SystemProxy {
         }
         fs::remove_file(&self.marker).map_err(|_| "无法清理代理恢复记录".into())
     }
-    pub fn enable(&self, port: u16) -> Result<(), String> {
-        if port == 0 {
-            return Err("核心代理端口无效".into());
-        }
-        self.recover()?;
-        let k = key()?;
-        let s = Snapshot {
-            owner: format!("127.0.0.1:{port}"),
-            server: optional(k.get_value("ProxyServer"))?,
-            enable: optional(k.get_value("ProxyEnable"))?,
-        };
-        let bytes = serde_json::to_vec(&s).map_err(|_| "代理恢复记录编码失败")?;
+    fn persist(&self, s: &Snapshot) -> Result<(), String> {
+        let bytes = serde_json::to_vec(s).map_err(|_| "代理恢复记录编码失败")?;
         // Persist complete bytes atomically before touching the registry. A
         // crash during staging leaves no active recovery marker, and no change.
         let pending = self.marker.with_extension("pending");
@@ -121,6 +116,52 @@ impl SystemProxy {
             .map_err(|_| "无法写入代理恢复记录")?;
         drop(f);
         fs::rename(&pending, &self.marker).map_err(|_| "无法激活代理恢复记录")?;
+        Ok(())
+    }
+    /// Repoint only our existing proxy to a listener controlled by the caller.
+    /// The original snapshot is retained; crash recovery recognizes both endpoints.
+    pub fn hold(&self, previous: u16, blocked: u16) -> Result<(), String> {
+        if blocked == 0 || blocked == previous {
+            return Err("断网保护端口无效".into());
+        }
+        if !self.is_owned(previous)? {
+            return Err("系统代理已被其他程序修改，无法接管断网保护".into());
+        }
+        let raw = fs::read(&self.marker).map_err(|_| "缺少原代理恢复记录")?;
+        let mut s: Snapshot = serde_json::from_slice(&raw).map_err(|_| "代理恢复记录无效")?;
+        if s.owner != format!("127.0.0.1:{previous}") || s.pending_owner.is_some() {
+            return Err("代理归属无法确认".into());
+        }
+        let target = format!("127.0.0.1:{blocked}");
+        s.pending_owner = Some(target.clone());
+        self.persist(&s)?;
+        if !self.is_owned(previous)? {
+            return Err("系统代理在切换期间已改变".into());
+        }
+        let k = key()?;
+        k.set_value("ProxyServer", &target)
+            .map_err(|_| "断网保护地址设置失败")?;
+        if !self.is_owned(blocked)? {
+            return Err("断网保护状态无法确认".into());
+        }
+        notify()?;
+        s.owner = target;
+        s.pending_owner = None;
+        self.persist(&s)
+    }
+    pub fn enable(&self, port: u16) -> Result<(), String> {
+        if port == 0 {
+            return Err("核心代理端口无效".into());
+        }
+        self.recover()?;
+        let k = key()?;
+        let s = Snapshot {
+            owner: format!("127.0.0.1:{port}"),
+            pending_owner: None,
+            server: optional(k.get_value("ProxyServer"))?,
+            enable: optional(k.get_value("ProxyEnable"))?,
+        };
+        self.persist(&s)?;
         let result = (|| {
             k.set_value("ProxyServer", &s.owner)
                 .map_err(|_| "设置代理地址失败")?;
@@ -190,6 +231,18 @@ mod tests {
         let proxy = SystemProxy::new(dir.path());
         proxy.enable(45671).unwrap();
         assert!(proxy.is_owned(45671).unwrap());
+        proxy.recover().unwrap();
+        assert_eq!(
+            optional::<String>(k.get_value("ProxyServer")).unwrap(),
+            original.server
+        );
+        assert_eq!(
+            optional::<u32>(k.get_value("ProxyEnable")).unwrap(),
+            original.enable
+        );
+        proxy.enable(45671).unwrap();
+        proxy.hold(45671, 45674).unwrap();
+        assert!(proxy.is_owned(45674).unwrap());
         proxy.recover().unwrap();
         assert_eq!(
             optional::<String>(k.get_value("ProxyServer")).unwrap(),

@@ -322,6 +322,21 @@ fn wait_interface(expected: bool) -> Result<(), String> {
     }
     .into())
 }
+/// Preview availability is factual: a portable executable cannot install a
+/// privileged bridge, and an older client's service must not be replaced.
+pub fn available_for_preview(exe: &Path) -> bool {
+    if verify_safe_install(exe).is_err() {
+        return false;
+    }
+    match service_image() {
+        Ok(None) => true,
+        Ok(Some(image)) => canonical(&image)
+            .ok()
+            .zip(canonical(exe).ok())
+            .is_some_and(|(a, b)| a == b),
+        Err(_) => false,
+    }
+}
 pub struct TunManager {
     exe: PathBuf,
     marker: PathBuf,
@@ -418,6 +433,10 @@ impl TunManager {
             thread::sleep(Duration::from_millis(200));
         }
         Err("TUN 服务安装后未就绪".into())
+    }
+    pub fn prepare(&mut self) -> Result<(), String> {
+        check_conflict(&adapters()?)?;
+        self.ensure_installed()
     }
     pub fn start(&mut self, main_proxy_port: u16) -> Result<(), String> {
         check_conflict(&adapters()?)?;

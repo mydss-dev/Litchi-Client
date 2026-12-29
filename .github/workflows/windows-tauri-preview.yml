@@ -22,8 +22,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force desktop/src-tauri/binaries | Out-Null
-          ./tool/build_singbox_desktop.ps1 -Target windows -Arch amd64
-          Copy-Item runtime/singbox/windows-amd64/litchi-core.exe desktop/src-tauri/binaries/litchi-core.exe
+          ./tool/bundle_windows_singbox.ps1 -ReleaseDir desktop/src-tauri/binaries
           $exe = Resolve-Path desktop/src-tauri/binaries/litchi-core.exe
           "LITCHI_TEST_CORE=$exe" >> $env:GITHUB_ENV
       - name: Pin tested Rust toolchain
@@ -47,6 +46,9 @@ jobs:
           LITCHI_CONFIG_URL: ${{ vars.CDN_BASE_URL }}/config.json
           LITCHI_SIGNING_PUBLIC_KEY: ${{ vars.SIGNING_PUBLIC_KEY }}
           LITCHI_PREVIOUS_SIGNING_PUBLIC_KEY: ${{ vars.SIGNING_PREVIOUS_PUBLIC_KEY }}
+      - name: Real application session lifecycle
+        working-directory: desktop/src-tauri
+        run: cargo test --locked -- --include-ignored --skip actual_session_switch_system_tun_system
       - name: Upload isolated preview output
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -54,6 +56,7 @@ jobs:
           path: |
             desktop/src-tauri/target/release/litchi-desktop-preview.exe
             desktop/src-tauri/binaries/litchi-core.exe
+            desktop/src-tauri/binaries/wintun.dll
           if-no-files-found: error
   tun:
     runs-on: windows-latest
@@ -97,6 +100,20 @@ jobs:
           rustup toolchain install 1.101.0 --profile minimal
           rustup default 1.101.0
           cargo test --locked --lib real_tun_and_wfp_traffic -- --ignored --nocapture --test-threads=1
+      - name: Build renderer for native application session acceptance
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build
+      - name: Real application system-TUN-system switch
+        shell: pwsh
+        working-directory: desktop/src-tauri
+        run: |
+          if (Get-Service -Name LitchiTunService -ErrorAction SilentlyContinue) { throw 'Previous test service was not removed' }
+          New-Item -ItemType Directory -Force binaries | Out-Null
+          Copy-Item $env:LITCHI_TEST_TUN_CORE binaries/litchi-core.exe
+          Copy-Item (Join-Path (Split-Path $env:LITCHI_TEST_TUN_CORE) 'wintun.dll') binaries/wintun.dll
+          cargo test --locked actual_session_switch_system_tun_system -- --ignored --nocapture --test-threads=1
       - name: Cleanup isolated TUN service
         if: always()
         shell: pwsh

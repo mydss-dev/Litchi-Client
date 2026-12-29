@@ -1,9 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use litchi_native::{core::RunningCore, panel::Panel, profile::Node, system_proxy::SystemProxy};
-use serde::Serialize;
+use litchi_native::{
+    core::RunningCore,
+    panel::Panel,
+    profile::Node,
+    system_proxy::SystemProxy,
+    tun::{self, TunManager},
+    wfp::WfpGuard,
+};
+use serde::{Deserialize, Serialize};
 use std::{
-    net::TcpListener,
+    net::{Ipv4Addr, TcpListener},
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
@@ -11,6 +18,12 @@ use std::{
 use tauri::{Manager, State};
 
 type Shared = Arc<Mutex<Session>>;
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum NetworkMode {
+    System,
+    Tun,
+}
 struct Session {
     _lease: TcpListener,
     dir: PathBuf,
@@ -19,6 +32,15 @@ struct Session {
     nodes: Vec<Node>,
     core: Option<RunningCore>,
     proxy: SystemProxy,
+    mode: Option<NetworkMode>,
+    tun: Option<TunManager>,
+    tun_may_be_active: bool,
+    wfp: Option<WfpGuard>,
+    blocked_listener: Option<TcpListener>,
+    holding: bool,
+    kill_switch: bool,
+    dns: Option<Ipv4Addr>,
+    dns_tick: u8,
     issue: Option<String>,
     missed: u8,
 }
@@ -31,36 +53,186 @@ struct LoginResult {
 #[derive(Serialize)]
 struct Status {
     connected: bool,
+    mode: Option<NetworkMode>,
+    holding: bool,
+    kill_switch: bool,
+    tun_available: bool,
     message: Option<String>,
 }
 impl Session {
+    fn stop_tun(&mut self) -> Result<(), String> {
+        if self.tun_may_be_active {
+            self.tun.as_ref().ok_or("TUN 控制状态丢失")?.stop()?;
+            self.tun_may_be_active = false;
+        }
+        Ok(())
+    }
+    fn release_wfp(&mut self) {
+        if let Some(mut guard) = self.wfp.take() {
+            guard.release();
+        }
+    }
+    fn set_wfp(&mut self, enabled: bool) -> Result<(), String> {
+        if enabled && self.wfp.is_none() {
+            let mut guard = WfpGuard::new()?;
+            guard.engage(&self.exe)?;
+            self.wfp = Some(guard);
+        } else if !enabled {
+            self.release_wfp();
+        }
+        Ok(())
+    }
     fn disconnect(&mut self) -> Result<(), String> {
-        // Restore before removing the listener, so proxy-aware applications do not
-        // remain pointed at a dead port. If restoration fails, keep ownership.
+        // Keep protection until privileged TUN teardown and proxy restoration
+        // are confirmed; do not close core or guard on an uncertain stop.
+        self.stop_tun()?;
         self.proxy.recover()?;
+        self.release_wfp();
+        self.blocked_listener = None;
         if let Some(core) = self.core.as_mut() {
             core.stop()?;
         }
         self.core = None;
+        self.mode = None;
+        self.holding = false;
+        self.issue = None;
+        self.dns = None;
+        self.dns_tick = 0;
+        self.missed = 0;
+        self.kill_switch = false;
+        Ok(())
+    }
+    fn activate(&mut self, mode: NetworkMode, kill_switch: bool) -> Result<(), String> {
+        if self.holding {
+            return Err("请先解除当前断网保护".into());
+        }
+        let port = self.core.as_ref().ok_or("主核心未启动")?.mixed_port();
+        if self.mode == Some(mode) {
+            if mode == NetworkMode::Tun {
+                self.set_wfp(kill_switch)?;
+            }
+            self.kill_switch = kill_switch;
+            return Ok(());
+        }
+        match mode {
+            NetworkMode::System => {
+                if self.tun_may_be_active {
+                    self.stop_tun()?;
+                    self.core.as_ref().unwrap().reload_dns(&self.nodes, None)?;
+                    self.dns = None;
+                }
+                self.proxy.enable(port)?;
+                self.release_wfp();
+            }
+            NetworkMode::Tun => {
+                if self.tun.is_none() {
+                    self.tun = Some(TunManager::new(self.exe.clone(), &self.dir)?);
+                }
+                let manager = self.tun.as_mut().unwrap();
+                // Preflight/approval occur before modifying current DNS/proxy.
+                manager.prepare()?;
+                let dns = tun::physical_dns()?;
+                self.core
+                    .as_ref()
+                    .unwrap()
+                    .reload_dns(&self.nodes, Some(&dns.to_string()))?;
+                self.dns = Some(dns);
+                self.tun_may_be_active = true;
+                manager.start(port)?;
+                self.set_wfp(kill_switch)?;
+                self.proxy.recover()?;
+            }
+        }
+        self.mode = Some(mode);
+        self.kill_switch = kill_switch;
         self.issue = None;
         self.missed = 0;
         Ok(())
     }
+    fn rollback(&mut self, error: String) -> String {
+        match self.disconnect() {
+            Ok(()) => format!("{error}；连接已结束并恢复系统代理"),
+            Err(restore) => {
+                let text = format!("{error}；恢复未完成：{restore}");
+                self.issue = Some(text.clone());
+                text
+            }
+        }
+    }
     fn check(&mut self) {
+        if self.holding {
+            return;
+        }
         let Some(core) = self.core.as_ref() else {
             return;
         };
-        let healthy = core.ready() && self.proxy.is_owned(core.mixed_port()).unwrap_or(false);
-        if healthy {
+        let port = core.mixed_port();
+        let core_healthy = core.ready();
+        let layer_healthy = match self.mode {
+            Some(NetworkMode::System) => self.proxy.is_owned(port).unwrap_or(false),
+            Some(NetworkMode::Tun) => self.tun.as_ref().is_some_and(TunManager::ready),
+            None => false,
+        };
+        if core_healthy && layer_healthy {
             self.missed = 0;
+            if self.mode == Some(NetworkMode::Tun) {
+                self.dns_tick = (self.dns_tick + 1) % 5;
+                if self.dns_tick == 0 {
+                    if let Ok(dns) = tun::physical_dns() {
+                        if self.dns != Some(dns) {
+                            if core.reload_dns(&self.nodes, Some(&dns.to_string())).is_ok() {
+                                self.dns = Some(dns);
+                            } else {
+                                if self.kill_switch && self.wfp.is_some() {
+                                    self.holding = true;
+                                    self.issue =
+                                        Some("网络变化后的 DNS 更新失败，TUN 保护保持中".into());
+                                } else {
+                                    self.issue =
+                                        Some(self.rollback("网络变化后的 DNS 更新失败".into()));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             return;
         }
         self.missed = self.missed.saturating_add(1);
         if self.missed < 3 {
             return;
         }
+        if self.kill_switch && self.mode == Some(NetworkMode::Tun) && self.wfp.is_some() {
+            // WFP remains owned until an explicit disconnect is confirmed.
+            self.holding = true;
+            self.issue = Some("连接异常，TUN 断网保护保持中".into());
+            return;
+        }
+        if self.kill_switch
+            && self.mode == Some(NetworkMode::System)
+            && layer_healthy
+            && !core_healthy
+        {
+            let holding =
+                TcpListener::bind(("127.0.0.1", 0)).and_then(|l| Ok((l.local_addr()?.port(), l)));
+            if let Ok((blocked, listener)) = holding {
+                match self.proxy.hold(port, blocked) {
+                    Ok(()) => {
+                        self.blocked_listener = Some(listener);
+                        self.holding = true;
+                        self.issue = Some(
+                            "连接异常，系统代理断网保护保持中（仅保护使用系统代理的应用）".into(),
+                        );
+                        return;
+                    }
+                    Err(e) => {
+                        self.issue = Some(format!("无法确认断网保护：{e}"));
+                    }
+                }
+            }
+        }
         self.issue = Some(match self.disconnect() {
-            Ok(()) => "核心或系统代理状态异常，已结束连接".into(),
+            Ok(()) => "连接异常，已结束连接并恢复系统代理".into(),
             Err(e) => format!("连接异常，恢复未完成：{e}"),
         });
     }
@@ -144,7 +316,12 @@ async fn refresh_nodes(state: State<'_, Shared>) -> Result<Vec<Node>, String> {
     .await
 }
 #[tauri::command]
-async fn connect(state: State<'_, Shared>, id: usize) -> Result<(), String> {
+async fn connect(
+    state: State<'_, Shared>,
+    id: usize,
+    mode: NetworkMode,
+    kill_switch: bool,
+) -> Result<(), String> {
     blocking(state.inner().clone(), move |s| {
         if s.panel.is_none() {
             return Err("请先登录".into());
@@ -153,17 +330,30 @@ async fn connect(state: State<'_, Shared>, id: usize) -> Result<(), String> {
             return Err("请先断开已有连接".into());
         }
         s.proxy.recover()?;
-        let core = RunningCore::start(&s.exe, &s.dir, &s.nodes, id)?;
-        if let Err(e) = s.proxy.enable(core.mixed_port()) {
-            s.core = Some(core);
-            if let Err(restore) = s.disconnect() {
-                s.issue = Some(restore.clone());
-                return Err(format!("{e}；{restore}"));
-            }
-            return Err(e);
+        s.core = Some(RunningCore::start(&s.exe, &s.dir, &s.nodes, id)?);
+        if let Err(e) = s.activate(mode, kill_switch) {
+            return Err(s.rollback(e));
         }
-        s.core = Some(core);
-        s.issue = None;
+        Ok(())
+    })
+    .await
+}
+#[tauri::command]
+async fn switch_network(
+    state: State<'_, Shared>,
+    mode: NetworkMode,
+    kill_switch: bool,
+) -> Result<(), String> {
+    blocking(state.inner().clone(), move |s| {
+        if s.holding {
+            return Err("请先解除断网保护".into());
+        }
+        if s.mode.is_none() || s.core.is_none() {
+            return Err("请先建立连接".into());
+        }
+        if let Err(e) = s.activate(mode, kill_switch) {
+            return Err(s.rollback(e));
+        }
         Ok(())
     })
     .await
@@ -186,7 +376,11 @@ async fn logout(state: State<'_, Shared>) -> Result<(), String> {
 async fn status(state: State<'_, Shared>) -> Result<Status, String> {
     blocking(state.inner().clone(), |s| {
         Ok(Status {
-            connected: s.core.is_some() && s.issue.is_none(),
+            connected: s.core.is_some() && s.mode.is_some() && s.issue.is_none() && !s.holding,
+            mode: s.mode,
+            holding: s.holding,
+            kill_switch: s.kill_switch,
+            tun_available: tun::available_for_preview(&s.exe),
             message: s.issue.clone(),
         })
     })
@@ -213,6 +407,15 @@ fn main() {
                 nodes: vec![],
                 core: None,
                 proxy,
+                mode: None,
+                tun: None,
+                tun_may_be_active: false,
+                wfp: None,
+                blocked_listener: None,
+                holding: false,
+                kill_switch: false,
+                dns: None,
+                dns_tick: 0,
                 issue: None,
                 missed: 0,
             }));
@@ -233,6 +436,7 @@ fn main() {
             login_two_factor,
             refresh_nodes,
             connect,
+            switch_network,
             disconnect,
             logout,
             status
@@ -253,4 +457,189 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Windows 预览启动失败");
     application.run(|_, _| {});
+}
+
+#[cfg(test)]
+#[path = "../../native/tests/support/mod.rs"]
+mod test_proxy_fixture;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+    #[test]
+    #[ignore = "actual Windows proxy lifecycle; disposable CI only"]
+    fn system_connection_failure_holds_until_explicit_disconnect() {
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        let exe = PathBuf::from(std::env::var("LITCHI_TEST_CORE").unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let socks = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        socks.set_nonblocking(true).unwrap();
+        let p = socks.local_addr().unwrap().port();
+        let done = Arc::new(AtomicBool::new(false));
+        let d = done.clone();
+        let fixture = thread::spawn(move || {
+            while !d.load(Ordering::SeqCst) {
+                match socks.accept() {
+                    Ok((s, _)) => drop(s),
+                    Err(_) => thread::sleep(Duration::from_millis(20)),
+                }
+            }
+        });
+        let body=serde_json::to_vec(&serde_json::json!({"outbounds":[{"type":"socks","tag":"fixture","server":"127.0.0.1","server_port":p}]})).unwrap();
+        let nodes = litchi_native::profile::parse(&body).unwrap();
+        let core = RunningCore::start(&exe, dir.path(), &nodes, 1).unwrap();
+        let port = core.mixed_port();
+        let proxy = SystemProxy::new(dir.path());
+        let mut s = Session {
+            _lease: TcpListener::bind(("127.0.0.1", 0)).unwrap(),
+            dir: dir.path().to_path_buf(),
+            exe,
+            panel: None,
+            nodes,
+            core: Some(core),
+            proxy,
+            mode: None,
+            tun: None,
+            tun_may_be_active: false,
+            wfp: None,
+            blocked_listener: None,
+            holding: false,
+            kill_switch: false,
+            dns: None,
+            dns_tick: 0,
+            issue: None,
+            missed: 0,
+        };
+        // Always restore registry even during assertion panic.
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = SystemProxy::new(&self.0).recover();
+            }
+        }
+        let _cleanup = Cleanup(dir.path().to_path_buf());
+        s.activate(NetworkMode::System, true).unwrap();
+        assert!(s.proxy.is_owned(port).unwrap());
+        s.core.as_mut().unwrap().stop().unwrap();
+        for _ in 0..3 {
+            s.check();
+        }
+        assert!(s.holding);
+        let blocked = s
+            .blocked_listener
+            .as_ref()
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        assert_ne!(port, blocked);
+        assert!(s.proxy.is_owned(blocked).unwrap());
+        s.disconnect().unwrap();
+        assert!(!s.holding && s.core.is_none() && s.mode.is_none());
+        assert!(!dir.path().join("proxy_snapshot.json").exists());
+        done.store(true, Ordering::SeqCst);
+        fixture.join().unwrap();
+    }
+    #[test]
+    #[ignore = "actual TUN mode transitions; disposable elevated Windows runner only"]
+    fn actual_session_switch_system_tun_system() {
+        use std::process::Command;
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        let exe = PathBuf::from(std::env::var("LITCHI_TEST_TUN_CORE").expect("installed QA core"));
+        assert!(tun::available_for_preview(&exe));
+        let dir = tempfile::tempdir().unwrap();
+        let socks = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let socks_port = socks.local_addr().unwrap().port();
+        socks.set_nonblocking(true).unwrap();
+        let done = Arc::new(AtomicBool::new(false));
+        let delivered = Arc::new(AtomicBool::new(false));
+        let (d, sent) = (done.clone(), delivered.clone());
+        let fixture = thread::spawn(move || {
+            while !d.load(Ordering::SeqCst) {
+                match socks.accept() {
+                    Ok((s, _)) => {
+                        let sent = sent.clone();
+                        thread::spawn(move || crate::test_proxy_fixture::fixture(s, sent));
+                    }
+                    Err(_) => thread::sleep(Duration::from_millis(20)),
+                }
+            }
+        });
+        let body=serde_json::to_vec(&serde_json::json!({"outbounds":[{"type":"socks","tag":"fixture","server":"127.0.0.1","server_port":socks_port,"version":"5"}]})).unwrap();
+        let nodes = litchi_native::profile::parse(&body).unwrap();
+        let core = RunningCore::start(&exe, dir.path(), &nodes, 1).unwrap();
+        let (pid, port) = (core.pid(), core.mixed_port());
+        struct Cleanup(PathBuf, PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = SystemProxy::new(&self.0).recover();
+                let _ = Command::new(&self.1)
+                    .args(["tun-service", "uninstall"])
+                    .status();
+            }
+        }
+        let _cleanup = Cleanup(dir.path().to_path_buf(), exe.clone());
+        let mut s = Session {
+            _lease: TcpListener::bind(("127.0.0.1", 0)).unwrap(),
+            dir: dir.path().to_path_buf(),
+            exe,
+            panel: None,
+            nodes,
+            core: Some(core),
+            proxy: SystemProxy::new(dir.path()),
+            mode: None,
+            tun: None,
+            tun_may_be_active: false,
+            wfp: None,
+            blocked_listener: None,
+            holding: false,
+            kill_switch: false,
+            dns: None,
+            dns_tick: 0,
+            issue: None,
+            missed: 0,
+        };
+        s.activate(NetworkMode::System, false).unwrap();
+        assert!(s.proxy.is_owned(port).unwrap());
+        s.activate(NetworkMode::Tun, true).unwrap();
+        assert!(s.tun.as_ref().unwrap().ready() && s.wfp.is_some());
+        assert!(!dir.path().join("proxy_snapshot.json").exists());
+        let c = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(10))
+            .build()
+            .unwrap();
+        assert_eq!(
+            c.get("http://203.0.113.44/litchi-native-smoke")
+                .send()
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .text()
+                .unwrap(),
+            "litchi-real-core-ok!"
+        );
+        assert!(delivered.load(Ordering::SeqCst));
+        assert_eq!(
+            (
+                s.core.as_ref().unwrap().pid(),
+                s.core.as_ref().unwrap().mixed_port()
+            ),
+            (pid, port)
+        );
+        s.activate(NetworkMode::System, false).unwrap();
+        assert!(s.proxy.is_owned(port).unwrap() && s.wfp.is_none() && !s.tun_may_be_active);
+        assert_eq!(
+            (
+                s.core.as_ref().unwrap().pid(),
+                s.core.as_ref().unwrap().mixed_port()
+            ),
+            (pid, port)
+        );
+        s.disconnect().unwrap();
+        assert!(!dir.path().join("proxy_snapshot.json").exists() && s.core.is_none());
+        done.store(true, Ordering::SeqCst);
+        fixture.join().unwrap();
+    }
 }

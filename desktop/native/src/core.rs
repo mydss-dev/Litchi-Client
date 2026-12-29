@@ -231,6 +231,9 @@ impl RunningCore {
         }
         Ok(())
     }
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
     pub fn mixed_port(&self) -> u16 {
         self.mixed
     }

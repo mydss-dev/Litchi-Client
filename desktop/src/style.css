@@ -20,3 +20,5 @@ button:disabled{opacity:.6;cursor:not-allowed}
 :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .notice{max-width:520px;margin:18px auto 0;border:1px solid #db6d83;border-radius:16px;padding:12px 16px;color:var(--accent);background:var(--surface)}
 @media(prefers-color-scheme:dark){:root{color:#f3f2f7;background:#17171b;--surface:#232328;--line:#3a3a42;--action:#c92f52;--accent:#f17c98;--muted:#b9b8c3;color-scheme:dark}}
+
+.toggle-row{min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:16px;color:inherit}.toggle-row input{width:22px;height:22px;min-height:0;accent-color:var(--action);margin:0}
