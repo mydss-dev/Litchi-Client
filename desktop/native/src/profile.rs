@@ -1,0 +1,240 @@
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::collections::HashSet;
+
+const MAX_PROFILE: usize = 4 * 1024 * 1024;
+const PROTOCOLS: &[&str] = &[
+    "vmess",
+    "vless",
+    "trojan",
+    "shadowsocks",
+    "hysteria",
+    "hysteria2",
+    "tuic",
+    "anytls",
+    "socks",
+    "http",
+    "wireguard",
+    "ssh",
+];
+
+#[derive(Serialize, Clone)]
+pub struct Node {
+    pub id: usize,
+    pub name: String,
+    pub protocol: String,
+    #[serde(skip)]
+    pub outbound: Value,
+}
+
+/// Import only native proxy outbounds, not server-generated inbounds or routes.
+pub fn parse(body: &[u8]) -> Result<Vec<Node>, String> {
+    if body.len() > MAX_PROFILE {
+        return Err("订阅数据过大".into());
+    }
+    let v: Value = serde_json::from_slice(body).map_err(|_| "订阅不是有效的 sing-box JSON")?;
+    let list = v
+        .get("outbounds")
+        .and_then(Value::as_array)
+        .ok_or("订阅缺少节点列表")?;
+    let mut nodes = Vec::new();
+    for value in list {
+        if nodes.len() >= 5000 {
+            break;
+        }
+        let Some(type_) = value.get("type").and_then(Value::as_str) else {
+            continue;
+        };
+        if !PROTOCOLS.contains(&type_) {
+            continue;
+        }
+        let Some(tag) = value
+            .get("tag")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        else {
+            continue;
+        };
+        if !value
+            .get("server")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty())
+        {
+            continue;
+        }
+        let port = value
+            .get("server_port")
+            .and_then(Value::as_u64)
+            .is_some_and(|p| p > 0 && p <= 65535);
+        let range = value
+            .get("server_ports")
+            .and_then(Value::as_array)
+            .is_some_and(|p| !p.is_empty());
+        if !port && !range {
+            continue;
+        }
+        nodes.push(Node {
+            id: nodes.len() + 1,
+            name: tag.trim().into(),
+            protocol: type_.into(),
+            outbound: value.clone(),
+        });
+    }
+    if nodes.is_empty() {
+        return Err("订阅中没有受支持的可用节点".into());
+    }
+    Ok(nodes)
+}
+
+#[derive(Clone, Copy)]
+pub enum DnsMode {
+    System,
+    Google,
+    Cloudflare,
+}
+#[derive(Clone, Copy)]
+pub enum ProxyMode {
+    Rule,
+    Global,
+    Direct,
+}
+
+/// Main core configuration, ported from SingBoxConfig. Windows TUN remains a separate service.
+pub fn build(
+    nodes: &[Node],
+    selected_id: usize,
+    mixed: u16,
+    clash: u16,
+    secret: &str,
+    proxy: ProxyMode,
+    dns: DnsMode,
+    local_dns: Option<&str>,
+    allow_insecure: bool,
+) -> Result<Value, String> {
+    if mixed == 0 || clash == 0 || mixed == clash || secret.is_empty() {
+        return Err("本地端口或控制凭据无效".into());
+    }
+    if !nodes.iter().any(|n| n.id == selected_id) {
+        return Err("选中的节点不存在".into());
+    }
+    let mut tags = Vec::new();
+    let mut outbounds = Vec::new();
+    let mut seen = HashSet::new();
+    for node in nodes {
+        if !seen.insert(node.id) {
+            return Err("节点 ID 重复".into());
+        }
+        let tag = format!("node-{}", node.id);
+        let mut value = node.outbound.clone();
+        let map = value.as_object_mut().ok_or("节点格式错误")?;
+        map.insert("tag".into(), json!(tag));
+        map.remove("domain_resolver");
+        map.remove("_litchi_format");
+        if !allow_insecure {
+            if let Some(tls) = map.get_mut("tls").and_then(Value::as_object_mut) {
+                tls.remove("insecure");
+            }
+        }
+        tags.push(tag);
+        outbounds.push(value);
+    }
+    let mut selection = vec!["auto".to_owned()];
+    selection.extend(tags.clone());
+    outbounds.extend([
+        json!({"type":"urltest","tag":"auto","outbounds":tags,"url":"https://www.gstatic.com/generate_204","interval":"10m","tolerance":50}),
+        json!({"type":"selector","tag":"proxy","outbounds":selection,"default":format!("node-{selected_id}")}),
+        json!({"type":"direct","tag":"direct"}),
+        json!({"type":"block","tag":"block"}),
+    ]);
+    let local = match local_dns {
+        Some(server) => json!({"type":"udp","tag":"dns-local","server":server,"detour":"direct"}),
+        None => json!({"type":"local","tag":"dns-local"}),
+    };
+    let mut servers = match dns {
+        DnsMode::System => vec![],
+        DnsMode::Google => vec![
+            json!({"type":"https","tag":"dns-remote","server":"dns.google","server_port":443,"path":"/dns-query","tls":{"enabled":true,"server_name":"dns.google"},"detour":"proxy"}),
+        ],
+        DnsMode::Cloudflare => vec![
+            json!({"type":"https","tag":"dns-remote","server":"1.1.1.1","server_port":443,"path":"/dns-query","tls":{"enabled":true,"server_name":"cloudflare-dns.com"},"detour":"proxy"}),
+        ],
+    };
+    servers.push(local);
+    let mode = match proxy {
+        ProxyMode::Rule => "rule",
+        ProxyMode::Global => "global",
+        ProxyMode::Direct => "direct",
+    };
+    Ok(json!({
+        "log":{"level":"warn","timestamp":true},
+        "dns":{"servers":servers,"final":servers[0]["tag"],"strategy":"ipv4_only","reverse_mapping":true,"rules":[{"rule_set":["geosite-cn"],"server":"dns-local"}]},
+        "inbounds":[{"type":"mixed","tag":"mixed-in","listen":"127.0.0.1","listen_port":mixed}],
+        "outbounds":outbounds,
+        "route":{
+            "auto_detect_interface":true,
+            "default_domain_resolver":{"server":"dns-local","strategy":"ipv4_only"},
+            "rule_set":[
+                {"type":"local","tag":"geosite-cn","format":"binary","path":"rule_sets/geosite-cn.srs"},
+                {"type":"local","tag":"geoip-cn","format":"binary","path":"rule_sets/geoip-cn.srs"}
+            ],
+            "rules":[{"action":"sniff"},{"protocol":"dns","action":"hijack-dns"},{"ip_cidr":["198.18.0.0/15"],"outbound":"block"},{"clash_mode":"direct","outbound":"direct"},{"clash_mode":"global","outbound":"proxy"},{"rule_set":["geosite-cn","geoip-cn"],"outbound":"direct"},{"ip_is_private":true,"outbound":"direct"}],
+            "final":"proxy"
+        },
+        "experimental":{"clash_api":{"external_controller":format!("127.0.0.1:{clash}"),"secret":secret,"default_mode":mode},"cache_file":{"enabled":true,"path":"sing-box.db","store_fakeip":false}}
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn native_profile_preserves_real_fields_and_strips_panel_policy() {
+        let nodes = parse(br#"{"outbounds":[{"type":"direct","tag":"direct"},{"type":"vless","tag":"Japan","server":"example.org","server_port":443,"uuid":"synthetic","flow":"xtls-rprx-vision","domain_resolver":"panel-dns","tls":{"enabled":true,"insecure":true,"reality":{"enabled":true,"public_key":"fixture"}}},{"type":"unknown","tag":"bad","server":"x","server_port":123}]}"#).unwrap();
+        assert_eq!(nodes.len(), 1);
+        let c = build(
+            &nodes,
+            1,
+            7890,
+            9090,
+            "fixture",
+            ProxyMode::Rule,
+            DnsMode::System,
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(c["outbounds"][0]["flow"], "xtls-rprx-vision");
+        assert_eq!(c["outbounds"][0]["tls"]["reality"]["public_key"], "fixture");
+        assert!(c["outbounds"][0].get("domain_resolver").is_none());
+        assert!(c["outbounds"][0]["tls"].get("insecure").is_none());
+        assert_eq!(c["inbounds"][0]["listen"], "127.0.0.1");
+        assert_eq!(c["inbounds"].as_array().unwrap().len(), 1);
+        assert_eq!(c["route"]["rules"][2]["ip_cidr"][0], "198.18.0.0/15");
+        assert!(!serde_json::to_string(&nodes).unwrap().contains("synthetic"));
+        assert!(
+            build(
+                &nodes,
+                2,
+                7890,
+                9090,
+                "fixture",
+                ProxyMode::Rule,
+                DnsMode::System,
+                None,
+                false
+            )
+            .is_err()
+        );
+    }
+    #[test]
+    fn rejects_malformed_and_empty_profiles() {
+        assert!(parse(b"not JSON").is_err());
+        assert!(parse(br#"{"outbounds":[]}"#).is_err());
+        assert!(
+            parse(
+                br#"{"outbounds":[{"type":"vless","tag":"x","server":"x","server_port":65536}]}"#
+            )
+            .is_err()
+        );
+    }
+}

@@ -1,0 +1,51 @@
+name: Windows Tauri Preview
+on:
+  push:
+    branches: ['refactor/windows-tauri']
+    paths: ['desktop/**', '.github/workflows/windows-tauri-preview.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.24.7'
+          cache-dependency-path: core/singbox/go.sum
+      - name: Build unchanged Windows Go core
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force desktop/src-tauri/binaries | Out-Null
+          ./tool/build_singbox_desktop.ps1 -Target windows -Arch amd64
+          Copy-Item runtime/singbox/windows-amd64/litchi-core.exe desktop/src-tauri/binaries/litchi-core.exe
+          $exe = Resolve-Path desktop/src-tauri/binaries/litchi-core.exe
+          "LITCHI_TEST_CORE=$exe" >> $env:GITHUB_ENV
+      - name: Native tests including real retained core traffic
+        working-directory: desktop/native
+        run: cargo test --locked -- --include-ignored
+      - name: Build renderer
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build
+      - name: Windows executable build (no release)
+        working-directory: desktop
+        run: npm run tauri build -- --no-bundle --ci
+        env:
+          LITCHI_CONFIG_URL: ${{ vars.CDN_BASE_URL }}/config.json
+          LITCHI_SIGNING_PUBLIC_KEY: ${{ vars.SIGNING_PUBLIC_KEY }}
+          LITCHI_PREVIOUS_SIGNING_PUBLIC_KEY: ${{ vars.SIGNING_PREVIOUS_PUBLIC_KEY }}
+      - name: Upload isolated preview output
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: litchi-windows-preview-unbundled
+          path: |
+            desktop/src-tauri/target/release/litchi-desktop-preview.exe
+            desktop/src-tauri/target/release/litchi-core.exe
+          if-no-files-found: error
