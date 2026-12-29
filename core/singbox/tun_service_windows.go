@@ -21,9 +21,10 @@ import (
 	"time"
 	"unsafe"
 
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
-	"golang.org/x/sys/windows/registry"
 )
 
 const (
@@ -51,13 +52,13 @@ type tunServiceStatus struct {
 }
 
 type tunRuntime struct {
-	mu            sync.Mutex
-	core          nativeCore
-	state         string
-	lastErr       string
-	mainProxyPort int
+	mu              sync.Mutex
+	core            nativeCore
+	state           string
+	lastErr         string
+	mainProxyPort   int
 	mainCoreExePath string
-	generation    uint64
+	generation      uint64
 }
 
 func newTunRuntime() *tunRuntime {
@@ -372,6 +373,13 @@ func installTunWindowsService(args []string) int {
 	defer manager.Disconnect()
 
 	if existing, openErr := manager.OpenService(windowsTunServiceName); openErr == nil {
+		// Recheck ownership in the elevated process itself: another client
+		// may have installed its service while the UAC consent was pending.
+		if err := requireServiceOwner(existing, executable); err != nil {
+			existing.Close()
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
 		if err := stopManagedService(existing); err != nil {
 			existing.Close()
 			fmt.Fprintln(os.Stderr, err)
@@ -399,10 +407,8 @@ func installTunWindowsService(args []string) int {
 			fmt.Fprintln(os.Stderr, "timed out waiting for old TUN service deletion")
 			return 1
 		}
-	}
-
-	if err := writeTunServiceSettings(*authHash, *port); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	} else if openErr != windows.ERROR_SERVICE_DOES_NOT_EXIST {
+		fmt.Fprintln(os.Stderr, openErr)
 		return 1
 	}
 
@@ -428,6 +434,13 @@ func installTunWindowsService(args []string) int {
 		return 1
 	}
 	defer service.Close()
+	// Only write the shared service settings after the SCM confirms that we
+	// own the registration. A competing installation cannot be overwritten.
+	if err := writeTunServiceSettings(*authHash, *port); err != nil {
+		_ = service.Delete()
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	if err := service.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -435,7 +448,35 @@ func installTunWindowsService(args []string) int {
 	return 0
 }
 
+// The SCM quotes a path containing spaces. Accept only the exact registered
+// command for this executable, not a sibling, a prefix or an arbitrary service.
+func requireServiceOwner(service *mgr.Service, executable string) error {
+	config, err := service.Config()
+	if err != nil {
+		return fmt.Errorf("cannot verify TUN service ownership: %w", err)
+	}
+	expected := syscall.EscapeArg(executable) + " tun-service run"
+	if !strings.EqualFold(config.BinaryPathName, expected) {
+		return fmt.Errorf("refusing to modify TUN service owned by another installation")
+	}
+	return nil
+}
+
 func uninstallTunWindowsService() int {
+	executable, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	executable, err = filepath.Abs(executable)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := verifyInstallPathSafety(executable); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	manager, err := mgr.Connect()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -444,6 +485,11 @@ func uninstallTunWindowsService() int {
 	defer manager.Disconnect()
 
 	if service, openErr := manager.OpenService(windowsTunServiceName); openErr == nil {
+		if err := requireServiceOwner(service, executable); err != nil {
+			service.Close()
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
 		if err := stopManagedService(service); err != nil {
 			service.Close()
 			fmt.Fprintln(os.Stderr, err)
@@ -454,9 +500,19 @@ func uninstallTunWindowsService() int {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		service.Close()
+		// Keep the handle open until settings are removed; the marked SCM
+		// registration cannot be replaced while this handle exists.
+		defer service.Close()
+	} else if openErr == windows.ERROR_SERVICE_DOES_NOT_EXIST {
+		return 0
+	} else {
+		fmt.Fprintln(os.Stderr, openErr)
+		return 1
 	}
-	_ = registry.DeleteKey(registry.LOCAL_MACHINE, windowsTunServiceRegistryKey)
+	if err := registry.DeleteKey(registry.LOCAL_MACHINE, windowsTunServiceRegistryKey); err != nil && err != windows.ERROR_FILE_NOT_FOUND {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	return 0
 }
 

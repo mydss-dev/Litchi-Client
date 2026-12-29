@@ -8,5 +8,5 @@
     "windows":[{"label":"main","title":"Litchi Preview","width":1000,"height":740,"minWidth":900,"minHeight":700}],
     "security":{"csp":"default-src 'self'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; object-src 'none'; frame-src 'none'"}
   },
-  "bundle":{"active":true,"targets":["nsis"],"icon":["icons/icon.ico"],"resources":{"binaries/litchi-core.exe":"litchi-core.exe","binaries/wintun.dll":"wintun.dll"}}
+  "bundle":{"active":true,"targets":["nsis"],"icon":["icons/icon.ico"],"windows":{"nsis":{"installMode":"perMachine","installerHooks":"installer-hooks.nsh"}},"resources":{"binaries/litchi-core.exe":"litchi-core.exe","binaries/wintun.dll":"wintun.dll"}}
 }
