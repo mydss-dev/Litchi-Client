@@ -240,6 +240,29 @@ mod tests {
                 .unwrap()["default"],
             "auto"
         );
+        for (dns, server, sni) in [
+            (DnsMode::Google, "dns.google", "dns.google"),
+            (DnsMode::Cloudflare, "1.1.1.1", "cloudflare-dns.com"),
+        ] {
+            let d = build(
+                &nodes,
+                1,
+                7890,
+                9090,
+                "fixture",
+                ProxyMode::Global,
+                dns,
+                Some("192.0.2.53"),
+                false,
+            )
+            .unwrap();
+            assert_eq!(d["dns"]["final"], "dns-remote");
+            assert_eq!(d["dns"]["servers"][0]["server"], server);
+            assert_eq!(d["dns"]["servers"][0]["tls"]["server_name"], sni);
+            assert_eq!(d["dns"]["servers"][0]["detour"], "proxy");
+            assert_eq!(d["dns"]["servers"][1]["server"], "192.0.2.53");
+            assert_eq!(d["experimental"]["clash_api"]["default_mode"], "global");
+        }
         assert_eq!(c["outbounds"][0]["flow"], "xtls-rprx-vision");
         assert_eq!(c["outbounds"][0]["tls"]["reality"]["public_key"], "fixture");
         assert!(c["outbounds"][0].get("domain_resolver").is_none());

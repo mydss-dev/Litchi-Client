@@ -8,6 +8,7 @@ pub mod credentials;
 pub mod panel;
 pub mod profile;
 pub mod security;
+pub mod settings;
 pub mod support;
 #[cfg(windows)]
 pub mod system_proxy;

@@ -45,7 +45,15 @@ fn connect_traffic_and_disconnect() {
     let work = tempfile::tempdir().unwrap();
     let body = json!({"outbounds":[{"type":"socks","tag":"fixture","server":"127.0.0.1","server_port":port,"version":"5"}]});
     let nodes = profile::parse(&serde_json::to_vec(&body).unwrap()).unwrap();
-    let mut process = RunningCore::start(&core, work.path(), &nodes, 1).expect("actual core ready");
+    let mut process = RunningCore::start(
+        &core,
+        work.path(),
+        &nodes,
+        1,
+        profile::ProxyMode::Rule,
+        profile::DnsMode::System,
+    )
+    .expect("actual core ready");
     let mixed = process.mixed_port();
     let http = reqwest::blocking::Client::builder()
         .no_proxy()
@@ -230,7 +238,15 @@ fn actual_selector_and_delay_through_outbound() {
         {"type":"socks","tag":"Broken","server":"127.0.0.1","server_port":bad.port,"version":"5"}]})).unwrap()).unwrap();
     let exe = PathBuf::from(std::env::var("LITCHI_TEST_CORE").unwrap());
     let work = tempfile::tempdir().unwrap();
-    let mut core = RunningCore::start(&exe, work.path(), &nodes, 1).unwrap();
+    let mut core = RunningCore::start(
+        &exe,
+        work.path(),
+        &nodes,
+        1,
+        profile::ProxyMode::Rule,
+        profile::DnsMode::System,
+    )
+    .unwrap();
     let identity = (core.pid(), core.mixed_port());
     let url = "http://203.0.113.44/litchi-native-smoke";
     let client = reqwest::blocking::Client::builder()
@@ -276,6 +292,45 @@ fn actual_selector_and_delay_through_outbound() {
     assert!(results[2].delay_ms.is_none() && results[2].error.is_some());
     assert!(a.hits.load(Ordering::SeqCst) > before.0 && b.hits.load(Ordering::SeqCst) > before.1);
     assert_eq!(core.current_selection().unwrap(), 2);
+    // Existing open connections must actually close on explicit switch cleanup,
+    // rather than merely accepting a DELETE /connections request.
+    let mut held = TcpStream::connect(("127.0.0.1", identity.1)).unwrap();
+    held.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    held.write_all(b"CONNECT 203.0.113.44:80 HTTP/1.1\r\nHost: 203.0.113.44:80\r\n\r\n")
+        .unwrap();
+    let mut response = Vec::new();
+    while !response.ends_with(b"\r\n\r\n") && response.len() < 8192 {
+        let mut byte = [0];
+        held.read_exact(&mut byte).unwrap();
+        response.push(byte[0]);
+    }
+    assert!(response.starts_with(b"HTTP/1.1 200") || response.starts_with(b"HTTP/1.0 200"));
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let counters = core.counters().unwrap();
+        assert!(counters.upload_total > 0 && counters.download_total > 0);
+        if counters.connections > 0 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "open proxy stream missing from actual connection table"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    core.close_connections().unwrap();
+    let mut byte = [0];
+    match held.read(&mut byte) {
+        Ok(0) => {}
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::ConnectionAborted
+                    | std::io::ErrorKind::BrokenPipe
+            ) => {}
+        other => panic!("old proxied stream did not close: {other:?}"),
+    }
     // Global mode uses the selected outbound even for a loopback target.
     // Direct mode reaches the local HTTP server instead. Check real data
     // rather than trusting Clash PATCH's 204 response.
@@ -369,7 +424,19 @@ fn actual_selector_and_delay_through_outbound() {
     );
     temporary.stop().unwrap();
     assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
-    let mut restarted = RunningCore::start(&exe, work.path(), &nodes, 1).unwrap();
+    let mut restarted = RunningCore::start(
+        &exe,
+        work.path(),
+        &nodes,
+        1,
+        profile::ProxyMode::Direct,
+        profile::DnsMode::System,
+    )
+    .unwrap();
     assert_eq!(restarted.current_selection().unwrap(), 1);
+    assert_eq!(
+        restarted.current_mode().unwrap(),
+        profile::ProxyMode::Direct
+    );
     restarted.stop().unwrap();
 }

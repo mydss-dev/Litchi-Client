@@ -537,7 +537,15 @@ mod tests {
             })
         };
         let nodes=profile::parse(&serde_json::to_vec(&json!({"outbounds":[{"type":"socks","tag":"fixture","server":"127.0.0.1","server_port":port,"version":"5"}]})).unwrap()).unwrap();
-        let mut core = RunningCore::start(&exe, work.path(), &nodes, 1).unwrap();
+        let mut core = RunningCore::start(
+            &exe,
+            work.path(),
+            &nodes,
+            1,
+            crate::profile::ProxyMode::Rule,
+            crate::profile::DnsMode::System,
+        )
+        .unwrap();
         let dns = physical_dns().unwrap().to_string();
         core.reload_dns(&nodes, crate::profile::DnsMode::System, Some(&dns))
             .unwrap();

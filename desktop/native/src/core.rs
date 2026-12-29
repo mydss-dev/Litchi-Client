@@ -39,6 +39,18 @@ pub struct DelayResult {
     pub delay_ms: Option<u64>,
     pub error: Option<String>,
 }
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeCounters {
+    pub download_total: u64,
+    pub upload_total: u64,
+    #[serde(deserialize_with = "connection_count")]
+    pub connections: usize,
+}
+fn connection_count<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<usize, D::Error> {
+    let connections = Option::<Vec<serde::de::IgnoredAny>>::deserialize(deserializer)?;
+    Ok(connections.map_or(0, |v| v.len()))
+}
 #[derive(Deserialize)]
 struct SelectorState {
     now: String,
@@ -170,18 +182,27 @@ fn provision(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 impl RunningCore {
-    pub fn start(exe: &Path, dir: &Path, nodes: &[Node], id: usize) -> Result<Self, String> {
-        Self::start_inner(exe, dir, nodes, id, false)
+    pub fn start(
+        exe: &Path,
+        dir: &Path,
+        nodes: &[Node],
+        id: usize,
+        proxy: ProxyMode,
+        dns: DnsMode,
+    ) -> Result<Self, String> {
+        Self::start_inner(exe, dir, nodes, id, proxy, dns, false)
     }
     pub fn start_probe(exe: &Path, dir: &Path, nodes: &[Node]) -> Result<Self, String> {
         let id = nodes.first().ok_or("没有待测速节点")?.id;
-        Self::start_inner(exe, dir, nodes, id, true)
+        Self::start_inner(exe, dir, nodes, id, ProxyMode::Rule, DnsMode::System, true)
     }
     fn start_inner(
         exe: &Path,
         dir: &Path,
         nodes: &[Node],
         id: usize,
+        proxy: ProxyMode,
+        dns: DnsMode,
         probe_only: bool,
     ) -> Result<Self, String> {
         if !exe.is_absolute() || !exe.is_file() {
@@ -197,17 +218,7 @@ impl RunningCore {
         let [mixed, clash, control] = free_ports().map_err(|_| "无法分配本地端口")?;
         let token = token();
         let secret = token.clone() + &crate::core::token();
-        let mut data = profile::build(
-            nodes,
-            id,
-            mixed,
-            clash,
-            &secret,
-            ProxyMode::Rule,
-            DnsMode::System,
-            None,
-            false,
-        )?;
+        let mut data = profile::build(nodes, id, mixed, clash, &secret, proxy, dns, None, false)?;
         if probe_only {
             // Temporary core shares neither persistent selector cache nor auto probes;
             // only the explicit per-node delay requests run.
@@ -283,7 +294,7 @@ impl RunningCore {
                     // Cache can carry a previous selector. Explicitly verify the
                     // requested choice, including after restart.
                     running.select_node(nodes, id)?;
-                    running.set_mode(ProxyMode::Rule)?;
+                    running.set_mode(proxy)?;
                     return Ok(running);
                 }
             }
@@ -398,6 +409,31 @@ impl RunningCore {
             || self.current_mode()? != mode
         {
             return Err("代理模式切换未获确认".into());
+        }
+        Ok(())
+    }
+    /// Read only the actual aggregate counters. No destination or connection
+    /// metadata leaves native code.
+    pub fn counters(&self) -> Result<RuntimeCounters, String> {
+        self.client
+            .get(format!("http://127.0.0.1:{}/connections", self.clash))
+            .bearer_auth(&self.secret)
+            .send()
+            .map_err(|_| "读取实时流量失败")?
+            .error_for_status()
+            .map_err(|_| "读取实时流量失败")?
+            .json()
+            .map_err(|_| "实时流量响应无效".into())
+    }
+    pub fn close_connections(&self) -> Result<(), String> {
+        let result = self
+            .client
+            .delete(format!("http://127.0.0.1:{}/connections", self.clash))
+            .bearer_auth(&self.secret)
+            .timeout(Duration::from_secs(3))
+            .send();
+        if !result.is_ok_and(|r| r.status() == reqwest::StatusCode::NO_CONTENT) {
+            return Err("旧连接关闭未获确认，请重连".into());
         }
         Ok(())
     }

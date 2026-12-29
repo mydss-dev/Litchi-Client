@@ -5,13 +5,14 @@ use litchi_native::{
     core::{DelayResult, RunningCore},
     credentials,
     panel::{AccountSummary, Catalog, GuestConfig, Panel},
-    profile::{DnsMode, Node},
+    profile::{DnsMode, Node, ProxyMode},
+    settings::{NetworkMode, Preferences},
     support::{Knowledge, Notice, NoticePage, Ticket, TicketUpload},
     system_proxy::SystemProxy,
     tun::{self, TunManager},
     wfp::WfpGuard,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{
     net::{Ipv4Addr, TcpListener},
     path::PathBuf,
@@ -24,12 +25,6 @@ use std::{
 use tauri::{Emitter, Manager, State};
 
 type Shared = Arc<Mutex<Session>>;
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum NetworkMode {
-    System,
-    Tun,
-}
 struct Session {
     _lease: TcpListener,
     dir: PathBuf,
@@ -37,6 +32,9 @@ struct Session {
     panel: Option<Panel>,
     guest_panel: Option<Panel>,
     nodes: Vec<Node>,
+    pending_selection: Option<usize>,
+    preferences: Preferences,
+    settings_warning: Option<String>,
     core: Option<RunningCore>,
     node_probe: Option<Arc<AtomicBool>>,
     proxy: SystemProxy,
@@ -64,6 +62,9 @@ struct Status {
     connected: bool,
     selection: Option<usize>,
     auto_node: Option<usize>,
+    preferences: Preferences,
+    routing_mode: Option<ProxyMode>,
+    settings_warning: Option<String>,
     mode: Option<NetworkMode>,
     holding: bool,
     kill_switch: bool,
@@ -71,6 +72,35 @@ struct Status {
     message: Option<String>,
 }
 impl Session {
+    fn replace_nodes(&mut self, nodes: Vec<Node>) {
+        self.pending_selection = self.preferences.selected_id(&nodes);
+        self.nodes = nodes;
+    }
+    fn save_preferences(&mut self) -> Result<(), String> {
+        match self.preferences.save(&self.dir) {
+            Ok(()) => {
+                self.settings_warning = None;
+                Ok(())
+            }
+            Err(e) => {
+                let warning = format!("{e}；当前会话已应用，重启后可能恢复原设置");
+                self.settings_warning = Some(warning.clone());
+                Err(warning)
+            }
+        }
+    }
+    fn settings_ready(&self) -> Result<(), String> {
+        if self.panel.is_none() {
+            return Err("请先登录".into());
+        }
+        if self.node_probe.is_some() {
+            return Err("测速尚未结束，请先停止测速".into());
+        }
+        if self.holding || self.issue.is_some() {
+            return Err("请先处理连接异常".into());
+        }
+        Ok(())
+    }
     fn stop_tun(&mut self) -> Result<(), String> {
         if self.tun_may_be_active {
             self.tun.as_ref().ok_or("TUN 控制状态丢失")?.stop()?;
@@ -132,10 +162,11 @@ impl Session {
             NetworkMode::System => {
                 if self.tun_may_be_active {
                     self.stop_tun()?;
-                    self.core
-                        .as_ref()
-                        .unwrap()
-                        .reload_dns(&self.nodes, DnsMode::System, None)?;
+                    self.core.as_ref().unwrap().reload_dns(
+                        &self.nodes,
+                        self.preferences.dns_mode,
+                        None,
+                    )?;
                     self.dns = None;
                 }
                 self.proxy.enable(port)?;
@@ -151,7 +182,7 @@ impl Session {
                 let dns = tun::physical_dns()?;
                 self.core.as_ref().unwrap().reload_dns(
                     &self.nodes,
-                    DnsMode::System,
+                    self.preferences.dns_mode,
                     Some(&dns.to_string()),
                 )?;
                 self.dns = Some(dns);
@@ -166,6 +197,35 @@ impl Session {
         self.issue = None;
         self.missed = 0;
         Ok(())
+    }
+    fn dns_failure(&mut self, error: String) -> String {
+        if self.kill_switch && self.mode == Some(NetworkMode::Tun) && self.wfp.is_some() {
+            self.holding = true;
+            let message = format!("{error}；TUN 断网保护保持中");
+            self.issue = Some(message.clone());
+            return message;
+        }
+        if self.kill_switch && self.mode == Some(NetworkMode::System) {
+            if let Some(core) = self.core.as_ref() {
+                let port = core.mixed_port();
+                if self.proxy.is_owned(port).unwrap_or(false) {
+                    if let Ok(listener) = TcpListener::bind(("127.0.0.1", 0)) {
+                        if let Ok(addr) = listener.local_addr() {
+                            if self.proxy.hold(port, addr.port()).is_ok() {
+                                self.blocked_listener = Some(listener);
+                                self.holding = true;
+                                let message = format!(
+                                    "{error}；系统代理断网保护保持中（仅保护使用系统代理的应用）"
+                                );
+                                self.issue = Some(message.clone());
+                                return message;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.rollback(error)
     }
     fn rollback(&mut self, error: String) -> String {
         match self.disconnect() {
@@ -199,19 +259,17 @@ impl Session {
                     if let Ok(dns) = tun::physical_dns() {
                         if self.dns != Some(dns) {
                             if core
-                                .reload_dns(&self.nodes, DnsMode::System, Some(&dns.to_string()))
+                                .reload_dns(
+                                    &self.nodes,
+                                    self.preferences.dns_mode,
+                                    Some(&dns.to_string()),
+                                )
                                 .is_ok()
                             {
                                 self.dns = Some(dns);
                             } else {
-                                if self.kill_switch && self.wfp.is_some() {
-                                    self.holding = true;
-                                    self.issue =
-                                        Some("网络变化后的 DNS 更新失败，TUN 保护保持中".into());
-                                } else {
-                                    self.issue =
-                                        Some(self.rollback("网络变化后的 DNS 更新失败".into()));
-                                }
+                                self.issue =
+                                    Some(self.dns_failure("网络变化后的 DNS 更新失败".into()));
                             }
                         }
                     }
@@ -297,7 +355,7 @@ async fn restore_session(state: State<'_, Shared>) -> Result<Option<LoginResult>
             Ok(nodes) => (nodes, None),
             Err(e) => (vec![], Some(e)),
         };
-        s.nodes = nodes.clone();
+        s.replace_nodes(nodes.clone());
         s.panel = Some(candidate);
         Ok(Some(LoginResult {
             requires_two_factor: false,
@@ -361,7 +419,7 @@ async fn register_account(
             .err();
         s.guest_panel = None;
         s.panel = Some(panel);
-        s.nodes = nodes.clone();
+        s.replace_nodes(nodes.clone());
         Ok(LoginResult {
             requires_two_factor: false,
             nodes,
@@ -426,7 +484,7 @@ async fn login(
                 .err()
         };
         s.panel = Some(candidate);
-        s.nodes = nodes.clone();
+        s.replace_nodes(nodes.clone());
         Ok(LoginResult {
             requires_two_factor,
             nodes,
@@ -449,7 +507,7 @@ async fn login_two_factor(state: State<'_, Shared>, code: String) -> Result<Logi
             .saved_session()
             .and_then(|saved| credentials::save_session(&s.dir, &saved))
             .err();
-        s.nodes = nodes.clone();
+        s.replace_nodes(nodes.clone());
         Ok(LoginResult {
             requires_two_factor: false,
             nodes,
@@ -470,7 +528,7 @@ async fn refresh_nodes(state: State<'_, Shared>) -> Result<Vec<Node>, String> {
         }
         let panel = s.panel.as_ref().ok_or("请先登录")?;
         let nodes = panel.nodes()?;
-        s.nodes = nodes.clone();
+        s.replace_nodes(nodes.clone());
         Ok(nodes)
     })
     .await
@@ -578,7 +636,7 @@ async fn reset_subscription(state: State<'_, Shared>) -> Result<SubscriptionRese
         let panel = s.panel.clone().ok_or("请先登录")?;
         // Disconnect first; if cleanup fails, do not rotate credentials.
         s.disconnect()?;
-        s.nodes.clear();
+        s.replace_nodes(vec![]);
         // Even a failed/ambiguous rotation may have changed server credentials.
         // Discard old cached outbounds and only accept a fresh actual profile.
         let result = panel.reset_subscription();
@@ -586,7 +644,7 @@ async fn reset_subscription(state: State<'_, Shared>) -> Result<SubscriptionRese
         let reset_error = result.err();
         let node_error = match panel.nodes() {
             Ok(nodes) => {
-                s.nodes = nodes;
+                s.replace_nodes(nodes);
                 None
             }
             Err(error) => Some(error),
@@ -784,11 +842,30 @@ fn open_support_link(url: String) -> Result<(), String> {
 #[tauri::command]
 async fn select_node(state: State<'_, Shared>, id: usize) -> Result<(), String> {
     blocking(state.inner().clone(), move |s| {
-        if s.holding || s.issue.is_some() {
-            return Err("请先处理连接异常".into());
+        s.settings_ready()?;
+        let mut next = s.preferences.clone();
+        let unique = next.select(&s.nodes, id)?;
+        let close_error = if let Some(core) = s.core.as_ref() {
+            let previous = core.current_selection()?;
+            core.select_node(&s.nodes, id)?;
+            if previous != id {
+                core.close_connections().err()
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        s.pending_selection = Some(id);
+        s.preferences = next;
+        s.save_preferences()?;
+        if !unique {
+            s.settings_warning = Some("节点名称重复，本次选择有效，刷新或重启后自动选择".into());
         }
-        let core = s.core.as_mut().ok_or("请先连接")?;
-        core.select_node(&s.nodes, id)
+        if let Some(e) = close_error {
+            return Err(format!("节点已切换；{e}"));
+        }
+        Ok(())
     })
     .await
 }
@@ -890,24 +967,27 @@ async fn test_node_delays(
     .map_err(|_| "测速任务执行失败")?
 }
 #[tauri::command]
-async fn connect(
-    state: State<'_, Shared>,
-    id: usize,
-    mode: NetworkMode,
-    kill_switch: bool,
-) -> Result<(), String> {
+async fn connect(state: State<'_, Shared>) -> Result<(), String> {
     blocking(state.inner().clone(), move |s| {
-        if s.node_probe.is_some() {
-            return Err("测速尚未结束，请先停止测速".into());
-        }
-        if s.panel.is_none() {
-            return Err("请先登录".into());
-        }
+        s.settings_ready()?;
         if s.core.is_some() {
             return Err("请先断开已有连接".into());
         }
+        let id = s.pending_selection.ok_or("请先选择节点")?;
+        let mode = s.preferences.network_mode;
+        let kill_switch = s.preferences.kill_switch;
+        if mode == NetworkMode::Tun && !tun::available_for_preview(&s.exe) {
+            return Err("TUN 需要安全安装后才可用，请选择系统代理".into());
+        }
         s.proxy.recover()?;
-        s.core = Some(RunningCore::start(&s.exe, &s.dir, &s.nodes, id)?);
+        s.core = Some(RunningCore::start(
+            &s.exe,
+            &s.dir,
+            &s.nodes,
+            id,
+            s.preferences.proxy_mode,
+            s.preferences.dns_mode,
+        )?);
         if let Err(e) = s.activate(mode, kill_switch) {
             return Err(s.rollback(e));
         }
@@ -922,16 +1002,62 @@ async fn switch_network(
     kill_switch: bool,
 ) -> Result<(), String> {
     blocking(state.inner().clone(), move |s| {
-        if s.holding {
-            return Err("请先解除断网保护".into());
+        s.settings_ready()?;
+        if mode == NetworkMode::Tun && !tun::available_for_preview(&s.exe) {
+            return Err("TUN 需要安全安装后才可用".into());
         }
-        if s.mode.is_none() || s.core.is_none() {
-            return Err("请先建立连接".into());
+        if s.core.is_some() {
+            if s.mode.is_none() {
+                return Err("连接状态未确认".into());
+            }
+            if let Err(e) = s.activate(mode, kill_switch) {
+                return Err(s.rollback(e));
+            }
         }
-        if let Err(e) = s.activate(mode, kill_switch) {
-            return Err(s.rollback(e));
+        s.preferences.network_mode = mode;
+        s.preferences.kill_switch = kill_switch;
+        s.save_preferences()
+    })
+    .await
+}
+#[tauri::command]
+async fn set_routing_mode(state: State<'_, Shared>, mode: ProxyMode) -> Result<(), String> {
+    blocking(state.inner().clone(), move |s| {
+        s.settings_ready()?;
+        let close_error = if let Some(core) = s.core.as_ref() {
+            let previous = core.current_mode()?;
+            core.set_mode(mode)?;
+            if previous != mode {
+                core.close_connections().err()
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        s.preferences.proxy_mode = mode;
+        s.save_preferences()?;
+        if let Some(e) = close_error {
+            return Err(format!("代理模式已切换；{e}"));
         }
         Ok(())
+    })
+    .await
+}
+#[tauri::command]
+async fn set_dns_mode(state: State<'_, Shared>, mode: DnsMode) -> Result<(), String> {
+    blocking(state.inner().clone(), move |s| {
+        s.settings_ready()?;
+        if mode != s.preferences.dns_mode {
+            if let Some(core) = s.core.as_ref() {
+                let physical = s.dns.map(|ip| ip.to_string());
+                if let Err(e) = core.reload_dns(&s.nodes, mode, physical.as_deref()) {
+                    return Err(s.dns_failure(e));
+                }
+            }
+            s.preferences.dns_mode = mode;
+        }
+        s.save_preferences()
     })
     .await
 }
@@ -952,7 +1078,7 @@ async fn logout(state: State<'_, Shared>) -> Result<Option<String>, String> {
             .take()
             .and_then(|panel| panel.revoke_current().err())
             .map(|err| format!("已退出本机登录，但服务端会话撤销未确认：{err}"));
-        s.nodes.clear();
+        s.replace_nodes(vec![]);
         s.guest_panel = None;
         Ok(warning)
     })
@@ -961,7 +1087,10 @@ async fn logout(state: State<'_, Shared>) -> Result<Option<String>, String> {
 #[tauri::command]
 async fn status(state: State<'_, Shared>) -> Result<Status, String> {
     blocking(state.inner().clone(), |s| {
-        let selection = s.core.as_ref().and_then(|c| c.current_selection().ok());
+        let selection = match &s.core {
+            Some(c) => c.current_selection().ok(),
+            None => s.pending_selection,
+        };
         let auto_node = if selection == Some(0) {
             s.core
                 .as_ref()
@@ -974,6 +1103,9 @@ async fn status(state: State<'_, Shared>) -> Result<Status, String> {
             connected: s.core.is_some() && s.mode.is_some() && s.issue.is_none() && !s.holding,
             selection,
             auto_node,
+            preferences: s.preferences.clone(),
+            routing_mode: s.core.as_ref().and_then(|c| c.current_mode().ok()),
+            settings_warning: s.settings_warning.clone(),
             mode: s.mode,
             holding: s.holding,
             kill_switch: s.kill_switch,
@@ -996,6 +1128,13 @@ fn main() {
             let proxy = SystemProxy::new(&dir);
             proxy.recover().map_err(std::io::Error::other)?;
             litchi_native::core::cleanup_stale_configs(&dir).map_err(std::io::Error::other)?;
+            let (preferences, settings_warning) = match Preferences::load(&dir) {
+                Ok(value) => (value, None),
+                Err(e) => (
+                    Preferences::default(),
+                    Some(format!("{e}；暂用默认网络设置，修改后重新保存")),
+                ),
+            };
             let state = Arc::new(Mutex::new(Session {
                 _lease: lease,
                 dir,
@@ -1003,6 +1142,9 @@ fn main() {
                 panel: None,
                 guest_panel: None,
                 nodes: vec![],
+                pending_selection: None,
+                preferences,
+                settings_warning,
                 core: None,
                 node_probe: None,
                 proxy,
@@ -1084,6 +1226,8 @@ fn main() {
             test_node_delays,
             connect,
             switch_network,
+            set_routing_mode,
+            set_dns_mode,
             disconnect,
             logout,
             status
@@ -1135,7 +1279,15 @@ mod tests {
         });
         let body=serde_json::to_vec(&serde_json::json!({"outbounds":[{"type":"socks","tag":"fixture","server":"127.0.0.1","server_port":p}]})).unwrap();
         let nodes = litchi_native::profile::parse(&body).unwrap();
-        let core = RunningCore::start(&exe, dir.path(), &nodes, 1).unwrap();
+        let core = RunningCore::start(
+            &exe,
+            dir.path(),
+            &nodes,
+            1,
+            ProxyMode::Rule,
+            DnsMode::System,
+        )
+        .unwrap();
         let port = core.mixed_port();
         let proxy = SystemProxy::new(dir.path());
         let mut s = Session {
@@ -1145,6 +1297,9 @@ mod tests {
             panel: None,
             guest_panel: None,
             nodes,
+            pending_selection: Some(1),
+            preferences: Preferences::default(),
+            settings_warning: None,
             core: Some(core),
             node_probe: None,
             proxy,
@@ -1169,6 +1324,24 @@ mod tests {
         }
         let _cleanup = Cleanup(dir.path().to_path_buf());
         s.activate(NetworkMode::System, true).unwrap();
+        assert!(s.proxy.is_owned(port).unwrap());
+        // Persistence must survive a new load and must not change current OS
+        // proxy ownership, even while connected.
+        s.preferences.proxy_mode = ProxyMode::Global;
+        s.core
+            .as_ref()
+            .unwrap()
+            .set_mode(ProxyMode::Global)
+            .unwrap();
+        s.save_preferences().unwrap();
+        assert_eq!(
+            Preferences::load(&s.dir).unwrap().proxy_mode,
+            ProxyMode::Global
+        );
+        assert_eq!(
+            s.core.as_ref().unwrap().current_mode().unwrap(),
+            ProxyMode::Global
+        );
         assert!(s.proxy.is_owned(port).unwrap());
         s.core.as_mut().unwrap().stop().unwrap();
         for _ in 0..3 {
@@ -1217,7 +1390,15 @@ mod tests {
         });
         let body=serde_json::to_vec(&serde_json::json!({"outbounds":[{"type":"socks","tag":"fixture","server":"127.0.0.1","server_port":socks_port,"version":"5"},{"type":"socks","tag":"fixture-2","server":"127.0.0.1","server_port":socks_port,"version":"5"}]})).unwrap();
         let nodes = litchi_native::profile::parse(&body).unwrap();
-        let core = RunningCore::start(&exe, dir.path(), &nodes, 1).unwrap();
+        let core = RunningCore::start(
+            &exe,
+            dir.path(),
+            &nodes,
+            1,
+            ProxyMode::Rule,
+            DnsMode::System,
+        )
+        .unwrap();
         let (pid, port) = (core.pid(), core.mixed_port());
         struct Cleanup(PathBuf, PathBuf);
         impl Drop for Cleanup {
@@ -1236,6 +1417,9 @@ mod tests {
             panel: None,
             guest_panel: None,
             nodes,
+            pending_selection: Some(1),
+            preferences: Preferences::default(),
+            settings_warning: None,
             core: Some(core),
             node_probe: None,
             proxy: SystemProxy::new(dir.path()),
