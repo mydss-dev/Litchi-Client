@@ -540,6 +540,18 @@ impl Panel {
         self.auth = None;
         self.challenge = None;
     }
+    pub(crate) fn public_at_api_origin(&self, path: &str) -> Result<Response, String> {
+        let base = https(&self.bases[self.active])?;
+        let url = base.join(path).map_err(|_| "图片地址无效")?;
+        if url.origin() != base.origin() {
+            return Err("图片地址不属于当前后端".into());
+        }
+        // Uploaded ticket images are public on the API origin. Never send the bearer.
+        self.client
+            .get(url)
+            .send()
+            .map_err(|_| "图片请求失败".into())
+    }
     pub(crate) fn authenticated_request(
         &self,
         method: reqwest::Method,
@@ -921,6 +933,58 @@ mod tests {
                 .iter()
                 .any(|o| o.trade_no == topup && o.period == "topup" && o.status == 2)
         );
+        // Actual content pagination, visible-only knowledge and real stored
+        // image upload/download + support thread state transitions.
+        let page1 = panel.notices(1).unwrap();
+        assert_eq!((page1.total, page1.data.len()), (6, 5));
+        let page2 = panel.notices(2).unwrap();
+        assert_eq!((page2.total, page2.data.len()), (6, 1));
+        assert_eq!(page1.data[0].title, "QA notice 1");
+        assert_eq!(panel.popup_notice().unwrap().unwrap().title, "QA notice 1");
+        let grouped = panel.knowledge("").unwrap();
+        assert_eq!(grouped["QA help"].len(), 1);
+        assert!(grouped["QA help"][0].body.is_none());
+        let article = panel.knowledge_detail(grouped["QA help"][0].id).unwrap();
+        assert_eq!(article.title, "QA unique article");
+        assert!(article.body.unwrap().contains("Actual QA help content"));
+        assert!(panel.knowledge("NO_MATCH_QA").unwrap().is_empty());
+        assert!(panel.ticket_image_enabled().unwrap());
+        assert!(panel.upload_ticket_image(vec![1, 2, 3]).is_err());
+        let image = std::fs::read(std::env::var("LITCHI_XB_QA_TICKET_IMAGE").unwrap()).unwrap();
+        let uploaded = panel
+            .upload_ticket_image_encoded(&base64::engine::general_purpose::STANDARD.encode(image))
+            .unwrap();
+        assert!(crate::support::ticket_path(&uploaded.url));
+        assert!(
+            panel
+                .ticket_image(&uploaded.url)
+                .unwrap()
+                .starts_with("data:image/jpeg;base64,")
+        );
+        assert!(panel.tickets().unwrap().is_empty());
+        let images = vec![uploaded.url.clone()];
+        panel
+            .create_ticket("QA ticket", 1, "QA original message", &images)
+            .unwrap();
+        assert!(
+            panel
+                .create_ticket("QA duplicate", 1, "duplicate", &[])
+                .is_err()
+        );
+        let tickets = panel.tickets().unwrap();
+        assert_eq!(tickets.len(), 1);
+        let tid = tickets[0].id;
+        let detail = panel.ticket(tid).unwrap();
+        assert_eq!((detail.status, detail.reply_status), (0, 0));
+        let messages = detail.message.unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].images, images);
+        assert!(messages[0].is_me);
+        panel.reply_ticket(tid, "QA reply", &[]).unwrap();
+        assert_eq!(panel.ticket(tid).unwrap().message.unwrap().len(), 2);
+        panel.close_ticket(tid).unwrap();
+        assert_eq!(panel.ticket(tid).unwrap().status, 1);
+        assert!(panel.reply_ticket(tid, "closed reply", &[]).is_err());
         let mut new_account = Panel::from_config(
             panel.client.clone(),
             &json!({
@@ -936,6 +1000,10 @@ mod tests {
         assert_eq!(
             new_account.account().unwrap().email,
             "litchi-nocode@example.org"
+        );
+        assert!(
+            new_account.ticket(tid).is_err(),
+            "must not expose another user ticket"
         );
         new_account.revoke_current().unwrap();
         let saved = panel.saved_session().unwrap();
@@ -1017,6 +1085,8 @@ mod tests {
             .unwrap();
         assert_eq!(signup.account().unwrap().email, email);
         assert!(signup.account().unwrap().plan_name.is_none());
+        assert!(signup.popup_notice().unwrap().is_none());
+        assert!(!signup.ticket_image_enabled().unwrap());
         signup.revoke_current().unwrap();
         signup.logout();
         // New email recipient avoids manipulating the actual 60-second cooldown.

@@ -19,3 +19,13 @@ VALUES('00000000-0000-4000-8000-000000000007','EPay','Litchi QA gateway',
 '{"url":"https://example.com","pid":"qa-merchant","key":"qa-only-not-a-real-payment-key","type":"alipay"}',15,250,true);
 INSERT INTO v2_coupon(code,name,"type",value,show,started_at,ended_at)
 VALUES('LITCHI-QA','QA coupon',1,199,true,NOW()-INTERVAL '1 day',NOW()+INTERVAL '1 day');
+
+-- Real support/content fixtures, not production notices.
+INSERT INTO v2_settings(name,value) VALUES ('ticket_image_upload_enable','1'),('ticket_must_wait_reply','0'),('login_popup_notice_id','-1')
+ON CONFLICT(name) DO UPDATE SET value=EXCLUDED.value;
+INSERT INTO v2_notice(sort,title,content,show) SELECT i,'QA notice '||i::text,'<p>QA notice body</p>',true FROM generate_series(1,6) i;
+INSERT INTO v2_notice(sort,title,content,show) VALUES(0,'QA hidden notice','hidden',false);
+INSERT INTO v2_knowledge(language,category,title,body,sort,show) VALUES
+('zh-CN','QA help','QA unique article','<p>Actual QA help content</p>',1,true),
+('zh-CN','QA help','QA hidden article','hidden',2,false),
+('en-US','QA help','QA English article','English',3,true);

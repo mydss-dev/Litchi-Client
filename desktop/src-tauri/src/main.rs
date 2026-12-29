@@ -6,6 +6,7 @@ use litchi_native::{
     credentials,
     panel::{AccountSummary, Catalog, GuestConfig, Panel},
     profile::Node,
+    support::{Knowledge, Notice, NoticePage, Ticket, TicketUpload},
     system_proxy::SystemProxy,
     tun::{self, TunManager},
     wfp::WfpGuard,
@@ -540,6 +541,84 @@ async fn checkout_order(
     .await
 }
 #[tauri::command]
+async fn tickets(state: State<'_, Shared>) -> Result<Vec<Ticket>, String> {
+    read_panel(state.inner().clone(), |p| p.tickets()).await
+}
+#[tauri::command]
+async fn ticket_detail(state: State<'_, Shared>, id: i64) -> Result<Ticket, String> {
+    read_panel(state.inner().clone(), move |p| p.ticket(id)).await
+}
+#[tauri::command]
+async fn ticket_image_enabled(state: State<'_, Shared>) -> Result<bool, String> {
+    read_panel(state.inner().clone(), |p| p.ticket_image_enabled()).await
+}
+#[tauri::command]
+async fn upload_ticket_image(
+    state: State<'_, Shared>,
+    encoded: String,
+) -> Result<TicketUpload, String> {
+    read_panel(state.inner().clone(), move |p| {
+        p.upload_ticket_image_encoded(&encoded)
+    })
+    .await
+}
+#[tauri::command]
+async fn ticket_image(state: State<'_, Shared>, path: String) -> Result<String, String> {
+    read_panel(state.inner().clone(), move |p| p.ticket_image(&path)).await
+}
+#[tauri::command]
+async fn create_ticket(
+    state: State<'_, Shared>,
+    subject: String,
+    level: i16,
+    message: String,
+    images: Vec<String>,
+) -> Result<(), String> {
+    read_panel(state.inner().clone(), move |p| {
+        p.create_ticket(&subject, level, &message, &images)
+    })
+    .await
+}
+#[tauri::command]
+async fn reply_ticket(
+    state: State<'_, Shared>,
+    id: i64,
+    message: String,
+    images: Vec<String>,
+) -> Result<(), String> {
+    read_panel(state.inner().clone(), move |p| {
+        p.reply_ticket(id, &message, &images)
+    })
+    .await
+}
+#[tauri::command]
+async fn close_ticket(state: State<'_, Shared>, id: i64) -> Result<(), String> {
+    read_panel(state.inner().clone(), move |p| p.close_ticket(id)).await
+}
+#[tauri::command]
+async fn notices(state: State<'_, Shared>, page: i64) -> Result<NoticePage, String> {
+    read_panel(state.inner().clone(), move |p| p.notices(page)).await
+}
+#[tauri::command]
+async fn popup_notice(state: State<'_, Shared>) -> Result<Option<Notice>, String> {
+    read_panel(state.inner().clone(), |p| p.popup_notice()).await
+}
+#[tauri::command]
+async fn knowledge(
+    state: State<'_, Shared>,
+    keyword: String,
+) -> Result<std::collections::BTreeMap<String, Vec<Knowledge>>, String> {
+    read_panel(state.inner().clone(), move |p| p.knowledge(&keyword)).await
+}
+#[tauri::command]
+async fn knowledge_detail(state: State<'_, Shared>, id: i64) -> Result<Knowledge, String> {
+    read_panel(state.inner().clone(), move |p| p.knowledge_detail(id)).await
+}
+#[tauri::command]
+fn open_support_link(url: String) -> Result<(), String> {
+    commerce::open_https_url(&url)
+}
+#[tauri::command]
 async fn connect(
     state: State<'_, Shared>,
     id: usize,
@@ -682,6 +761,19 @@ fn main() {
             create_topup,
             cancel_order,
             checkout_order,
+            tickets,
+            ticket_detail,
+            ticket_image_enabled,
+            upload_ticket_image,
+            ticket_image,
+            create_ticket,
+            reply_ticket,
+            close_ticket,
+            notices,
+            popup_notice,
+            knowledge,
+            knowledge_detail,
+            open_support_link,
             connect,
             switch_network,
             disconnect,

@@ -42,7 +42,7 @@ jobs:
       - name: Start real backend, migrate and prepare synthetic fixture
         run: |
           export JWT_SECRET="$(openssl rand -hex 40)" RUN_MIGRATIONS=true TWO_FACTOR_ENCRYPTION_KEY="$(openssl rand -base64 32)"
-          export XBOARD_PID_FILE="$RUNNER_TEMP/xboard-api.pid"
+          export XBOARD_PID_FILE="$RUNNER_TEMP/xboard-api.pid" TICKET_UPLOADS_DIR="$RUNNER_TEMP/qa-ticket-uploads"
           api="$RUNNER_TEMP/rust-xboard/target/debug/xboard-api"
           start() {
             "$api" > "$RUNNER_TEMP/backend.log" 2>&1 &
@@ -69,6 +69,8 @@ jobs:
           curl -fsS --cacert "$RUNNER_TEMP/qa-ca.crt" -H 'Content-Type: application/json' -d '{"email":"litchi-qa@example.org","password":"QA-only-9password"}' https://localhost:7443/api/v1/passport/auth/register | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"]=="success"'
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f desktop/qa/assign.sql
           export LITCHI_XB_TEST_BASE=https://localhost:7443 LITCHI_XB_TEST_CA="$RUNNER_TEMP/qa-ca.crt"
+          python3 desktop/qa/ticket_fixture.py "$RUNNER_TEMP/qa-ticket.png"
+          export LITCHI_XB_QA_TICKET_IMAGE="$RUNNER_TEMP/qa-ticket.png"
           cd desktop/native
           cargo test --locked --lib real_rust_xboard_account_catalog -- --ignored --nocapture
           cd ../..

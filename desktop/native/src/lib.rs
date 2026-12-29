@@ -6,6 +6,7 @@ pub mod core;
 pub mod credentials;
 pub mod panel;
 pub mod profile;
+pub mod support;
 #[cfg(windows)]
 pub mod system_proxy;
 #[cfg(windows)]

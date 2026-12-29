@@ -5,14 +5,16 @@ import "./style.css";
 import { AccountPanel } from "./account";
 import { CommercePanel } from "./commerce";
 import {AuthPanel,type LoginResult} from "./auth";
+import {SupportPanel,LoginNotice} from "./support";
 
 type Node = { id: number; name: string; protocol: string };
 type NetworkMode = "system" | "tun";
 type Status = { connected: boolean; mode: NetworkMode | null; holding: boolean; kill_switch: boolean; tun_available: boolean; message: string | null };
 const disconnected: Status = {connected:false,mode:null,holding:false,kill_switch:false,tun_available:false,message:null};
 function App() {
-  const [page,setPage]=useState<"connection"|"commerce">("connection");
+  const [page,setPage]=useState<"connection"|"commerce"|"support">("connection");
   const [commerceBusy,setCommerceBusy]=useState(false);
+  const [supportBusy,setSupportBusy]=useState(false);
   const [accountRevision,setAccountRevision]=useState(0);
   const onAccountChanged=useCallback(()=>setAccountRevision(r=>r+1),[]);
 
@@ -60,7 +62,7 @@ function App() {
   }
   useEffect(()=>{void restore()},[]);
   return <main>
-    <header><span className="brand">Litchi</span><span className="preview">Windows 预览</span>{nodes!==null&&<nav className="desktop-nav" aria-label="主导航"><button className="secondary compact" aria-current={page==="connection"?"page":undefined} onClick={()=>setPage("connection")}>连接</button><button className="secondary compact" aria-current={page==="commerce"?"page":undefined} onClick={()=>setPage("commerce")}>套餐与订单</button></nav>}</header>
+    <header><span className="brand">Litchi</span><span className="preview">Windows 预览</span>{nodes!==null&&<nav className="desktop-nav" aria-label="主导航"><button className="secondary compact" aria-current={page==="connection"?"page":undefined} onClick={()=>setPage("connection")}>连接</button><button className="secondary compact" aria-current={page==="commerce"?"page":undefined} onClick={()=>setPage("commerce")}>套餐与订单</button><button className="secondary compact" aria-current={page==="support"?"page":undefined} onClick={()=>setPage("support")}>帮助与工单</button></nav>}</header>
     {restoring?<section className="login card" role="status">正在恢复登录…</section>:nodes === null ? <AuthPanel onLogin={applyLogin} onRestore={()=>void restore()} restoreFailed={restoreFailed}/> : <><section className="workspace" hidden={page!=="connection"}>
       <div className="card connection">
         <p className="eyebrow">{state.mode==="tun"?"TUN":"系统代理"}</p>
@@ -88,10 +90,10 @@ function App() {
         })}>{busy?"处理中…":state.connected?"断开连接":state.holding?"解除断网保护":state.message?"清理连接":"连接"}</button>
         {nodeError&&<div role="status">{nodeError}</div>}
         <button className="secondary" disabled={busy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const updated=await invoke<Node[]>("refresh_nodes");setNodes(updated);setSelected(updated.find(n=>n.id===selected)?.id??updated[0]?.id??null);setNodeError(null);})}>刷新节点</button>
-        <button className="secondary" disabled={busy||commerceBusy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const warning=await invoke<string|null>("logout");setNodes(null);setSelected(null);setSessionError(warning);})}>退出登录</button>
+        <button className="secondary" disabled={busy||commerceBusy||supportBusy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const warning=await invoke<string|null>("logout");setNodes(null);setSelected(null);setSessionError(warning);})}>退出登录</button>
       </div>
       <div className="account-stack"><AccountPanel revision={accountRevision}/></div>
-    </section><CommercePanel visible={page==="commerce"} onBusy={setCommerceBusy} onAccountChanged={onAccountChanged}/></>}
+    </section><CommercePanel visible={page==="commerce"} onBusy={setCommerceBusy} onAccountChanged={onAccountChanged}/><SupportPanel visible={page==="support"} onBusy={setSupportBusy}/><LoginNotice/></>}
     {(error || state.message) && <div role="alert" className="notice">{error || state.message}</div>}
     {sessionError&&<div role="status" className="notice">{sessionError}</div>}
   </main>;
