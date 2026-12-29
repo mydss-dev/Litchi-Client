@@ -14,9 +14,21 @@ import {NodePicker,type Node,type DelayResult} from "./nodes";
 type NetworkMode = "system" | "tun";
 type ProxyMode = "rule" | "global" | "direct";
 type DnsMode = "system" | "google" | "cloudflare";
+type TrafficView={upload_bps:number|null;download_bps:number|null;session_bytes:number|null;connections:number};
 type Preferences = {network_mode:NetworkMode;proxy_mode:ProxyMode;dns_mode:DnsMode;kill_switch:boolean};
-type Status = { connected: boolean; selection:number|null; auto_node:number|null; preferences:Preferences; routing_mode:ProxyMode|null; settings_warning:string|null; mode: NetworkMode | null; holding: boolean; kill_switch: boolean; tun_available: boolean; message: string | null };
-const disconnected: Status = {connected:false,selection:null,auto_node:null,preferences:{network_mode:"system",proxy_mode:"rule",dns_mode:"system",kill_switch:true},routing_mode:null,settings_warning:null,mode:null,holding:false,kill_switch:false,tun_available:false,message:null};
+type Status = { connected: boolean; selection:number|null; auto_node:number|null; preferences:Preferences; routing_mode:ProxyMode|null; settings_warning:string|null; traffic:TrafficView|null; connected_seconds:number|null; mode: NetworkMode | null; holding: boolean; kill_switch: boolean; tun_available: boolean; message: string | null };
+const disconnected: Status = {connected:false,selection:null,auto_node:null,preferences:{network_mode:"system",proxy_mode:"rule",dns_mode:"system",kill_switch:true},routing_mode:null,settings_warning:null,traffic:null,connected_seconds:null,mode:null,holding:false,kill_switch:false,tun_available:false,message:null};
+function byteLabel(bytes:number|null|undefined,rate=false){
+  if(bytes==null||!Number.isFinite(bytes)||bytes<0)return "—";
+  const units=["B","KB","MB","GB","TB"];let v=bytes,i=0;
+  while(v>=1024&&i<units.length-1){v/=1024;i++;}
+  return new Intl.NumberFormat("zh-CN",{maximumFractionDigits:i?2:0}).format(v)+" "+units[i]+(rate?"/s":"");
+}
+function durationLabel(seconds:number|null){
+  if(seconds===null)return "—";
+  const h=Math.floor(seconds/3600),m=Math.floor((seconds%3600)/60),s=seconds%60;
+  return [h,m,s].map(v=>String(v).padStart(2,"0")).join(":");
+}
 function App() {
   const [page,setPage]=useState<"connection"|"commerce"|"support"|"benefits"|"security">("connection");
   const [commerceBusy,setCommerceBusy]=useState(false);
@@ -109,6 +121,13 @@ function App() {
         <p className="eyebrow">{networkMode==="tun"?"TUN":"系统代理"}</p>
         <h1>{state.holding?"断网保护中":state.connected?"已连接":state.message?"连接异常":"未连接"}</h1>
         <div className="current-node"><span className="muted">当前节点</span><strong>{state.connected&&state.selection===null?"节点状态未确认":state.selection===0?("自动选择"+(state.connected&&state.auto_node!==null&&nodes.some(n=>n.id===state.auto_node)?" · "+nodes.find(n=>n.id===state.auto_node)?.name:"")):nodes.find(n=>n.id===state.selection)?.name??"未选择"}</strong></div>
+        <dl className="data-grid local-traffic" aria-label="本地连接统计">
+          <div><dt>下载</dt><dd>{byteLabel(state.traffic?.download_bps,true)}</dd></div>
+          <div><dt>上传</dt><dd>{byteLabel(state.traffic?.upload_bps,true)}</dd></div>
+          <div><dt>本次流量（已统计）</dt><dd>{byteLabel(state.traffic?.session_bytes)}</dd></div>
+          <div><dt>活动连接</dt><dd>{state.traffic?.connections??"—"}</dd></div>
+        </dl>
+        {state.connected&&<span className="muted connection-duration">连接时长 {durationLabel(state.connected_seconds)}</span>}
         <label>连接模式<select value={networkMode} disabled={settingsDisabled} onChange={e=>void operation(()=>invoke("switch_network",{mode:e.target.value as NetworkMode,killSwitch}))}>
           <option value="system">系统代理</option>
           <option value="tun" disabled={!state.tun_available}>TUN{state.tun_available?"":"（安全安装后可用）"}</option>

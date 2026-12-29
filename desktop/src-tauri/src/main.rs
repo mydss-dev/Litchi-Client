@@ -9,6 +9,7 @@ use litchi_native::{
     settings::{NetworkMode, Preferences},
     support::{Knowledge, Notice, NoticePage, Ticket, TicketUpload},
     system_proxy::SystemProxy,
+    traffic::{TrafficMeter, TrafficView},
     tun::{self, TunManager},
     wfp::WfpGuard,
 };
@@ -20,7 +21,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{Emitter, Manager, State};
 
@@ -35,6 +36,8 @@ struct Session {
     pending_selection: Option<usize>,
     preferences: Preferences,
     settings_warning: Option<String>,
+    traffic: TrafficMeter,
+    started_at: Option<Instant>,
     core: Option<RunningCore>,
     node_probe: Option<Arc<AtomicBool>>,
     proxy: SystemProxy,
@@ -65,6 +68,8 @@ struct Status {
     preferences: Preferences,
     routing_mode: Option<ProxyMode>,
     settings_warning: Option<String>,
+    traffic: Option<TrafficView>,
+    connected_seconds: Option<u64>,
     mode: Option<NetworkMode>,
     holding: bool,
     kill_switch: bool,
@@ -144,6 +149,16 @@ impl Session {
         self.dns_tick = 0;
         self.missed = 0;
         self.kill_switch = false;
+        self.traffic = TrafficMeter::default();
+        self.started_at = None;
+        Ok(())
+    }
+    fn reconfigure_dns(&mut self, dns: DnsMode, physical: Option<&str>) -> Result<(), String> {
+        let core = self.core.as_ref().ok_or("主核心未启动")?;
+        let counters = core.counters().ok();
+        self.traffic.unavailable();
+        core.reload_dns(&self.nodes, dns, physical)?;
+        self.traffic.new_epoch(counters);
         Ok(())
     }
     fn activate(&mut self, mode: NetworkMode, kill_switch: bool) -> Result<(), String> {
@@ -162,11 +177,7 @@ impl Session {
             NetworkMode::System => {
                 if self.tun_may_be_active {
                     self.stop_tun()?;
-                    self.core.as_ref().unwrap().reload_dns(
-                        &self.nodes,
-                        self.preferences.dns_mode,
-                        None,
-                    )?;
+                    self.reconfigure_dns(self.preferences.dns_mode, None)?;
                     self.dns = None;
                 }
                 self.proxy.enable(port)?;
@@ -176,23 +187,21 @@ impl Session {
                 if self.tun.is_none() {
                     self.tun = Some(TunManager::new(self.exe.clone(), &self.dir)?);
                 }
-                let manager = self.tun.as_mut().unwrap();
                 // Preflight/approval occur before modifying current DNS/proxy.
-                manager.prepare()?;
+                self.tun.as_mut().unwrap().prepare()?;
                 let dns = tun::physical_dns()?;
-                self.core.as_ref().unwrap().reload_dns(
-                    &self.nodes,
-                    self.preferences.dns_mode,
-                    Some(&dns.to_string()),
-                )?;
+                self.reconfigure_dns(self.preferences.dns_mode, Some(&dns.to_string()))?;
                 self.dns = Some(dns);
                 self.tun_may_be_active = true;
-                manager.start(port)?;
+                self.tun.as_mut().unwrap().start(port)?;
                 self.set_wfp(kill_switch)?;
                 self.proxy.recover()?;
             }
         }
         self.mode = Some(mode);
+        if self.started_at.is_none() {
+            self.started_at = Some(Instant::now());
+        }
         self.kill_switch = kill_switch;
         self.issue = None;
         self.missed = 0;
@@ -252,18 +261,18 @@ impl Session {
             None => false,
         };
         if core_healthy && layer_healthy {
+            match core.counters() {
+                Ok(c) => self.traffic.observe(Instant::now(), c),
+                Err(_) => self.traffic.unavailable(),
+            }
             self.missed = 0;
             if self.mode == Some(NetworkMode::Tun) {
                 self.dns_tick = (self.dns_tick + 1) % 5;
                 if self.dns_tick == 0 {
                     if let Ok(dns) = tun::physical_dns() {
                         if self.dns != Some(dns) {
-                            if core
-                                .reload_dns(
-                                    &self.nodes,
-                                    self.preferences.dns_mode,
-                                    Some(&dns.to_string()),
-                                )
+                            if self
+                                .reconfigure_dns(self.preferences.dns_mode, Some(&dns.to_string()))
                                 .is_ok()
                             {
                                 self.dns = Some(dns);
@@ -277,6 +286,7 @@ impl Session {
             }
             return;
         }
+        self.traffic.unavailable();
         self.missed = self.missed.saturating_add(1);
         if self.missed < 3 {
             return;
@@ -1049,9 +1059,9 @@ async fn set_dns_mode(state: State<'_, Shared>, mode: DnsMode) -> Result<(), Str
     blocking(state.inner().clone(), move |s| {
         s.settings_ready()?;
         if mode != s.preferences.dns_mode {
-            if let Some(core) = s.core.as_ref() {
+            if s.core.is_some() {
                 let physical = s.dns.map(|ip| ip.to_string());
-                if let Err(e) = core.reload_dns(&s.nodes, mode, physical.as_deref()) {
+                if let Err(e) = s.reconfigure_dns(mode, physical.as_deref()) {
                     return Err(s.dns_failure(e));
                 }
             }
@@ -1099,13 +1109,20 @@ async fn status(state: State<'_, Shared>) -> Result<Status, String> {
         } else {
             None
         };
+        let connected = s.core.is_some() && s.mode.is_some() && s.issue.is_none() && !s.holding;
         Ok(Status {
-            connected: s.core.is_some() && s.mode.is_some() && s.issue.is_none() && !s.holding,
+            connected,
             selection,
             auto_node,
             preferences: s.preferences.clone(),
             routing_mode: s.core.as_ref().and_then(|c| c.current_mode().ok()),
             settings_warning: s.settings_warning.clone(),
+            traffic: if connected { s.traffic.latest() } else { None },
+            connected_seconds: if connected {
+                s.started_at.map(|t| t.elapsed().as_secs())
+            } else {
+                None
+            },
             mode: s.mode,
             holding: s.holding,
             kill_switch: s.kill_switch,
@@ -1145,6 +1162,8 @@ fn main() {
                 pending_selection: None,
                 preferences,
                 settings_warning,
+                traffic: TrafficMeter::default(),
+                started_at: None,
                 core: None,
                 node_probe: None,
                 proxy,
@@ -1300,6 +1319,8 @@ mod tests {
             pending_selection: Some(1),
             preferences: Preferences::default(),
             settings_warning: None,
+            traffic: TrafficMeter::default(),
+            started_at: None,
             core: Some(core),
             node_probe: None,
             proxy,
@@ -1420,6 +1441,8 @@ mod tests {
             pending_selection: Some(1),
             preferences: Preferences::default(),
             settings_warning: None,
+            traffic: TrafficMeter::default(),
+            started_at: None,
             core: Some(core),
             node_probe: None,
             proxy: SystemProxy::new(dir.path()),
@@ -1458,6 +1481,10 @@ mod tests {
             "litchi-real-core-ok!"
         );
         assert!(delivered.load(Ordering::SeqCst));
+        s.check();
+        let observed = s.traffic.latest().expect("real runtime counters");
+        assert!(observed.session_bytes.unwrap() > 0);
+        assert!(s.started_at.is_some());
         assert_eq!(
             (
                 s.core.as_ref().unwrap().pid(),
@@ -1466,6 +1493,10 @@ mod tests {
             (pid, port)
         );
         s.activate(NetworkMode::System, false).unwrap();
+        s.check();
+        assert!(
+            s.traffic.latest().unwrap().session_bytes.unwrap() >= observed.session_bytes.unwrap()
+        );
         assert_eq!(s.core.as_ref().unwrap().current_selection().unwrap(), 2);
         assert!(s.proxy.is_owned(port).unwrap() && s.wfp.is_none() && !s.tun_may_be_active);
         assert_eq!(

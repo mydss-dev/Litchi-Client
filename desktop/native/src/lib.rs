@@ -12,6 +12,7 @@ pub mod settings;
 pub mod support;
 #[cfg(windows)]
 pub mod system_proxy;
+pub mod traffic;
 #[cfg(windows)]
 pub mod tun;
 #[cfg(windows)]
