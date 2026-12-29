@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -36,6 +37,17 @@ func (s *statusStore) set(state string, err error) {
 	} else {
 		s.err = err.Error()
 	}
+}
+
+func (s *statusStore) beginReload() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state != "running" {
+		return false
+	}
+	s.state = "reloading"
+	s.err = ""
+	return true
 }
 
 func (s *statusStore) snapshot() processStatus {
@@ -103,6 +115,41 @@ func runCLI(args []string) int {
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = w.Write([]byte("stopping"))
 		requestStop()
+	})
+
+	// Native owned control endpoint. The upstream Clash-compatible PUT
+	// /configs is a no-op in this pinned version.
+	mux.HandleFunc("/reload", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !authorized(w, r) {
+			return
+		}
+		content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8*1024*1024))
+		if err != nil {
+			http.Error(w, "invalid configuration body", http.StatusBadRequest)
+			return
+		}
+		// Serialize reconfiguration with stop via nativeCore's lock. Do not
+		// expose raw errors (which may contain subscription secrets).
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(20 * time.Second))
+		if !state.beginReload() {
+			http.Error(w, "core unavailable", http.StatusConflict)
+			return
+		}
+		if err := coreService.reload(string(content), *workingDirectory); err != nil {
+			if coreService.isRunning() {
+				state.set("running", nil)
+			} else {
+				state.set("error", err)
+			}
+			http.Error(w, "core reload failed", http.StatusConflict)
+			return
+		}
+		state.set("running", nil)
+		w.WriteHeader(http.StatusNoContent)
 	})
 
 	listener, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(*controlPort))

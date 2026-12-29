@@ -5,7 +5,7 @@ use litchi_native::{
     core::{DelayResult, RunningCore},
     credentials,
     panel::{AccountSummary, Catalog, GuestConfig, Panel},
-    profile::Node,
+    profile::{DnsMode, Node},
     support::{Knowledge, Notice, NoticePage, Ticket, TicketUpload},
     system_proxy::SystemProxy,
     tun::{self, TunManager},
@@ -132,7 +132,10 @@ impl Session {
             NetworkMode::System => {
                 if self.tun_may_be_active {
                     self.stop_tun()?;
-                    self.core.as_ref().unwrap().reload_dns(&self.nodes, None)?;
+                    self.core
+                        .as_ref()
+                        .unwrap()
+                        .reload_dns(&self.nodes, DnsMode::System, None)?;
                     self.dns = None;
                 }
                 self.proxy.enable(port)?;
@@ -146,10 +149,11 @@ impl Session {
                 // Preflight/approval occur before modifying current DNS/proxy.
                 manager.prepare()?;
                 let dns = tun::physical_dns()?;
-                self.core
-                    .as_ref()
-                    .unwrap()
-                    .reload_dns(&self.nodes, Some(&dns.to_string()))?;
+                self.core.as_ref().unwrap().reload_dns(
+                    &self.nodes,
+                    DnsMode::System,
+                    Some(&dns.to_string()),
+                )?;
                 self.dns = Some(dns);
                 self.tun_may_be_active = true;
                 manager.start(port)?;
@@ -194,7 +198,10 @@ impl Session {
                 if self.dns_tick == 0 {
                     if let Ok(dns) = tun::physical_dns() {
                         if self.dns != Some(dns) {
-                            if core.reload_dns(&self.nodes, Some(&dns.to_string())).is_ok() {
+                            if core
+                                .reload_dns(&self.nodes, DnsMode::System, Some(&dns.to_string()))
+                                .is_ok()
+                            {
                                 self.dns = Some(dns);
                             } else {
                                 if self.kill_switch && self.wfp.is_some() {

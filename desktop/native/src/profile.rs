@@ -86,17 +86,37 @@ pub fn parse(body: &[u8]) -> Result<Vec<Node>, String> {
     Ok(nodes)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DnsMode {
     System,
     Google,
     Cloudflare,
 }
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ProxyMode {
     Rule,
     Global,
     Direct,
+}
+
+impl ProxyMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Rule => "rule",
+            Self::Global => "global",
+            Self::Direct => "direct",
+        }
+    }
+    pub fn from_core(v: &str) -> Result<Self, String> {
+        match v.to_ascii_lowercase().as_str() {
+            "rule" => Ok(Self::Rule),
+            "global" => Ok(Self::Global),
+            "direct" => Ok(Self::Direct),
+            _ => Err("核心代理模式无效".into()),
+        }
+    }
 }
 
 /// Main core configuration, ported from SingBoxConfig. Windows TUN remains a separate service.
@@ -160,11 +180,7 @@ pub fn build(
         ],
     };
     servers.push(local);
-    let mode = match proxy {
-        ProxyMode::Rule => "rule",
-        ProxyMode::Global => "global",
-        ProxyMode::Direct => "direct",
-    };
+    let mode = proxy.as_str();
     Ok(json!({
         "log":{"level":"warn","timestamp":true},
         "dns":{"servers":servers,"final":servers[0]["tag"],"strategy":"ipv4_only","reverse_mapping":true,"rules":[{"rule_set":["geosite-cn"],"server":"dns-local"}]},

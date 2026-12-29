@@ -539,7 +539,8 @@ mod tests {
         let nodes=profile::parse(&serde_json::to_vec(&json!({"outbounds":[{"type":"socks","tag":"fixture","server":"127.0.0.1","server_port":port,"version":"5"}]})).unwrap()).unwrap();
         let mut core = RunningCore::start(&exe, work.path(), &nodes, 1).unwrap();
         let dns = physical_dns().unwrap().to_string();
-        core.reload_dns(&nodes, Some(&dns)).unwrap();
+        core.reload_dns(&nodes, crate::profile::DnsMode::System, Some(&dns))
+            .unwrap();
         manager.start(core.mixed_port()).unwrap();
         assert!(manager.ready());
         let mut wfp = WfpGuard::new().unwrap();
@@ -561,7 +562,8 @@ mod tests {
         assert!(delivered.load(Ordering::SeqCst));
         manager.stop().unwrap();
         wfp.release();
-        core.reload_dns(&nodes, None).unwrap();
+        core.reload_dns(&nodes, crate::profile::DnsMode::System, None)
+            .unwrap();
         core.stop().unwrap();
         assert!(!interface_ready().unwrap());
         done.store(true, Ordering::SeqCst);

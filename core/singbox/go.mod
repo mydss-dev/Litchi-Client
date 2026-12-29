@@ -3,6 +3,7 @@ module litchi/singbox
 go 1.24.7
 
 require (
+	github.com/miekg/dns v1.1.72
 	github.com/sagernet/sing v0.8.10
 	github.com/sagernet/sing-box v1.13.13-0.20260603083344-78b2e12fbdd8
 	golang.org/x/sys v0.41.0
@@ -58,7 +59,6 @@ require (
 	github.com/mdlayher/socket v0.5.1 // indirect
 	github.com/metacubex/utls v1.8.4 // indirect
 	github.com/mholt/acmez/v3 v3.1.6 // indirect
-	github.com/miekg/dns v1.1.72 // indirect
 	github.com/mitchellh/go-ps v1.0.0 // indirect
 	github.com/openai/openai-go/v3 v3.26.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.21 // indirect

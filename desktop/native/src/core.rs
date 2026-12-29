@@ -283,6 +283,7 @@ impl RunningCore {
                     // Cache can carry a previous selector. Explicitly verify the
                     // requested choice, including after restart.
                     running.select_node(nodes, id)?;
+                    running.set_mode(ProxyMode::Rule)?;
                     return Ok(running);
                 }
             }
@@ -368,35 +369,84 @@ impl RunningCore {
         }
         Ok(())
     }
-    /// Keep the user-owned process and ports stable when changing Windows network layers.
-    pub fn reload_dns(&self, nodes: &[Node], local_dns: Option<&str>) -> Result<(), String> {
+    pub fn current_mode(&self) -> Result<ProxyMode, String> {
+        #[derive(Deserialize)]
+        struct Config {
+            mode: String,
+        }
+        let config: Config = self
+            .client
+            .get(format!("http://127.0.0.1:{}/configs", self.clash))
+            .bearer_auth(&self.secret)
+            .send()
+            .map_err(|_| "读取核心代理模式失败")?
+            .error_for_status()
+            .map_err(|_| "读取核心代理模式失败")?
+            .json()
+            .map_err(|_| "核心代理模式响应无效")?;
+        ProxyMode::from_core(&config.mode)
+    }
+    pub fn set_mode(&self, mode: ProxyMode) -> Result<(), String> {
+        let response = self
+            .client
+            .patch(format!("http://127.0.0.1:{}/configs", self.clash))
+            .bearer_auth(&self.secret)
+            .json(&serde_json::json!({"mode":mode.as_str()}))
+            .timeout(Duration::from_secs(3))
+            .send();
+        if !response.is_ok_and(|r| r.status() == reqwest::StatusCode::NO_CONTENT)
+            || self.current_mode()? != mode
+        {
+            return Err("代理模式切换未获确认".into());
+        }
+        Ok(())
+    }
+    /// Rebuild the actual box instance in the existing CLI process. The
+    /// pinned upstream PUT /configs acknowledges without applying a config;
+    /// use our authenticated CLI endpoint instead.
+    pub fn reload_dns(
+        &self,
+        nodes: &[Node],
+        dns: DnsMode,
+        local_dns: Option<&str>,
+    ) -> Result<(), String> {
         let observed = self.current_selection()?;
+        let mode = self.current_mode()?;
         let config = profile::build(
             nodes,
             observed,
             self.mixed,
             self.clash,
             &self.secret,
-            ProxyMode::Rule,
-            DnsMode::System,
+            mode,
+            dns,
             local_dns,
             false,
         )?;
-        let payload = serde_json::to_string(&config).map_err(|_| "DNS 配置编码失败")?;
+        let payload = serde_json::to_vec(&config).map_err(|_| "DNS 配置编码失败")?;
         let response = self
             .client
-            .put(format!("http://127.0.0.1:{}/configs", self.clash))
-            .bearer_auth(&self.secret)
-            .timeout(Duration::from_secs(12))
-            .json(&serde_json::json!({"path":"","payload":payload}))
+            .post(format!("http://127.0.0.1:{}/reload", self.control))
+            .header("X-Litchi-Token", &self.token)
+            .header("Content-Type", "application/json")
+            .timeout(Duration::from_secs(22))
+            .body(payload)
             .send()
             .map_err(|_| "核心 DNS 重载失败")?;
-        if response.status() != reqwest::StatusCode::NO_CONTENT
-            || !self.ready()
-            || self.current_selection().ok() != Some(observed)
-        {
-            return Err("核心 DNS 重载结果未确认".into());
+        if response.status() != reqwest::StatusCode::NO_CONTENT {
+            return Err("核心 DNS 重载失败".into());
         }
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !self.ready() {
+            if Instant::now() >= deadline {
+                return Err("核心 DNS 重载结果未确认".into());
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        // A retained cache may revive a previous selector or mode. Both
+        // commands query the live core after applying the requested values.
+        self.select_node(nodes, observed)?;
+        self.set_mode(mode)?;
         Ok(())
     }
     pub fn pid(&self) -> u32 {

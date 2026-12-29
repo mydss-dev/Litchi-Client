@@ -276,8 +276,73 @@ fn actual_selector_and_delay_through_outbound() {
     assert!(results[2].delay_ms.is_none() && results[2].error.is_some());
     assert!(a.hits.load(Ordering::SeqCst) > before.0 && b.hits.load(Ordering::SeqCst) > before.1);
     assert_eq!(core.current_selection().unwrap(), 2);
-    core.reload_dns(&nodes, None).unwrap();
+    // Global mode uses the selected outbound even for a loopback target.
+    // Direct mode reaches the local HTTP server instead. Check real data
+    // rather than trusting Clash PATCH's 204 response.
+    let direct = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let direct_url = format!(
+        "http://127.0.0.1:{}/direct",
+        direct.local_addr().unwrap().port()
+    );
+    direct.set_nonblocking(true).unwrap();
+    let received = Arc::new(AtomicBool::new(false));
+    let receipt = received.clone();
+    let direct_worker = thread::spawn(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while std::time::Instant::now() < deadline {
+            if let Ok((mut stream, _)) = direct.accept() {
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") && request.len() < 8192 {
+                    let mut buf = [0];
+                    stream.read_exact(&mut buf).unwrap();
+                    request.push(buf[0]);
+                }
+                assert!(request.starts_with(b"GET /direct "));
+                stream
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\ndirect",
+                    )
+                    .unwrap();
+                receipt.store(true, Ordering::SeqCst);
+                return;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    });
+    core.set_mode(profile::ProxyMode::Global).unwrap();
+    assert_eq!(core.current_mode().unwrap(), profile::ProxyMode::Global);
+    assert!(
+        client
+            .get(&direct_url)
+            .send()
+            .and_then(|r| r.error_for_status())
+            .is_err()
+    );
+    assert!(!received.load(Ordering::SeqCst));
+    core.set_mode(profile::ProxyMode::Direct).unwrap();
+    assert_eq!(
+        client
+            .get(&direct_url)
+            .send()
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .text()
+            .unwrap(),
+        "direct"
+    );
+    direct_worker.join().unwrap();
+    assert!(received.load(Ordering::SeqCst));
+    core.set_mode(profile::ProxyMode::Global).unwrap();
+    core.reload_dns(&nodes, profile::DnsMode::System, None)
+        .unwrap();
     assert_eq!(core.current_selection().unwrap(), 2);
+    assert_eq!(core.current_mode().unwrap(), profile::ProxyMode::Global);
+    assert_eq!((core.pid(), core.mixed_port()), identity);
     assert_eq!(
         client
             .get(url)

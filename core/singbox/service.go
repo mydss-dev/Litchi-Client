@@ -62,6 +62,10 @@ func (c *nativeCore) check(content, workDir string) error {
 func (c *nativeCore) start(content, workDir string) error {
 	c.Lock()
 	defer c.Unlock()
+	return c.startLocked(content, workDir)
+}
+
+func (c *nativeCore) startLocked(content, workDir string) error {
 	if c.instance != nil {
 		return c.remember(errors.New("core is already running"))
 	}
@@ -89,6 +93,10 @@ func (c *nativeCore) start(content, workDir string) error {
 func (c *nativeCore) stop() error {
 	c.Lock()
 	defer c.Unlock()
+	return c.stopLocked()
+}
+
+func (c *nativeCore) stopLocked() error {
 	if c.instance == nil {
 		return c.remember(nil)
 	}
@@ -97,6 +105,27 @@ func (c *nativeCore) stop() error {
 	c.instance = nil
 	c.cancel = nil
 	return c.remember(err)
+}
+
+// The pinned Clash PUT /configs endpoint acknowledges without applying any
+// configuration. Reload the owned box instance within the same CLI process.
+// If startup fails, the caller must treat the connection as failed and restore
+// its network layer; never return success for the old configuration.
+func (c *nativeCore) reload(content, workDir string) error {
+	c.Lock()
+	defer c.Unlock()
+	if c.instance == nil {
+		return c.remember(errors.New("core is not running"))
+	}
+	// Reject malformed configuration before closing the old instance.
+	// Do not construct a second box against the same cache/data directory.
+	if _, err := parseOptions(coreContext(workDir), content); err != nil {
+		return c.remember(err)
+	}
+	if err := c.stopLocked(); err != nil {
+		return err
+	}
+	return c.startLocked(content, workDir)
 }
 
 func (c *nativeCore) isRunning() bool {
