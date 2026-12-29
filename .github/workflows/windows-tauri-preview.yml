@@ -33,6 +33,7 @@ jobs:
           rustup toolchain install 1.101.0 --profile minimal
           rustup default 1.101.0
       - name: Native tests including real retained core traffic
+        timeout-minutes: 8
         working-directory: desktop/native
         run: |
           cargo test --locked --lib -- --include-ignored --skip real_tun_and_wfp_traffic --skip real_rust_xboard_account_catalog --skip real_guest_auth_mail_flows --skip real_captcha_enabled_fails_closed
@@ -56,16 +57,27 @@ jobs:
           & $openssl x509 -in "$qa/root.crt" -outform DER -out "$qa/root.cer"
           if ($LASTEXITCODE -ne 0) { throw 'Encode QA CA failed' }
           $ca = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new("$qa/root.cer")
-          $entry = "Cert:\CurrentUser\Root\$($ca.Thumbprint)"
+          # The CurrentUser root import opens an interactive trust dialog on
+          # this Windows runner. Use its elevated machine store noninteractively,
+          # fail promptly, and remove only our generated certificate afterward.
+          $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+          $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+          if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Elevated disposable runner required' }
+          $entry = "Cert:\LocalMachine\Root\$($ca.Thumbprint)"
           if (Test-Path $entry) { throw 'Unexpected existing QA CA' }
           try {
-            Import-Certificate -FilePath "$qa/root.cer" -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+            Write-Host 'Installing isolated QA root in disposable runner machine store'
+            $import = Start-Process certutil.exe -ArgumentList @('-f','-addstore','Root',('"{0}"' -f "$qa/root.cer")) -NoNewWindow -PassThru
+            if (-not $import.WaitForExit(30000)) { $import.Kill(); $import.WaitForExit(); throw 'QA root import timed out' }
+            if ($import.ExitCode -ne 0 -or -not (Test-Path $entry)) { throw 'QA root import failed' }
+            Write-Host 'QA root installed; starting actual HTTPS acceptance'
             $env:LITCHI_TEST_TLS_CERT = "$qa/leaf.crt"
             $env:LITCHI_TEST_TLS_KEY = "$qa/leaf.key"
             cargo test --locked --test real_core -- --ignored --test-threads=1
             if ($LASTEXITCODE -ne 0) { throw 'Actual core traffic acceptance failed' }
           } finally {
             if (Test-Path $entry) { Remove-Item -Path $entry -Force }
+            if (Test-Path $entry) { throw 'QA trust cleanup failed' }
             Remove-Item -Path $qa -Recurse -Force
           }
       - name: Build renderer
