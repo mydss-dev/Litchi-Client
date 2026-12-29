@@ -57,13 +57,17 @@ jobs:
           kill "$pid"; wait "$pid" || true
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f desktop/qa/seed.sql
           start
-          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext 'subjectAltName=DNS:localhost' -keyout "$RUNNER_TEMP/qa.key" -out "$RUNNER_TEMP/qa.crt"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Litchi QA root' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout "$RUNNER_TEMP/qa-ca.key" -out "$RUNNER_TEMP/qa-ca.crt"
+          openssl req -new -newkey rsa:2048 -nodes -subj /CN=localhost -keyout "$RUNNER_TEMP/qa.key" -out "$RUNNER_TEMP/qa.csr"
+          printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost\n' > "$RUNNER_TEMP/qa.ext"
+          openssl x509 -req -in "$RUNNER_TEMP/qa.csr" -CA "$RUNNER_TEMP/qa-ca.crt" -CAkey "$RUNNER_TEMP/qa-ca.key" -CAcreateserial -days 1 -extfile "$RUNNER_TEMP/qa.ext" -out "$RUNNER_TEMP/qa.crt"
+          openssl verify -purpose sslserver -CAfile "$RUNNER_TEMP/qa-ca.crt" "$RUNNER_TEMP/qa.crt"
           python3 desktop/qa/tls_proxy.py "$RUNNER_TEMP/qa.crt" "$RUNNER_TEMP/qa.key" &
           proxy=$!
           trap 'kill "$proxy" "$pid" 2>/dev/null || true' EXIT
-          for i in $(seq 1 30); do curl -fsS --cacert "$RUNNER_TEMP/qa.crt" https://localhost:7443/api/v1/guest/comm/config >/dev/null && break; sleep 1; done
-          curl -fsS --cacert "$RUNNER_TEMP/qa.crt" -H 'Content-Type: application/json' -d '{"email":"litchi-qa@example.org","password":"QA-only-9password"}' https://localhost:7443/api/v1/passport/auth/register | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"]=="success"'
+          for i in $(seq 1 30); do curl -fsS --cacert "$RUNNER_TEMP/qa-ca.crt" https://localhost:7443/api/v1/guest/comm/config >/dev/null && break; sleep 1; done
+          curl -fsS --cacert "$RUNNER_TEMP/qa-ca.crt" -H 'Content-Type: application/json' -d '{"email":"litchi-qa@example.org","password":"QA-only-9password"}' https://localhost:7443/api/v1/passport/auth/register | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"]=="success"'
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f desktop/qa/assign.sql
-          export LITCHI_XB_TEST_BASE=https://localhost:7443 LITCHI_XB_TEST_CA="$RUNNER_TEMP/qa.crt"
+          export LITCHI_XB_TEST_BASE=https://localhost:7443 LITCHI_XB_TEST_CA="$RUNNER_TEMP/qa-ca.crt"
           cd desktop/native
           cargo test --locked --lib real_rust_xboard_account_catalog -- --ignored --nocapture

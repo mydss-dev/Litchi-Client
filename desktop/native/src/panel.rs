@@ -528,6 +528,12 @@ mod tests {
             .timeout(Duration::from_secs(15))
             .build()
             .unwrap();
+        // Assert transport first so a TLS failure cannot count as rejected credentials.
+        let guest: GuestConfig = panel_response(
+            client.get(format!("{base}/api/v1/guest/comm/config")).send()
+                .expect("Rustls must validate the QA leaf certificate and reach the actual backend"),
+        ).expect("actual guest configuration");
+        assert_eq!(guest.is_captcha, 0);
         let mut panel = Panel::from_config(
             client,
             &json!({
@@ -537,11 +543,9 @@ mod tests {
         .unwrap();
         assert!(panel.account().is_err());
         assert!(panel.catalog().is_err());
-        assert!(
-            panel
-                .login("litchi-qa@example.org", "wrong-password")
-                .is_err()
-        );
+        let denied = panel.login("litchi-qa@example.org", "wrong-password").unwrap_err();
+        assert!(denied.contains("HTTP"), "expected actual HTTP authentication denial: {denied}");
+        assert!(panel.account().is_err());
         assert!(
             !panel
                 .login("litchi-qa@example.org", "QA-only-9password")
