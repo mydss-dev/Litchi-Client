@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
+import { AccountPanel, CatalogPanel } from "./account";
 
 type Node = { id: number; name: string; protocol: string };
 type LoginResult = { requires_two_factor: boolean; nodes: Node[]; node_error: string | null };
@@ -93,6 +94,7 @@ function App() {
         <button className="secondary" disabled={busy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const updated=await invoke<Node[]>("refresh_nodes");setNodes(updated);setSelected(updated.find(n=>n.id===selected)?.id??updated[0]?.id??null);setNodeError(null);})}>刷新节点</button>
         <button className="secondary" disabled={busy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{await invoke("logout");setNodes(null);setSelected(null);})}>退出登录</button>
       </div>
+      <div className="account-stack"><AccountPanel/><CatalogPanel/></div>
     </section>}
     {(error || state.message) && <div role="alert" className="notice">{error || state.message}</div>}
   </main>;

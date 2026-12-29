@@ -8,7 +8,7 @@ use reqwest::{
     Url,
     blocking::{Client, Response},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{io::Read, time::Duration};
 
@@ -135,6 +135,71 @@ struct AuthData {
 struct SubscribeResponse {
     subscribe_url: String,
 }
+#[derive(Deserialize)]
+struct AccountInfo {
+    email: String,
+    balance: i64,
+    banned: bool,
+}
+#[derive(Deserialize)]
+struct AccountSubscription {
+    plan_id: Option<i64>,
+    expired_at: Option<i64>,
+    u: i64,
+    d: i64,
+    transfer_enable: i64,
+    device_limit: Option<i32>,
+    speed_limit: Option<i32>,
+    next_reset_at: Option<i64>,
+    plan: Option<PlanName>,
+}
+#[derive(Deserialize)]
+struct PlanName {
+    name: String,
+}
+/// Only display data crosses IPC; tokens, UUIDs, links and node credentials
+/// stay in the native process. Monetary values are integer cents.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Currency {
+    pub currency: String,
+    pub currency_symbol: String,
+}
+#[derive(Debug, Serialize)]
+pub struct Catalog {
+    pub currency: Currency,
+    pub plans: Vec<CatalogPlan>,
+}
+#[derive(Debug, Serialize)]
+pub struct AccountSummary {
+    pub email: String,
+    pub balance_cents: i64,
+    pub currency: Currency,
+    pub banned: bool,
+    pub plan_name: Option<String>,
+    pub expired_at: Option<i64>,
+    pub uploaded_bytes: i64,
+    pub downloaded_bytes: i64,
+    pub quota_bytes: i64,
+    pub device_limit: Option<i32>,
+    pub speed_limit: Option<i32>,
+    pub next_reset_at: Option<i64>,
+}
+#[derive(Debug, Deserialize, Serialize)]
+pub struct CatalogPlan {
+    pub id: i64,
+    pub name: String,
+    pub transfer_enable: i64, // Display GB, not subscription bytes.
+    pub device_limit: Option<i32>,
+    pub speed_limit: Option<i32>,
+    pub month_price: Option<i64>,
+    pub quarter_price: Option<i64>,
+    pub half_year_price: Option<i64>,
+    pub year_price: Option<i64>,
+    pub two_year_price: Option<i64>,
+    pub three_year_price: Option<i64>,
+    pub onetime_price: Option<i64>,
+    pub reset_price: Option<i64>,
+}
 
 fn bearer(value: String) -> Result<String, String> {
     if value
@@ -146,6 +211,7 @@ fn bearer(value: String) -> Result<String, String> {
         Err("登录未返回有效 Bearer 会话".into())
     }
 }
+#[derive(Clone)]
 pub struct Panel {
     client: Client,
     bases: Vec<String>,
@@ -254,6 +320,48 @@ impl Panel {
     pub fn logout(&mut self) {
         self.auth = None;
         self.challenge = None;
+    }
+    fn authenticated_get<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, String> {
+        let auth = self.auth.as_ref().ok_or("请先登录")?;
+        let res = self
+            .client
+            .get(self.url(path))
+            .header("Authorization", auth)
+            .send()
+            .map_err(|_| "业务数据请求失败")?;
+        panel_response(res)
+    }
+    pub fn account(&self) -> Result<AccountSummary, String> {
+        let info: AccountInfo = self.authenticated_get("/user/info")?;
+        let sub: AccountSubscription = self.authenticated_get("/user/getSubscribe")?;
+        if sub.plan_id.is_some() != sub.plan.is_some()
+            || sub.u < 0
+            || sub.d < 0
+            || sub.transfer_enable < 0
+        {
+            return Err("套餐或流量数据不符合后端契约".into());
+        }
+        let currency = self.authenticated_get("/user/comm/config")?;
+        Ok(AccountSummary {
+            currency,
+            email: info.email,
+            balance_cents: info.balance,
+            banned: info.banned,
+            plan_name: sub.plan.map(|p| p.name),
+            expired_at: sub.expired_at,
+            uploaded_bytes: sub.u,
+            downloaded_bytes: sub.d,
+            quota_bytes: sub.transfer_enable,
+            device_limit: sub.device_limit,
+            speed_limit: sub.speed_limit,
+            next_reset_at: sub.next_reset_at,
+        })
+    }
+    pub fn catalog(&self) -> Result<Catalog, String> {
+        Ok(Catalog {
+            currency: self.authenticated_get("/user/comm/config")?,
+            plans: self.authenticated_get("/user/plan/fetch")?,
+        })
     }
     pub fn nodes(&self) -> Result<Vec<Node>, String> {
         let auth = self.auth.as_ref().ok_or("请先登录")?;
@@ -405,6 +513,74 @@ mod tests {
         assert_eq!(panel.nodes().unwrap()[0].name, "Fixture");
         assert!(panel.login_two_factor("123456").is_err()); // challenge locally consumed
         server.join().unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires disposable pinned Rust-Xboard + PostgreSQL + TLS reverse proxy"]
+    fn real_rust_xboard_account_catalog() {
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        let base = std::env::var("LITCHI_XB_TEST_BASE").unwrap();
+        assert_eq!(https(&base).unwrap().host_str(), Some("localhost"));
+        let ca = std::fs::read(std::env::var("LITCHI_XB_TEST_CA").unwrap()).unwrap();
+        let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .add_root_certificate(reqwest::Certificate::from_pem(&ca).unwrap())
+            .timeout(Duration::from_secs(15))
+            .build()
+            .unwrap();
+        let mut panel = Panel::from_config(
+            client,
+            &json!({
+                "panel_type":"xboard", "api_prefix":"api/v1", "api_base_list":[base]
+            }),
+        )
+        .unwrap();
+        assert!(panel.account().is_err());
+        assert!(panel.catalog().is_err());
+        assert!(
+            panel
+                .login("litchi-qa@example.org", "wrong-password")
+                .is_err()
+        );
+        assert!(
+            !panel
+                .login("litchi-qa@example.org", "QA-only-9password")
+                .unwrap()
+        );
+        let account = panel.account().unwrap();
+        assert_eq!(account.email, "litchi-qa@example.org");
+        assert_eq!(account.balance_cents, 12345);
+        assert_eq!(account.currency.currency, "USD");
+        assert_eq!(account.currency.currency_symbol, "$");
+        assert_eq!(account.plan_name.as_deref(), Some("Litchi QA"));
+        assert_eq!(
+            (
+                account.uploaded_bytes,
+                account.downloaded_bytes,
+                account.quota_bytes
+            ),
+            (123, 456, 10737418240)
+        );
+        assert_eq!(account.device_limit, Some(3));
+        let catalog = panel.catalog().unwrap();
+        assert_eq!(catalog.currency.currency, "USD");
+        let plan = catalog
+            .plans
+            .iter()
+            .find(|p| p.name == "Litchi QA")
+            .expect("actual available plan");
+        assert_eq!(plan.transfer_enable, 10);
+        assert_eq!(plan.month_price, Some(1299));
+        let nodes = panel.nodes().unwrap();
+        assert!(
+            nodes
+                .iter()
+                .any(|n| n.name.contains("Litchi QA node") && n.protocol == "shadowsocks")
+        );
+        panel.logout();
+        assert!(panel.account().is_err());
+        assert!(panel.catalog().is_err());
+        assert!(panel.nodes().is_err());
     }
 
     #[test]

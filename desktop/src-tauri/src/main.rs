@@ -2,7 +2,7 @@
 
 use litchi_native::{
     core::RunningCore,
-    panel::Panel,
+    panel::{AccountSummary, Catalog, Panel},
     profile::Node,
     system_proxy::SystemProxy,
     tun::{self, TunManager},
@@ -315,6 +315,31 @@ async fn refresh_nodes(state: State<'_, Shared>) -> Result<Vec<Node>, String> {
     })
     .await
 }
+// Clone the read-only session handle outside the network lifecycle lock.
+async fn read_panel<T: Send + 'static>(
+    state: Shared,
+    op: impl FnOnce(Panel) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let panel = state
+            .lock()
+            .map_err(|_| "应用状态损坏，请重启")?
+            .panel
+            .clone()
+            .ok_or("请先登录")?;
+        op(panel)
+    })
+    .await
+    .map_err(|_| "本地任务执行失败")?
+}
+#[tauri::command]
+async fn account(state: State<'_, Shared>) -> Result<AccountSummary, String> {
+    read_panel(state.inner().clone(), |panel| panel.account()).await
+}
+#[tauri::command]
+async fn catalog(state: State<'_, Shared>) -> Result<Catalog, String> {
+    read_panel(state.inner().clone(), |panel| panel.catalog()).await
+}
 #[tauri::command]
 async fn connect(
     state: State<'_, Shared>,
@@ -435,6 +460,8 @@ fn main() {
             login,
             login_two_factor,
             refresh_nodes,
+            account,
+            catalog,
             connect,
             switch_network,
             disconnect,

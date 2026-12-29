@@ -1,0 +1,69 @@
+name: Windows client real Rust-Xboard contract
+on:
+  push:
+    branches: ['refactor/windows-tauri']
+    paths: ['desktop/**', '.github/workflows/windows-rust-xboard-contract.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  production-contract-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: xb_test
+        ports: [5432:5432]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:test-only@127.0.0.1:5432/xb_test
+      APP_HOST: 127.0.0.1
+      APP_PORT: '7011'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check out exact current backend
+        run: |
+          git clone https://github.com/mydss-dev/Rust-Xboard.git "$RUNNER_TEMP/rust-xboard"
+          git -C "$RUNNER_TEMP/rust-xboard" checkout --detach 2a2535f003141f1c8b24dea3eb7620a9cb7397b2
+          test "$(git -C "$RUNNER_TEMP/rust-xboard" rev-parse HEAD)" = "2a2535f003141f1c8b24dea3eb7620a9cb7397b2"
+      - name: Build exact backend
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal
+          rustup default 1.101.0
+          cd "$RUNNER_TEMP/rust-xboard"
+          cargo build --locked -p xboard-api --bin xboard-api
+      - name: Start real backend, migrate and prepare synthetic fixture
+        run: |
+          export JWT_SECRET="$(openssl rand -hex 40)" RUN_MIGRATIONS=true TWO_FACTOR_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+          export XBOARD_PID_FILE="$RUNNER_TEMP/xboard-api.pid"
+          api="$RUNNER_TEMP/rust-xboard/target/debug/xboard-api"
+          start() {
+            "$api" > "$RUNNER_TEMP/backend.log" 2>&1 &
+            pid=$!
+            for _ in $(seq 1 60); do
+              if curl -fsS http://127.0.0.1:7011/api/v1/guest/comm/config >/dev/null; then return; fi
+              sleep 1
+            done
+            tail -60 "$RUNNER_TEMP/backend.log"; return 1
+          }
+          start
+          kill "$pid"; wait "$pid" || true
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f desktop/qa/seed.sql
+          start
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext 'subjectAltName=DNS:localhost' -keyout "$RUNNER_TEMP/qa.key" -out "$RUNNER_TEMP/qa.crt"
+          python3 desktop/qa/tls_proxy.py "$RUNNER_TEMP/qa.crt" "$RUNNER_TEMP/qa.key" &
+          proxy=$!
+          trap 'kill "$proxy" "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS --cacert "$RUNNER_TEMP/qa.crt" https://localhost:7443/api/v1/guest/comm/config >/dev/null && break; sleep 1; done
+          curl -fsS --cacert "$RUNNER_TEMP/qa.crt" -H 'Content-Type: application/json' -d '{"email":"litchi-qa@example.org","password":"QA-only-9password"}' https://localhost:7443/api/v1/passport/auth/register | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"]=="success"'
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f desktop/qa/assign.sql
+          export LITCHI_XB_TEST_BASE=https://localhost:7443 LITCHI_XB_TEST_CA="$RUNNER_TEMP/qa.crt"
+          cd desktop/native
+          cargo test --locked --lib real_rust_xboard_account_catalog -- --ignored --nocapture
