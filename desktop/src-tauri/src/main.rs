@@ -26,6 +26,7 @@ struct Session {
 struct LoginResult {
     requires_two_factor: bool,
     nodes: Vec<Node>,
+    node_error: Option<String>,
 }
 #[derive(Serialize)]
 struct Status {
@@ -93,16 +94,20 @@ async fn login(
         }
         let mut candidate = Panel::fetch_signed(url, &[key, previous])?;
         let requires_two_factor = candidate.login(&email, &password)?;
-        let nodes = if requires_two_factor {
-            vec![]
+        let (nodes, node_error) = if requires_two_factor {
+            (vec![], None)
         } else {
-            candidate.nodes()?
+            match candidate.nodes() {
+                Ok(nodes) => (nodes, None),
+                Err(e) => (vec![], Some(e)),
+            }
         };
         s.panel = Some(candidate);
         s.nodes = nodes.clone();
         Ok(LoginResult {
             requires_two_factor,
             nodes,
+            node_error,
         })
     })
     .await
@@ -112,12 +117,29 @@ async fn login_two_factor(state: State<'_, Shared>, code: String) -> Result<Logi
     blocking(state.inner().clone(), move |s| {
         let panel = s.panel.as_mut().ok_or("请重新登录")?;
         panel.login_two_factor(&code)?;
-        let nodes = panel.nodes()?;
+        let (nodes, node_error) = match panel.nodes() {
+            Ok(nodes) => (nodes, None),
+            Err(e) => (vec![], Some(e)),
+        };
         s.nodes = nodes.clone();
         Ok(LoginResult {
             requires_two_factor: false,
             nodes,
+            node_error,
         })
+    })
+    .await
+}
+#[tauri::command]
+async fn refresh_nodes(state: State<'_, Shared>) -> Result<Vec<Node>, String> {
+    blocking(state.inner().clone(), |s| {
+        if s.core.is_some() {
+            return Err("请先断开连接".into());
+        }
+        let panel = s.panel.as_ref().ok_or("请先登录")?;
+        let nodes = panel.nodes()?;
+        s.nodes = nodes.clone();
+        Ok(nodes)
     })
     .await
 }
@@ -182,6 +204,7 @@ fn main() {
             let exe = app.path().resource_dir()?.join("litchi-core.exe");
             let proxy = SystemProxy::new(&dir);
             proxy.recover().map_err(std::io::Error::other)?;
+            litchi_native::core::cleanup_stale_configs(&dir).map_err(std::io::Error::other)?;
             let state = Arc::new(Mutex::new(Session {
                 _lease: lease,
                 dir,
@@ -208,6 +231,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             login,
             login_two_factor,
+            refresh_nodes,
             connect,
             disconnect,
             logout,

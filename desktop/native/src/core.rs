@@ -42,6 +42,28 @@ fn token() -> String {
         .map(|_| char::from(b'A' + rng.random_range(0..26)))
         .collect()
 }
+/// Caller must hold the instance lease; never delete another active client's config.
+pub fn cleanup_stale_configs(dir: &Path) -> Result<(), String> {
+    for entry in fs::read_dir(dir).map_err(|_| "无法读取核心数据目录")? {
+        let entry = entry.map_err(|_| "无法读取核心临时文件")?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if name
+            .strip_prefix("litchi_singbox_")
+            .and_then(|s| s.strip_suffix(".json"))
+            .is_some_and(|s| s.len() == 48 && s.bytes().all(|b| b.is_ascii_uppercase()))
+        {
+            if entry
+                .file_type()
+                .map_err(|_| "无法检查核心临时文件")?
+                .is_file()
+            {
+                fs::remove_file(entry.path()).map_err(|_| "无法清理上次运行的核心临时配置")?;
+            }
+        }
+    }
+    Ok(())
+}
 fn provision(dir: &Path) -> Result<(), String> {
     fs::create_dir_all(dir.join("rule_sets")).map_err(|_| "无法创建核心数据目录")?;
     for (name, content) in [

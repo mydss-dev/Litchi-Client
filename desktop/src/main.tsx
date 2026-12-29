@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
 
 type Node = { id: number; name: string; protocol: string };
-type LoginResult = { requires_two_factor: boolean; nodes: Node[] };
+type LoginResult = { requires_two_factor: boolean; nodes: Node[]; node_error: string | null };
 type Status = { connected: boolean; message: string | null };
 function App() {
   const [challenge, setChallenge] = useState(false);
@@ -13,6 +13,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState<Status>({ connected: false, message: null });
   const [error, setError] = useState("");
+  const [nodeError,setNodeError]=useState<string|null>(null);
   useEffect(() => {
     let alive = true;
     const read = () => invoke<Status>("status").then(s => { if (alive) setState(s); }).catch(() => {
@@ -39,12 +40,12 @@ function App() {
     await operation(async () => {
       const result = await invoke<LoginResult>("login", { email, password });
       if(result.requires_two_factor) setChallenge(true);
-      else {setNodes(result.nodes);setSelected(result.nodes[0]?.id ?? null);}
+      else {setNodes(result.nodes);setSelected(result.nodes[0]?.id ?? null);setNodeError(result.node_error);}
     });
   }
   async function completeChallenge(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();const form=event.currentTarget;const code=String(new FormData(form).get("code")??"");
-    await operation(async()=>{const result=await invoke<LoginResult>("login_two_factor",{code});setChallenge(false);setNodes(result.nodes);setSelected(result.nodes[0]?.id??null);});
+    await operation(async()=>{const result=await invoke<LoginResult>("login_two_factor",{code});setChallenge(false);setNodes(result.nodes);setSelected(result.nodes[0]?.id??null);setNodeError(result.node_error);});
   }
   return <main>
     <header><span className="brand">Litchi</span><span className="preview">Windows 预览</span></header>
@@ -64,12 +65,15 @@ function App() {
         <p className="eyebrow">系统代理</p>
         <h1>{state.connected ? "已连接" : "未连接"}</h1>
         <label>节点<select value={selected ?? ""} disabled={busy || state.connected} onChange={e=>setSelected(Number(e.target.value))}>
+          {nodes.length===0&&<option value="">暂无可用节点</option>}
           {nodes.map(n=><option key={n.id} value={n.id}>{n.name} · {n.protocol}</option>)}
         </select></label>
         <button disabled={busy || selected===null} onClick={()=>void operation(async()=> {
           if(state.connected || state.message) await invoke("disconnect");
           else await invoke("connect", {id:selected});
         })}>{busy?"处理中…":state.connected?"断开连接":state.message?"清理连接":"连接"}</button>
+        {nodeError&&<div role="status">{nodeError}</div>}
+        <button className="secondary" disabled={busy||state.connected} onClick={()=>void operation(async()=>{const updated=await invoke<Node[]>("refresh_nodes");setNodes(updated);setSelected(updated.find(n=>n.id===selected)?.id??updated[0]?.id??null);setNodeError(null);})}>刷新节点</button>
         <button className="secondary" disabled={busy||state.connected} onClick={()=>void operation(async()=>{await invoke("logout");setNodes(null);setSelected(null);})}>退出登录</button>
       </div>
     </section>}

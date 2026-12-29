@@ -94,6 +94,9 @@ impl SystemProxy {
                 None => remove_value(&k, "ProxyServer")?,
             };
             notify()?;
+        } else if current == s.server && enabled == s.enable {
+            // A crash may have happened after restoring values but before broadcasting them.
+            notify()?;
         }
         fs::remove_file(&self.marker).map_err(|_| "无法清理代理恢复记录".into())
     }
@@ -109,15 +112,15 @@ impl SystemProxy {
             enable: optional(k.get_value("ProxyEnable"))?,
         };
         let bytes = serde_json::to_vec(&s).map_err(|_| "代理恢复记录编码失败")?;
-        let mut f = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&self.marker)
-            .map_err(|_| "无法保存代理恢复记录")?;
+        // Persist complete bytes atomically before touching the registry. A
+        // crash during staging leaves no active recovery marker, and no change.
+        let pending = self.marker.with_extension("pending");
+        let mut f = fs::File::create(&pending).map_err(|_| "无法暂存代理恢复记录")?;
         f.write_all(&bytes)
             .and_then(|_| f.sync_all())
             .map_err(|_| "无法写入代理恢复记录")?;
         drop(f);
+        fs::rename(&pending, &self.marker).map_err(|_| "无法激活代理恢复记录")?;
         let result = (|| {
             k.set_value("ProxyServer", &s.owner)
                 .map_err(|_| "设置代理地址失败")?;
@@ -137,5 +140,72 @@ impl SystemProxy {
             return Err(error);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct Original {
+        server: Option<String>,
+        enable: Option<u32>,
+    }
+    impl Drop for Original {
+        fn drop(&mut self) {
+            if let Ok(k) = key() {
+                match &self.server {
+                    Some(v) => {
+                        let _ = k.set_value("ProxyServer", v);
+                    }
+                    None => {
+                        let _ = remove_value(&k, "ProxyServer");
+                    }
+                }
+                match self.enable {
+                    Some(v) => {
+                        let _ = k.set_value("ProxyEnable", &v);
+                    }
+                    None => {
+                        let _ = remove_value(&k, "ProxyEnable");
+                    }
+                }
+                let _ = notify();
+            }
+        }
+    }
+    #[test]
+    #[ignore = "mutates actual Windows HKCU proxy only in disposable GitHub runner"]
+    fn actual_registry_snapshot_restore_and_external_choice() {
+        assert_eq!(
+            std::env::var("GITHUB_ACTIONS").as_deref(),
+            Ok("true"),
+            "disposable runner required"
+        );
+        let k = key().unwrap();
+        let original = Original {
+            server: optional(k.get_value("ProxyServer")).unwrap(),
+            enable: optional(k.get_value("ProxyEnable")).unwrap(),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = SystemProxy::new(dir.path());
+        proxy.enable(45671).unwrap();
+        assert!(proxy.is_owned(45671).unwrap());
+        proxy.recover().unwrap();
+        assert_eq!(
+            optional::<String>(k.get_value("ProxyServer")).unwrap(),
+            original.server
+        );
+        assert_eq!(
+            optional::<u32>(k.get_value("ProxyEnable")).unwrap(),
+            original.enable
+        );
+        proxy.enable(45672).unwrap();
+        k.set_value("ProxyServer", &"127.0.0.1:45673").unwrap();
+        proxy.recover().unwrap();
+        assert_eq!(
+            k.get_value::<String, _>("ProxyServer").unwrap(),
+            "127.0.0.1:45673"
+        );
+        assert!(!dir.path().join("proxy_snapshot.json").exists());
     }
 }

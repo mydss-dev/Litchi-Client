@@ -20,6 +20,8 @@ fn read_exact(socket: &mut TcpStream, count: usize) -> Vec<u8> {
     b
 }
 fn fixture(mut stream: TcpStream, delivered: Arc<AtomicBool>) {
+    // Windows accepted sockets inherit the listener nonblocking mode.
+    stream.set_nonblocking(false).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
@@ -46,7 +48,7 @@ fn fixture(mut stream: TcpStream, delivered: Arc<AtomicBool>) {
         _ => return,
     };
     let port = read_exact(&mut stream, 2);
-    if host != [203, 0, 113, 44] || port != [0, 80] {
+    if (host != [203, 0, 113, 44] && host != b"203.0.113.44") || port != [0, 80] {
         return;
     }
     stream.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 0]).unwrap();
@@ -57,8 +59,8 @@ fn fixture(mut stream: TcpStream, delivered: Arc<AtomicBool>) {
     if !request.starts_with(b"GET /litchi-native-smoke ") {
         return;
     }
-    stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\nConnection: close\r\n\r\nlitchi-real-core-ok!").unwrap();
     delivered.store(true, Ordering::SeqCst);
+    stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\nConnection: close\r\n\r\nlitchi-real-core-ok!").unwrap();
 }
 #[test]
 #[ignore = "requires the real pinned core path in LITCHI_TEST_CORE"]
@@ -101,6 +103,8 @@ fn connect_traffic_and_disconnect() {
     assert_eq!(
         http.get("http://203.0.113.44/litchi-native-smoke")
             .send()
+            .unwrap()
+            .error_for_status()
             .unwrap()
             .text()
             .unwrap(),

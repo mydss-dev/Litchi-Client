@@ -65,10 +65,7 @@ fn client() -> Result<Client, String> {
         .build()
         .map_err(|_| "网络客户端初始化失败".into())
 }
-fn read_body(r: Response) -> Result<Vec<u8>, String> {
-    if !r.status().is_success() {
-        return Err(format!("请求失败（HTTP {}）", r.status().as_u16()));
-    }
+fn limited_body(r: Response) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     r.take(MAX_BODY + 1)
         .read_to_end(&mut bytes)
@@ -77,6 +74,33 @@ fn read_body(r: Response) -> Result<Vec<u8>, String> {
         return Err("响应数据过大".into());
     }
     Ok(bytes)
+}
+fn read_body(r: Response) -> Result<Vec<u8>, String> {
+    if !r.status().is_success() {
+        return Err(format!("请求失败（HTTP {}）", r.status().as_u16()));
+    }
+    limited_body(r)
+}
+fn panel_response<T: serde::de::DeserializeOwned>(r: Response) -> Result<T, String> {
+    let status = r.status();
+    let body = limited_body(r)?;
+    if !status.is_success() {
+        // Only the trusted backend's bounded user-facing JSON message. Never
+        // expose URLs, HTTP headers, raw HTML, credentials or full responses.
+        if let Ok(v) = serde_json::from_slice::<Value>(&body) {
+            if v["status"] == "fail" {
+                if let Some(msg) = v["message"].as_str().filter(|s| !s.trim().is_empty()) {
+                    return Err(format!(
+                        "{}（HTTP {}）",
+                        msg.chars().take(180).collect::<String>(),
+                        status.as_u16()
+                    ));
+                }
+            }
+        }
+        return Err(format!("请求失败（HTTP {}）", status.as_u16()));
+    }
+    data(&body)
 }
 /// Rust-Xboard main 2a2535f: crates/api/src/response.rs and
 /// crates/core/src/services/{passport,guest,user}.rs. No legacy token aliases.
@@ -184,7 +208,7 @@ impl Panel {
         for i in 0..self.bases.len() {
             self.active = i;
             if let Ok(response) = self.client.get(self.url("/guest/comm/config")).send() {
-                guest = Some(data::<GuestConfig>(&read_body(response)?)?);
+                guest = Some(panel_response::<GuestConfig>(response)?);
                 break;
             }
         }
@@ -198,7 +222,7 @@ impl Panel {
             .json(&json!({"email":email,"password":password}))
             .send()
             .map_err(|_| "登录请求失败")?;
-        let response: LoginResponse = data(&read_body(res)?)?;
+        let response: LoginResponse = panel_response(res)?;
         if response.requires_two_factor {
             self.challenge = Some(
                 response
@@ -222,7 +246,7 @@ impl Panel {
             .json(&json!({"two_factor_token":challenge,"code":code}))
             .send()
             .map_err(|_| "二次验证请求失败")?;
-        let result: AuthData = data(&read_body(res)?)?;
+        let result: AuthData = panel_response(res)?;
         self.auth = Some(bearer(result.auth_data)?);
         self.challenge = None;
         Ok(())
@@ -239,7 +263,7 @@ impl Panel {
             .header("Authorization", auth)
             .send()
             .map_err(|_| "订阅信息请求失败")?;
-        let response: SubscribeResponse = data(&read_body(res)?)?;
+        let response: SubscribeResponse = panel_response(res)?;
         let url = https(&response.subscribe_url)?;
         // No panel Authorization header and no redirects on subscription requests.
         let profile = self
@@ -269,6 +293,120 @@ mod tests {
         let guest: GuestConfig = data(br#"{"status":"success","data":{"is_captcha":1}}"#).unwrap();
         assert_eq!(guest.is_captcha, 1);
     }
+    #[test]
+    fn wire_contract_through_https_login_challenge_subscription() {
+        use rustls::{
+            ServerConfig, ServerConnection, StreamOwned,
+            pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer},
+        };
+        use std::{
+            io::{BufRead, BufReader, Write},
+            net::TcpListener,
+            sync::Arc,
+            thread,
+        };
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let rcgen::CertifiedKey { cert, signing_key } =
+            rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let ca = cert.der().clone();
+        let private = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(signing_key.serialize_der()));
+        let tls = Arc::new(
+            ServerConfig::builder()
+                .with_no_client_auth()
+                .with_single_cert(vec![ca.clone()], private)
+                .unwrap(),
+        );
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let base = format!(
+            "https://localhost:{}",
+            listener.local_addr().unwrap().port()
+        );
+        let origin = base.clone();
+        let server = thread::spawn(move || {
+            for step in 0..5 {
+                let (socket, _) = listener.accept().unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut stream =
+                    StreamOwned::new(ServerConnection::new(tls.clone()).unwrap(), socket);
+                let mut reader = BufReader::new(&mut stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let first = line.clone();
+                let mut headers = std::collections::HashMap::new();
+                loop {
+                    line.clear();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                    let (key, value) = line.split_once(':').unwrap();
+                    headers.insert(key.to_ascii_lowercase(), value.trim().to_owned());
+                }
+                let len = headers
+                    .get("content-length")
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(0);
+                let mut body = vec![0; len];
+                reader.read_exact(&mut body).unwrap();
+                let response=match step {
+                    0=>{
+                        assert_eq!(first,"GET /api/v1/guest/comm/config HTTP/1.1\r\n");
+                        assert!(!headers.contains_key("authorization"));
+                        json!({"status":"success","data":{"is_captcha":0}})
+                    },
+                    1=>{
+                        assert_eq!(first,"POST /api/v1/passport/auth/login HTTP/1.1\r\n");
+                        assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(),json!({"email":"fixture@example.org","password":"synthetic-password"}));
+                        json!({"status":"success","data":{"requires_two_factor":true,"two_factor_token":"fixture-2fa","auth_data":"","token":"","is_admin":true}})
+                    },
+                    2=>{
+                        assert_eq!(first,"POST /api/v1/passport/auth/loginTwoFactor HTTP/1.1\r\n");
+                        assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(),json!({"two_factor_token":"fixture-2fa","code":"123456"}));
+                        json!({"status":"success","data":{"auth_data":"Bearer fixture-session","token":"fixture-token","is_admin":true}})
+                    },
+                    3=>{
+                        assert_eq!(first,"GET /api/v1/user/getSubscribe HTTP/1.1\r\n");
+                        assert_eq!(headers["authorization"],"Bearer fixture-session");
+                        json!({"status":"success","data":{"subscribe_url":format!("{origin}/subscribe/fixture-secret")}})
+                    },
+                    _=>{
+                        assert_eq!(first,"GET /subscribe/fixture-secret HTTP/1.1\r\n");
+                        assert_eq!(headers["user-agent"],"sing-box 1.13.13");
+                        assert!(!headers.contains_key("authorization"));
+                        json!({"outbounds":[{"type":"socks","tag":"Fixture","server":"example.org","server_port":1080}]})
+                    }
+                }.to_string();
+                drop(reader);
+                write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",response.len(),response).unwrap();
+                stream.flush().unwrap();
+            }
+        });
+        let client = Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .add_root_certificate(reqwest::Certificate::from_der(ca.as_ref()).unwrap())
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+        let mut panel = Panel::from_config(
+            client,
+            &json!({"panel_type":"xboard","api_prefix":"/api/v1","api_base_list":[base]}),
+        )
+        .unwrap();
+        assert!(
+            panel
+                .login("fixture@example.org", "synthetic-password")
+                .unwrap()
+        );
+        assert!(panel.nodes().is_err()); // challenge has not authenticated yet
+        panel.login_two_factor("123456").unwrap();
+        assert_eq!(panel.nodes().unwrap()[0].name, "Fixture");
+        assert!(panel.login_two_factor("123456").is_err()); // challenge locally consumed
+        server.join().unwrap();
+    }
+
     #[test]
     fn valid_signature_and_rotation_tamper_rejection() {
         let key = SigningKey::from_bytes(&[41; 32]);

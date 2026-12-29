@@ -25,3 +25,9 @@ The Linux cloud core probe returned "subscribe route updates: operation not
 permitted". This is an executor kernel restriction, not a passing real-core
 acceptance; no route configuration was weakened to make it pass. Windows
 CI must run the unchanged real Go core traffic test before acceptance.
+
+First Windows CI compiled the unchanged core and the Rust native crate; the
+real-traffic fixture failed because Windows accepted sockets inherited
+nonblocking mode (WSAEWOULDBLOCK). The fixture now explicitly sets accepted
+sockets blocking; actual destination, HTTP payload, status and listener
+cleanup are still asserted, not skipped. A second run is required.
