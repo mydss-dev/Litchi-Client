@@ -525,24 +525,57 @@ func stopManagedService(service *mgr.Service) error {
 		return nil
 	}
 
+	// SCM's STOPPED state can precede process exit. Keep a handle to the
+	// exact service process before requesting a graceful stop, so installer
+	// replacement/deletion cannot race its executable still being mapped.
+	// Never terminate this process forcibly or open a recycled PID later.
+	var process windows.Handle
+	if status.ProcessId != 0 {
+		process, err = windows.OpenProcess(windows.SYNCHRONIZE, false, status.ProcessId)
+		if err != nil {
+			current, queryErr := service.Query()
+			if queryErr == nil && current.State == svc.Stopped {
+				return nil
+			}
+			return fmt.Errorf("open TUN service process before stop: %w", err)
+		}
+		defer windows.CloseHandle(process)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	waitProcessExit := func() error {
+		if process == 0 {
+			return nil
+		}
+		ms := time.Until(deadline).Milliseconds()
+		if ms < 0 {
+			ms = 0
+		}
+		event, err := windows.WaitForSingleObject(process, uint32(ms))
+		if err != nil {
+			return fmt.Errorf("wait for TUN service process exit: %w", err)
+		}
+		if event != windows.WAIT_OBJECT_0 {
+			return fmt.Errorf("timed out waiting for TUN service process exit")
+		}
+		return nil
+	}
+
 	if _, err := service.Control(svc.Stop); err != nil {
-		// The service can race to Stopped between Query and Control. Confirm that
-		// state once more before treating the control error as fatal.
+		// The service can race to Stopped between Query and Control.
 		status, queryErr := service.Query()
 		if queryErr == nil && status.State == svc.Stopped {
-			return nil
+			return waitProcessExit()
 		}
 		return fmt.Errorf("stop TUN service: %w", err)
 	}
 
-	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		status, err := service.Query()
 		if err != nil {
 			return fmt.Errorf("query TUN service while stopping: %w", err)
 		}
 		if status.State == svc.Stopped {
-			return nil
+			return waitProcessExit()
 		}
 		time.Sleep(150 * time.Millisecond)
 	}

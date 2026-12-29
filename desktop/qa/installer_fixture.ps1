@@ -22,12 +22,13 @@ $app = Join-Path $dir 'litchi-desktop-preview.exe'
 $core = Join-Path $dir 'litchi-core.exe'
 $uninstall = Join-Path $dir 'uninstall.exe'
 function Invoke-Installer([string]$file, [string[]]$arguments) {
-    $process = Start-Process -FilePath $file -ArgumentList $arguments -PassThru
-    if (!$process.WaitForExit(90000)) {
-        $process.Kill(); $process.WaitForExit()
-        throw "Installer timed out: $file"
-    }
+    # NSIS uninstall.exe copies itself to a temporary child and exits.
+    # Wait for the whole process tree, not just the original stub. The CI
+    # step's timeout bounds the wait; artifact checks below remain mandatory.
+    Write-Host "Starting installer phase: $([IO.Path]::GetFileName($file))"
+    $process = Start-Process -FilePath $file -ArgumentList $arguments -PassThru -Wait
     if ($process.ExitCode -ne 0) { throw "Installer failed ($($process.ExitCode)): $file" }
+
 }
 function Assert-Installed {
     foreach ($file in @($app, $core, $uninstall, (Join-Path $dir 'wintun.dll'))) {
@@ -40,6 +41,14 @@ function Assert-Installed {
     }
     & $core version
     if ($LASTEXITCODE -ne 0) { throw 'Installed core could not run' }
+}
+function Assert-Uninstalled {
+    # No reboot-pending or orphaned binaries count as a successful uninstall.
+    $remaining = @($app, $core, (Join-Path $dir 'wintun.dll'), $uninstall) | Where-Object { Test-Path -LiteralPath $_ }
+    if ($remaining) {
+        Get-ChildItem -LiteralPath $dir -ErrorAction SilentlyContinue | Select-Object Name, Length | Format-Table | Out-String | Write-Host
+        throw "Preview files remain after uninstaller tree exited: $($remaining -join ', ')"
+    }
 }
 function Wait-ServiceAbsent {
     for ($i=0; $i -lt 40; $i++) {
@@ -64,19 +73,23 @@ try {
         $listener = Find-InstanceListener
     } until (($gui.MainWindowHandle -ne 0 -and $listener.OwningProcess -eq $gui.Id) -or [DateTime]::UtcNow -ge $deadline)
     if ($gui.MainWindowHandle -eq 0 -or $listener.OwningProcess -ne $gui.Id) { throw 'Installed GUI did not initialize' }
+    Write-Host 'Installed GUI window and owned loopback instance initialized.'
     if (!$gui.CloseMainWindow() -or !$gui.WaitForExit(20000) -or $gui.ExitCode -ne 0) { throw 'Installed GUI did not exit normally' }
     if (Find-InstanceListener) { throw 'GUI lease remained after exit' }
+    Write-Host 'Installed GUI exited normally; instance lease cleared.'
     # Run actual installed core service, not a manually staged binary.
     & $core tun-service install --auth-hash ('a'*64) --port 49123
     if ($LASTEXITCODE -ne 0) { throw 'Installed TUN service installation failed' }
     $svc = Get-CimInstance Win32_Service -Filter "Name='LitchiTunService'"
+    Write-Host 'Installed TUN service registered.'
     if ($svc.PathName -ne ('"{0}" tun-service run' -f $core)) { throw 'Installed service image mismatch' }
     if (!(Test-Path $runKey)) { New-Item -Path $runKey -Force | Out-Null }
     New-ItemProperty -Path $runKey -Name $startupName -PropertyType String -Value ('"{0}" --silent' -f $app) -Force | Out-Null
     Invoke-Installer $uninstall @('/S')
     Wait-ServiceAbsent
-    if ((Test-Path $app) -or (Test-Path $core)) { throw 'Preview executable remains after uninstall' }
+    Assert-Uninstalled
     if ($null -ne (Read-Startup)) { throw 'Owned startup entry remained' }
+    Write-Host 'Owned-service uninstall removed all package files and startup entry.'
     # Reinstall/uninstall with foreign legacy service and foreign startup
     # values, verify neither is touched.
     Invoke-Installer $package[0].FullName @('/S')
@@ -88,7 +101,7 @@ try {
     $svc = Get-CimInstance Win32_Service -Filter "Name='LitchiTunService'"
     if (!$svc -or $svc.PathName -ne $foreign) { throw 'Uninstaller modified foreign service' }
     if ((Read-Startup) -ne 'foreign fixture') { throw 'Uninstaller modified foreign startup' }
-    if ((Test-Path $app) -or (Test-Path $core)) { throw 'Preview executable remains after second uninstall' }
+    Assert-Uninstalled
     Write-Host 'Actual NSIS default Program Files installation, GUI startup/exit, owned TUN and autostart removal, and foreign ownership preservation passed.'
 } finally {
     if ($gui -and !$gui.HasExited) { $null = $gui.CloseMainWindow(); $null = $gui.WaitForExit(10000) }

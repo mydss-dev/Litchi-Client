@@ -119,6 +119,7 @@ jobs:
           name: litchi-windows-preview-isolated-installer
           path: desktop/qa/installer-output
       - name: Install exact tested NSIS package for real TUN acceptance
+        timeout-minutes: 4
         shell: pwsh
         run: |
           if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Disposable CI only' }
@@ -127,8 +128,7 @@ jobs:
           if (Test-Path $dir) { throw 'Unexpected existing QA directory' }
           $package = @(Get-ChildItem desktop/qa/installer-output -Filter '*.exe' -Recurse)
           if ($package.Count -ne 1) { throw 'Exact installed preview package missing' }
-          $p = Start-Process $package[0].FullName -ArgumentList '/S' -PassThru
-          if (!$p.WaitForExit(90000)) { $p.Kill(); throw 'TUN test installer timed out' }
+          $p = Start-Process $package[0].FullName -ArgumentList '/S' -PassThru -Wait
           if ($p.ExitCode -ne 0 -or !(Test-Path "$dir\litchi-core.exe") -or !(Test-Path "$dir\wintun.dll")) { throw 'TUN test installation failed' }
           "LITCHI_TEST_TUN_CORE=$dir\litchi-core.exe" >> $env:GITHUB_ENV
       - name: Unsafe install must not alter existing service
@@ -176,14 +176,14 @@ jobs:
           cargo test --locked actual_session_switch_system_tun_system -- --ignored --nocapture --test-threads=1
       - name: Uninstall isolated TUN package
         if: always()
+        timeout-minutes: 4
         shell: pwsh
         run: |
           if ($env:GITHUB_ACTIONS -eq 'true' -and $env:LITCHI_TEST_TUN_CORE -and (Test-Path $env:LITCHI_TEST_TUN_CORE)) {
             $dir = Split-Path $env:LITCHI_TEST_TUN_CORE
             $uninstall = Join-Path $dir 'uninstall.exe'
-            $p = Start-Process $uninstall -ArgumentList '/S' -PassThru
-            if (!$p.WaitForExit(90000)) { $p.Kill(); throw 'TUN test uninstaller timed out' }
-            if ($p.ExitCode -ne 0 -or (Test-Path $env:LITCHI_TEST_TUN_CORE)) { throw 'QA TUN uninstall failed' }
+            $p = Start-Process $uninstall -ArgumentList '/S' -PassThru -Wait
+            if ($p.ExitCode -ne 0 -or (Test-Path $env:LITCHI_TEST_TUN_CORE) -or (Test-Path (Join-Path $dir 'litchi-desktop-preview.exe')) -or (Test-Path (Join-Path $dir 'wintun.dll')) -or (Test-Path $uninstall)) { throw 'QA TUN uninstall failed' }
             if (Get-Service -Name LitchiTunService -ErrorAction SilentlyContinue) { throw 'QA service still exists' }
           }
   visual:
