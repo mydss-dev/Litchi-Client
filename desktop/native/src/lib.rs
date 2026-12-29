@@ -14,10 +14,11 @@ pub mod startup;
 pub mod support;
 #[cfg(windows)]
 pub mod system_proxy;
+pub mod telegram;
 pub mod traffic;
-pub mod update;
 #[cfg(windows)]
 pub mod tun;
+pub mod update;
 #[cfg(windows)]
 pub mod wfp;
 

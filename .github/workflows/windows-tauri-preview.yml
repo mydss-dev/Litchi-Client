@@ -36,7 +36,7 @@ jobs:
         timeout-minutes: 8
         working-directory: desktop/native
         run: |
-          cargo test --locked --lib -- --include-ignored --skip real_tun_and_wfp_traffic --skip real_rust_xboard_account_catalog --skip real_guest_auth_mail_flows --skip real_captcha_enabled_fails_closed
+          cargo test --locked --lib -- --include-ignored --skip real_tun_and_wfp_traffic --skip real_rust_xboard_account_catalog --skip real_guest_auth_mail_flows --skip real_captcha_enabled_fails_closed --skip real_telegram_bound_fixture
           if ($LASTEXITCODE -ne 0) { throw 'Native unit acceptance failed' }
           # The retained core URLTest requires HTTPS and uses the OS root store.
           # Install only a freshly generated QA CA in this disposable runner.

@@ -4,6 +4,7 @@ import {invoke} from "@tauri-apps/api/core";
 
 type Reminders={remind_expire:boolean;remind_traffic:boolean};
 type Session={id:string;is_current:boolean;device:string;ip:string;last_used_at:number|null;expires_at:number|null;created_at:number};
+type Telegram={bound:boolean;bot_username:string|null;bot_error:string|null};
 type Traffic={u:number;d:number;record_at:number;server_rate:number};
 type Node={id:number;name:string;protocol:string};
 export type ResetResult={confirmed:boolean;nodes:Node[];reset_error:string|null;node_error:string|null};
@@ -17,6 +18,7 @@ function bytes(n:number){
 }
 export function SecurityPanel({visible,networkBusy,onBusy,onResetting,onReset}:{visible:boolean;networkBusy:boolean;onBusy:(v:boolean)=>void;onResetting:(v:boolean)=>void;onReset:(r:ResetResult)=>void}){
  const [reminders,setReminders]=useState<Reminders|null>(null),[sessions,setSessions]=useState<Session[]|null>(null),[traffic,setTraffic]=useState<Traffic[]|null>(null);
+ const [telegram,setTelegram]=useState<Telegram|null>(null);
  const [readErrors,setReadErrors]=useState<Record<string,string>>({}),[loading,setLoading]=useState(false),[notice,setNotice]=useState(""),[error,setError]=useState("");
  const [old,setOld]=useState(""),[password,setPassword]=useState(""),[repeat,setRepeat]=useState(""),[busy,setBusy]=useState(false),[confirm,setConfirm]=useState<"reset"|string|null>(null);
  const active=useRef(false),generation=useRef(0);
@@ -24,6 +26,7 @@ export function SecurityPanel({visible,networkBusy,onBusy,onResetting,onReset}:{
    const g=++generation.current;setLoading(true);setReadErrors({});
    const calls=[invoke<Reminders>("account_reminders").then(v=>{if(g===generation.current)setReminders(v)}).catch(e=>{if(g===generation.current)setReadErrors(prev=>({...prev,reminders:String(e)}))}),
    invoke<Session[]>("account_sessions").then(v=>{if(g===generation.current)setSessions(v)}).catch(e=>{if(g===generation.current)setReadErrors(prev=>({...prev,sessions:String(e)}))}),
+   invoke<Telegram>("telegram_status").then(v=>{if(g===generation.current)setTelegram(v)}).catch(e=>{if(g===generation.current){setTelegram(null);setReadErrors(prev=>({...prev,telegram:String(e)}))}}),
    invoke<Traffic[]>("traffic_records").then(v=>{if(g===generation.current)setTraffic(v)}).catch(e=>{if(g===generation.current)setReadErrors(prev=>({...prev,traffic:String(e)}))})];
    await Promise.all(calls);if(g===generation.current)setLoading(false);
  },[]);
@@ -42,6 +45,12 @@ export function SecurityPanel({visible,networkBusy,onBusy,onResetting,onReset}:{
  <div className="commerce-column">
  <section className="card commerce-column"><h2>{t("邮件提醒")}</h2>{fieldError("reminders")}
  {reminders?<>{(["remind_expire","remind_traffic"] as const).map(field=><label className="toggle-row" key={field}><span>{field==="remind_expire"?t("套餐到期提醒"):t("流量使用提醒")}</span><input role="switch" type="checkbox" checked={reminders[field]} disabled={busy||loading||!!readErrors.reminders} onChange={e=>{const enabled=e.target.checked;void run(async()=>{await invoke("update_reminder",{field,enabled});setNotice(t("提醒已更新"));await load()})}}/></label>)}</>:<p role="status">{loading?t("读取提醒设置…"):t("未能读取提醒设置")}</p>}</section>
+ <section className="card commerce-column"><h2>{t("Telegram 通知")}</h2>{fieldError("telegram")}
+ {telegram?<><div className="section-head"><strong>{telegram.bot_username?"@"+telegram.bot_username:t("Telegram Bot")}</strong><span className="muted">{telegram.bound?t("已绑定"):t("未绑定")}</span></div>
+ {telegram.bot_error&&<p role="alert" className="inline-error">{t(telegram.bot_error)}</p>}
+ {!telegram.bound&&<><p className="muted">{t("只在官方机器人私聊中发送绑定命令。订阅链接不会显示在页面。")}</p>
+ <div className="button-row"><button className="secondary" disabled={busy||loading||!telegram.bot_username} onClick={()=>void run(async()=>{await invoke("copy_telegram_bind");setNotice(t("绑定命令已复制，请在机器人私聊中粘贴发送"))})}>{t("复制绑定命令")}</button><button className="secondary" disabled={busy||loading||!telegram.bot_username} onClick={()=>void run(async()=>{await invoke("open_telegram")})}>{t("打开 Telegram")}</button></div></>}
+ <button className="secondary compact" disabled={busy||loading} onClick={()=>void load()}>{t("刷新绑定状态")}</button></>:<p role="status">{loading?t("读取绑定状态…"):t("未能读取绑定状态")}</p>}</section>
  <section className="card commerce-column"><h2>{t("修改密码")}</h2>
  <label>{t("当前密码")}<input type="password" value={old} disabled={busy} onChange={e=>setOld(e.target.value)} autoComplete="current-password"/></label>
  <label>{t("新密码")}<input type="password" value={password} disabled={busy} onChange={e=>setPassword(e.target.value)} autoComplete="new-password" placeholder={t("至少8个字符")}/></label>

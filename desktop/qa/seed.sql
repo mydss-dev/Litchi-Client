@@ -33,3 +33,10 @@ INSERT INTO v2_knowledge(language,category,title,body,sort,show) VALUES
 INSERT INTO v2_gift_card_template(name,"type",rewards,admin_id) VALUES('QA gift',1,'{"balance":345,"transfer_enable":2.5}',1);
 INSERT INTO v2_gift_card_code(template_id,code) SELECT id,'QA-GIFT-2026' FROM v2_gift_card_template WHERE name='QA gift';
 INSERT INTO v2_settings(name,value) VALUES('invite_gen_limit','1'),('commission_withdraw_limit','10'),('commission_withdraw_method','["QA transfer"]'),('withdraw_close_enable','0') ON CONFLICT(name) DO UPDATE SET value=EXCLUDED.value;
+
+-- Local synthetic Bot API only (explicit private API setting in disposable DB).
+INSERT INTO v2_settings(name,value) VALUES
+('telegram_bot_token','123456789:QA_ONLY_SYNTHETIC_TOKEN'),
+('telegram_api_base','http://127.0.0.1:7455'),
+('telegram_api_base_allow_private','1')
+ON CONFLICT(name) DO UPDATE SET value=EXCLUDED.value;

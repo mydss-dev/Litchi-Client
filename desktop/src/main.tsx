@@ -12,7 +12,7 @@ import {BenefitsPanel} from "./benefits";
 import {SecurityPanel,type ResetResult} from "./security";
 
 import {NodePicker,type Node,type DelayResult} from "./nodes";
-import {DesktopSettings,type ThemeMode,type UpdateCheck} from "./desktop-settings";
+import {AvailableUpdate,DesktopSettings,type ThemeMode,type UpdateCheck} from "./desktop-settings";
 import {NavIcon,type Page} from "./nav-icons";
 type NetworkMode = "system" | "tun";
 type ProxyMode = "rule" | "global" | "direct";
@@ -147,11 +147,7 @@ function App() {
   return <main className={"app-shell "+(nodes===null?"signed-out":"")}>
     <header className="app-sidebar"><div className="brand-lockup"><span className="brand">Litchi</span><span className="preview">{t("Windows 预览")}</span></div>{nodes!==null&&<nav className="desktop-nav" aria-label={t("主导航")}>{nav.map(([id,title])=><button type="button" key={id} aria-current={page===id?"page":undefined} onClick={()=>setPage(id)}><NavIcon page={id}/><span>{title}</span></button>)}</nav>}</header>
     <div className="page-content">
-    {updateCheck?.status==="available"&&<section className="card update-banner" aria-label={t("软件更新")}>
-      <div><strong>{t("新版本可用")} · {updateCheck.update.version}</strong><p className="muted">{t("安装时将断开连接并退出客户端")}</p>{updateCheck.update.changelog&&<p className="update-changelog">{updateCheck.update.changelog}</p>}{updateError&&<p role="alert">{t(updateError)}</p>}</div>
-      <button className="compact" disabled={installingUpdate||checkingUpdate||busy||testing||commerceBusy||supportBusy||benefitsBusy||securityBusy||securityResetting} onClick={()=>void installUpdate(updateCheck.update.version)}>{installingUpdate?t("正在下载并校验…"):t("下载并安装")}</button>
-    </section>}
-
+    {updateCheck?.status==="available"&&(nodes===null||page!=="settings")&&<AvailableUpdate check={updateCheck} error={updateError} busy={installingUpdate} disabled={checkingUpdate||busy||testing||commerceBusy||supportBusy||benefitsBusy||securityBusy||securityResetting} onInstall={version=>void installUpdate(version)}/>}
     {restoring?<section className="login card" role="status">{t("正在恢复登录…")}</section>:nodes === null ? <AuthPanel onLogin={applyLogin} onRestore={()=>void restore()} restoreFailed={restoreFailed}/> : <><section className="workspace" hidden={page!=="connection"}>
       <div className="card connection">
         <p className="eyebrow">{networkMode==="tun"?"TUN":t("系统代理")}</p>
@@ -189,7 +185,7 @@ function App() {
         </div>
       </div>
       <div className="account-stack"><NodePicker nodes={nodes} selected={state.selection} disabled={settingsDisabled} testing={testing} results={delays} pending={pending} onChoose={id=>void operation(()=>invoke("select_node",{id}))} onTest={ids=>void testNodes(ids)} onCancel={()=>{testCancelled.current=true;void invoke("cancel_node_probe").catch(e=>setError(String(e)))}}/><AccountPanel revision={accountRevision}/></div>
-    </section><CommercePanel visible={page==="commerce"} onBusy={setCommerceBusy} onAccountChanged={onAccountChanged}/><SupportPanel visible={page==="support"} onBusy={setSupportBusy}/><BenefitsPanel visible={page==="benefits"} onBusy={setBenefitsBusy} onAccountChanged={onAccountChanged}/><SecurityPanel visible={page==="security"} networkBusy={busy||testing} onBusy={setSecurityBusy} onResetting={setSecurityResetting} onReset={applyReset}/><DesktopSettings visible={page==="settings"} theme={state.preferences.theme} language={state.preferences.language} silentStart={state.preferences.silent_start} trayAvailable={state.tray_available} mixedPort={state.mixed_port} networkMode={networkMode} networkBusy={busy||testing||securityResetting} autoUpdate={state.preferences.auto_update} updateCheck={updateCheck} updateError={updateError} checkingUpdate={checkingUpdate} installingUpdate={installingUpdate} onCheckUpdate={()=>void checkUpdate()} onChanged={()=>void readStatus().catch(()=>{})}/><LoginNotice/></>}
+    </section><CommercePanel visible={page==="commerce"} onBusy={setCommerceBusy} onAccountChanged={onAccountChanged}/><SupportPanel visible={page==="support"} onBusy={setSupportBusy}/><BenefitsPanel visible={page==="benefits"} onBusy={setBenefitsBusy} onAccountChanged={onAccountChanged}/><SecurityPanel visible={page==="security"} networkBusy={busy||testing} onBusy={setSecurityBusy} onResetting={setSecurityResetting} onReset={applyReset}/><DesktopSettings visible={page==="settings"} theme={state.preferences.theme} language={state.preferences.language} silentStart={state.preferences.silent_start} trayAvailable={state.tray_available} mixedPort={state.mixed_port} networkMode={networkMode} networkBusy={busy||testing||securityResetting} autoUpdate={state.preferences.auto_update} updateCheck={updateCheck} updateError={updateError} checkingUpdate={checkingUpdate} installingUpdate={installingUpdate} onCheckUpdate={()=>void checkUpdate()} onInstallUpdate={version=>void installUpdate(version)} installBlocked={busy||testing||commerceBusy||supportBusy||benefitsBusy||securityBusy||securityResetting} onChanged={()=>void readStatus().catch(()=>{})}/><LoginNotice/></>}
     {(error || state.message) && <div role="alert" className="notice">{t(error || state.message || "")}</div>}
     {sessionError&&<div role="status" className="notice">{t(sessionError)}</div>}
     {state.settings_warning&&state.settings_warning!==error&&<div role="status" className="notice">{t(state.settings_warning)}</div>}

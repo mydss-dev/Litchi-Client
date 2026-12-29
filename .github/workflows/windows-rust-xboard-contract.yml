@@ -56,6 +56,11 @@ jobs:
           start
           kill "$pid"; wait "$pid" || true
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f desktop/qa/seed.sql
+          python3 desktop/qa/telegram_fixture.py &
+          telegram=$!
+          trap 'kill "$telegram" "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 10); do curl -fsS http://127.0.0.1:7455/health >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:7455/health >/dev/null
           start
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Litchi QA root' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout "$RUNNER_TEMP/qa-ca.key" -out "$RUNNER_TEMP/qa-ca.crt"
           openssl req -new -newkey rsa:2048 -nodes -subj /CN=localhost -keyout "$RUNNER_TEMP/qa.key" -out "$RUNNER_TEMP/qa.csr"
@@ -64,7 +69,7 @@ jobs:
           openssl verify -purpose sslserver -CAfile "$RUNNER_TEMP/qa-ca.crt" "$RUNNER_TEMP/qa.crt"
           python3 desktop/qa/tls_proxy.py "$RUNNER_TEMP/qa.crt" "$RUNNER_TEMP/qa.key" &
           proxy=$!
-          trap 'kill "$proxy" "$pid" 2>/dev/null || true' EXIT
+          trap 'kill "$telegram" "$proxy" "$pid" 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do curl -fsS --cacert "$RUNNER_TEMP/qa-ca.crt" https://localhost:7443/api/v1/guest/comm/config >/dev/null && break; sleep 1; done
           curl -fsS --cacert "$RUNNER_TEMP/qa-ca.crt" -H 'Content-Type: application/json' -d '{"email":"litchi-qa@example.org","password":"QA-only-9password"}' https://localhost:7443/api/v1/passport/auth/register | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"]=="success"'
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f desktop/qa/assign.sql
@@ -74,7 +79,13 @@ jobs:
           cd desktop/native
           cargo test --locked --lib real_rust_xboard_account_catalog -- --ignored --nocapture
           cd ../..
-          kill "$pid"; wait "$pid" || true
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "UPDATE v2_user SET telegram_id=987654321 WHERE email='litchi-qa@example.org'"
+          cd desktop/native
+          cargo test --locked --lib real_telegram_bound_fixture -- --ignored --nocapture
+          cd ../..
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "UPDATE v2_user SET telegram_id=NULL WHERE email='litchi-qa@example.org'"
+          kill "$pid" "$telegram"; wait "$pid" || true
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DELETE FROM v2_settings WHERE name IN ('telegram_bot_token','telegram_api_base','telegram_api_base_allow_private')";
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f desktop/qa/auth.sql
           # Backend's explicit local-development transport switch, confined to this
           # isolated loopback SMTP fixture. No production TLS/config changes.

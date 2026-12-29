@@ -7,7 +7,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "qa" / "visual-output"
@@ -47,6 +47,7 @@ SCRIPT = r"""
     case "invite_info":return {codes:[],stat:[0,0,0,0,0]};
     case "invite_config":return {currency:"CNY",currency_symbol:"¥",withdraw_close:1,withdraw_methods:[]};
     case "commission_details":return {data:[],total:0};
+    case "telegram_status":return {bound:false,bot_username:"Litchi_QA_bot",bot_error:null};
     case "account_reminders":return {remind_expire:true,remind_traffic:false};
     case "account_sessions":return [{id:"1",is_current:true,device:"Windows",ip:"192.0.2.1",last_used_at:now,created_at:now,expires_at:now+86400}];
     case "traffic_records":return [{u:128000,d:550000,record_at:now,server_rate:1}];
@@ -145,6 +146,8 @@ def main():
             page.get_by_role("button",name="检查更新",exact=True).click()
             page.get_by_text("新版本可用 · 0.2.0",exact=True).wait_for()
             geometry(page,"update banner")
+            expect(page.get_by_text("新版本可用 · 0.2.0",exact=True)).to_be_in_viewport()
+            expect(page.get_by_role("button",name="下载并安装",exact=True)).to_be_in_viewport()
             page.screenshot(path=str(OUT/"available-update.png"))
             page.get_by_role("button",name="下载并安装",exact=True).click()
             page.get_by_text("Error: 安装程序未启动或授权已取消",exact=True).wait_for()

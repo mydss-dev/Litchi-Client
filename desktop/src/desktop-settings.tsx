@@ -5,8 +5,20 @@ export type ThemeMode="system"|"light"|"dark";
 type Startup={enabled:boolean;silent:boolean};
 export type UpdateCheck={status:"unconfigured"|"disabled"|"current"}|{status:"available";update:{version:string;changelog:string}};
 type About={updates_configured:boolean;app_version:string;core_version:string|null;core_error:string|null};
-type Props={visible:boolean;theme:ThemeMode;language:LanguagePreference;silentStart:boolean;trayAvailable:boolean;mixedPort:number|null;networkMode:"system"|"tun";networkBusy:boolean;autoUpdate:boolean;updateCheck:UpdateCheck|null;updateError:string;checkingUpdate:boolean;installingUpdate:boolean;onCheckUpdate:()=>void;onChanged:()=>void};
+type Props={visible:boolean;theme:ThemeMode;language:LanguagePreference;silentStart:boolean;trayAvailable:boolean;mixedPort:number|null;networkMode:"system"|"tun";networkBusy:boolean;autoUpdate:boolean;updateCheck:UpdateCheck|null;updateError:string;checkingUpdate:boolean;installingUpdate:boolean;onCheckUpdate:()=>void;onInstallUpdate:(version:string)=>void;installBlocked:boolean;onChanged:()=>void};
+export function AvailableUpdate({check,error,busy,disabled,onInstall,inline=false}:{check:Extract<UpdateCheck,{status:"available"}>;error:string;busy:boolean;disabled:boolean;onInstall:(version:string)=>void;inline?:boolean}){
+  return <section className={inline?"update-banner update-inline":"card update-banner"} aria-label={t("软件更新")}>
+    <div><strong>{t("新版本可用")} · {check.update.version}</strong><p className="muted">{t("安装时将断开连接并退出客户端")}</p>{check.update.changelog&&<p className="update-changelog">{check.update.changelog}</p>}{error&&<p role="alert">{t(error)}</p>}</div>
+    <button className="compact" disabled={busy||disabled} onClick={()=>onInstall(check.update.version)}>{busy?t("正在下载并校验…"):t("下载并安装")}</button>
+  </section>;
+}
 export function DesktopSettings(p:Props) {
+  const manualUpdateCheck=useRef(false),inlineUpdate=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!p.visible||p.checkingUpdate||!manualUpdateCheck.current)return;
+    manualUpdateCheck.current=false;
+    if(p.updateCheck?.status==="available")inlineUpdate.current?.scrollIntoView({block:"nearest"});
+  },[p.visible,p.checkingUpdate,p.updateCheck]);
   const [startup,setStartup]=useState<Startup|null>(null),[about,setAbout]=useState<About|null>(null);
   const [startupError,setStartupError]=useState(""),[aboutError,setAboutError]=useState("");
   const [pending,setPending]=useState<Set<string>>(new Set()),[result,setResult]=useState<{text:string;error:boolean}|null>(null);
@@ -55,8 +67,8 @@ export function DesktopSettings(p:Props) {
     <section className="card settings-card"><h2>{t("关于")}</h2>
       <dl className="data-grid"><div><dt>{t("应用版本")}</dt><dd>{about?.app_version??"—"}</dd></div><div><dt>{t("核心版本")}</dt><dd>{about?.core_version??"—"}</dd></div></dl>
       {about?.updates_configured===true?<><label className="setting-row"><span>{t("自动检查更新")}</span><input role="switch" type="checkbox" checked={p.autoUpdate} disabled={pending.has("auto-update")} onChange={e=>{const enabled=e.target.checked;void run("auto-update",async()=>{await invoke("set_auto_update",{enabled});setResult({text:t("更新设置已保存"),error:false});});}}/></label>
-      <div className="setting-row"><span>{t("软件更新")}</span><button className="secondary compact" disabled={p.checkingUpdate||p.installingUpdate} onClick={p.onCheckUpdate}>{p.checkingUpdate?t("检查中…"):t("检查更新")}</button></div>
-      {p.updateCheck?.status==="current"&&<span className="muted" role="status">{t("已是最新版本")}</span>}{p.updateCheck?.status==="disabled"&&<span className="muted" role="status">{t("更新已关闭")}</span>}{p.updateError&&p.updateCheck?.status!=="available"&&<span role="alert">{t(p.updateError)}</span>}</>:about&&<div className="setting-row"><span>{t("软件更新")}</span><span className="muted">{t("预览更新渠道未配置")}</span></div>}
+      <div className="setting-row"><span>{t("软件更新")}</span><button className="secondary compact" disabled={p.checkingUpdate||p.installingUpdate} onClick={()=>{manualUpdateCheck.current=true;p.onCheckUpdate()}}>{p.checkingUpdate?t("检查中…"):t("检查更新")}</button></div>
+      {p.updateCheck?.status==="available"&&<div ref={inlineUpdate}><AvailableUpdate check={p.updateCheck} error={p.updateError} busy={p.installingUpdate} disabled={p.installBlocked||p.checkingUpdate} onInstall={p.onInstallUpdate} inline/></div>}{p.updateCheck?.status==="current"&&<span className="muted" role="status">{t("已是最新版本")}</span>}{p.updateCheck?.status==="disabled"&&<span className="muted" role="status">{t("更新已关闭")}</span>}{p.updateError&&p.updateCheck?.status!=="available"&&<span role="alert">{t(p.updateError)}</span>}</>:about&&<div className="setting-row"><span>{t("软件更新")}</span><span className="muted">{t("预览更新渠道未配置")}</span></div>}
       {(aboutError||about?.core_error)&&<div className="setting-error"><span role="alert">{aboutError||about?.core_error}</span><button className="secondary compact" onClick={()=>void refreshAbout()}>{t("重试")}</button></div>}
     </section>
     {result&&<div className={"settings-toast "+(result.error?"error":"success")} role={result.error?"alert":"status"}>{t(result.text)}<button type="button" className="toast-close" aria-label={t("关闭通知")} onClick={()=>setResult(null)}>×</button></div>}

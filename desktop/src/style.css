@@ -173,3 +173,5 @@ input[role="switch"]:disabled{opacity:.6;cursor:not-allowed}
 .node-filters input,.node-filters select{min-width:0}
 
 .update-banner{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}.update-banner>div{min-width:0}.update-banner p{margin:6px 0 0}.update-banner button{flex-shrink:0}.update-changelog{white-space:pre-wrap;overflow-wrap:anywhere;max-height:100px;overflow:auto}@container (max-width:620px){.update-banner{align-items:stretch;flex-direction:column}}
+
+.update-banner.update-inline{margin:12px 0 0;padding:16px 0 0;border-top:1px solid var(--line);}

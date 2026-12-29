@@ -11,6 +11,22 @@
     "TUN requires a safe installation. Choose system proxy.",
     "TUN 需安全安裝後才可用，請選擇系統代理。"
   ],
+  "Telegram Bot": [
+    "Telegram Bot",
+    "Telegram Bot"
+  ],
+  "Telegram 已绑定，请先刷新状态": [
+    "Telegram is already linked. Refresh status.",
+    "Telegram 已綁定，請先重新整理狀態"
+  ],
+  "Telegram 绑定状态格式无效": [
+    "Invalid Telegram link status",
+    "Telegram 綁定狀態格式無效"
+  ],
+  "Telegram 通知": [
+    "Telegram notifications",
+    "Telegram 通知"
+  ],
   "Windows 预览": [
     "Windows preview",
     "Windows 預覽"
@@ -279,6 +295,10 @@
     "Refreshing…",
     "重新整理中…"
   ],
+  "刷新绑定状态": [
+    "Refresh link status",
+    "重新整理綁定狀態"
+  ],
   "刷新节点": [
     "Refresh nodes",
     "重新整理節點"
@@ -290,6 +310,10 @@
   "前往支付": [
     "Pay now",
     "前往支付"
+  ],
+  "剪贴板正忙，请重试": [
+    "Clipboard busy. Try again.",
+    "剪貼簿忙碌中，請重試"
   ],
   "加载图片…": [
     "Loading image…",
@@ -314,6 +338,10 @@
   "取消订单": [
     "Cancel order",
     "取消訂單"
+  ],
+  "只在官方机器人私聊中发送绑定命令。订阅链接不会显示在页面。": [
+    "Send the bind command only in a private chat with the official bot. Your subscription link stays hidden.",
+    "僅在官方機器人私聊中傳送綁定指令。訂閱網址不會顯示在頁面。"
   ],
   "可注册邮箱后缀：": [
     "Allowed email domains:",
@@ -374,6 +402,10 @@
   "复制失败，请选中文本手动复制": [
     "Copy failed. Select and copy the text manually.",
     "複製失敗，請選中文字手動複製"
+  ],
+  "复制绑定命令": [
+    "Copy bind command",
+    "複製綁定指令"
   ],
   "复制邀请链接": [
     "Copy referral link",
@@ -523,6 +555,10 @@
     "Data used",
     "已用流量"
   ],
+  "已绑定": [
+    "Linked",
+    "已綁定"
+  ],
   "已返回": [
     "Returned",
     "已返回"
@@ -598,6 +634,10 @@
   "所选节点不存在": [
     "Selected node does not exist",
     "所選節點不存在"
+  ],
+  "打开 Telegram": [
+    "Open Telegram",
+    "開啟 Telegram"
   ],
   "托盘语言更新失败": [
     "Unable to update the tray language",
@@ -706,6 +746,10 @@
   "无法保存网络设置": [
     "Could not save network settings",
     "無法儲存網路設定"
+  ],
+  "无法复制绑定命令": [
+    "Could not copy bind command",
+    "無法複製綁定指令"
   ],
   "无法读取 Windows 启动项": [
     "Could not read Windows startup entry",
@@ -823,6 +867,10 @@
     "Unconfirmed",
     "未確認"
   ],
+  "未绑定": [
+    "Not linked",
+    "尚未綁定"
+  ],
   "未能读取套餐": [
     "Could not load plan",
     "未能讀取套餐"
@@ -838,6 +886,10 @@
   "未能读取登录会话": [
     "Could not load sessions",
     "未能讀取登入會話"
+  ],
+  "未能读取绑定状态": [
+    "Could not read link status",
+    "無法讀取綁定狀態"
   ],
   "未能读取返佣数据": [
     "Could not load commissions",
@@ -894,6 +946,10 @@
   "本次流量（已统计）": [
     "Session data (observed)",
     "本次流量（已統計）"
+  ],
+  "机器人用户名格式无效": [
+    "Invalid bot username",
+    "機器人使用者名稱格式無效"
   ],
   "权益与邀请": [
     "Benefits & referrals",
@@ -1231,6 +1287,10 @@
     "Total commission",
     "累計返傭"
   ],
+  "绑定命令已复制，请在机器人私聊中粘贴发送": [
+    "Bind command copied. Paste and send in the bot's private chat.",
+    "綁定指令已複製，請在機器人私聊中貼上傳送"
+  ],
   "缺少本地核心文件": [
     "Local core missing",
     "缺少本機核心檔案"
@@ -1406,6 +1466,10 @@
   "读取登录会话…": [
     "Loading sessions…",
     "讀取登入會話…"
+  ],
+  "读取绑定状态…": [
+    "Reading link status…",
+    "讀取綁定狀態…"
   ],
   "读取返佣数据…": [
     "Loading commissions…",

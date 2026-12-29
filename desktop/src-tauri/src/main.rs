@@ -10,6 +10,7 @@ use litchi_native::{
     startup::{self, StartupState},
     support::{Knowledge, Notice, NoticePage, Ticket, TicketUpload},
     system_proxy::SystemProxy,
+    telegram::{self, TelegramStatus},
     traffic::{TrafficMeter, TrafficView},
     tun::{self, TunManager},
     update::{UpdateCheck, UpdateSource},
@@ -725,6 +726,31 @@ async fn reset_subscription(state: State<'_, Shared>) -> Result<SubscriptionRese
             reset_error,
             node_error,
         })
+    })
+    .await
+}
+#[tauri::command]
+async fn telegram_status(state: State<'_, Shared>) -> Result<TelegramStatus, String> {
+    read_panel(state.inner().clone(), |p| p.telegram_status()).await
+}
+#[tauri::command]
+async fn copy_telegram_bind(
+    state: State<'_, Shared>,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    let owner = window.hwnd().map_err(|_| "无法取得窗口句柄")?.0 as usize;
+    blocking(state.inner().clone(), move |s| {
+        let panel = s.panel.as_ref().ok_or("请先登录")?;
+        let command = panel.telegram_bind_command()?;
+        telegram::copy_bind_command(owner, &command)
+    })
+    .await
+}
+#[tauri::command]
+async fn open_telegram(state: State<'_, Shared>) -> Result<(), String> {
+    read_panel(state.inner().clone(), |p| {
+        let username = p.telegram_bot_username()?;
+        commerce::open_https_url(&format!("https://t.me/{username}"))
     })
     .await
 }
@@ -1619,6 +1645,9 @@ fn main() {
             cancel_order,
             checkout_order,
             reset_subscription,
+            telegram_status,
+            copy_telegram_bind,
+            open_telegram,
             account_reminders,
             update_reminder,
             account_sessions,

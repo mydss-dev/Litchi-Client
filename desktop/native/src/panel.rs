@@ -1209,7 +1209,18 @@ mod tests {
         panel
             .change_password("QA-only-revised8", "QA-only-9password")
             .unwrap();
+        // Real XBoard endpoint resolves its configured bot using only the
+        // local synthetic Bot API. The bind command uses the current account
+        // subscription and is never serialized across renderer IPC.
+        let tg = panel.telegram_status().unwrap();
+        assert!(!tg.bound);
+        assert_eq!(tg.bot_username.as_deref(), Some("Litchi_QA_bot"));
+        assert!(tg.bot_error.is_none());
         let old: Value = panel.authenticated_get("/user/getSubscribe").unwrap();
+        assert!(
+            panel.telegram_bind_command().unwrap()
+                == format!("/bind {}", old["subscribe_url"].as_str().unwrap())
+        );
         let prior_node = panel
             .nodes()
             .unwrap()
@@ -1221,6 +1232,10 @@ mod tests {
         assert_ne!(old["token"], changed["token"]);
         assert_ne!(old["uuid"], changed["uuid"]);
         assert_ne!(old["subscribe_url"], changed["subscribe_url"]);
+        assert!(
+            panel.telegram_bind_command().unwrap()
+                == format!("/bind {}", changed["subscribe_url"].as_str().unwrap())
+        );
         let old_response = panel
             .client
             .get(old["subscribe_url"].as_str().unwrap())
@@ -1260,6 +1275,37 @@ mod tests {
         assert!(panel.account().is_err());
         assert!(panel.catalog().is_err());
         assert!(panel.nodes().is_err());
+    }
+
+    #[test]
+    #[ignore = "requires disposable pinned Rust-Xboard seeded bound status, and local Bot API"]
+    fn real_telegram_bound_fixture() {
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        let base = std::env::var("LITCHI_XB_TEST_BASE").unwrap();
+        assert_eq!(https(&base).unwrap().host_str(), Some("localhost"));
+        let ca = std::fs::read(std::env::var("LITCHI_XB_TEST_CA").unwrap()).unwrap();
+        let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .add_root_certificate(reqwest::Certificate::from_pem(&ca).unwrap())
+            .timeout(Duration::from_secs(15))
+            .build()
+            .unwrap();
+        let mut panel = Panel::from_config(
+            client,
+            &json!({"panel_type":"xboard","api_prefix":"api/v1","api_base_list":[base]}),
+        )
+        .unwrap();
+        assert!(
+            !panel
+                .login("litchi-qa@example.org", "QA-only-9password")
+                .unwrap()
+        );
+        let tg = panel.telegram_status().unwrap();
+        assert!(tg.bound);
+        assert_eq!(tg.bot_username.as_deref(), Some("Litchi_QA_bot"));
+        assert!(tg.bot_error.is_none());
+        assert!(panel.telegram_bind_command().is_err());
+        panel.revoke_current().unwrap();
     }
 
     #[test]
