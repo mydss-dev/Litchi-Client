@@ -16,4 +16,6 @@ Verified business increments: account/plan data, real usage/currency, catalog, D
 
 Native register and password reset now use the same selected signed API endpoint, exact conditional email/invite fields, one-time email codes, and actual backend success flags. CAPTCHA-enabled registration/recovery can be handled on the configured official website; the desktop preview still cannot complete interactive Turnstile/reCAPTCHA (requires a provider-authorized desktop origin or a reviewed browser-to-app flow). It fails closed, never reuses or bypasses a challenge. New acceptance job runs a loopback-only synthetic SMTP sink in its explicitly allowed development mode and checks native registration, real email delivery, password reset and missing CAPTCHA refusal; registration, SMTP delivery, invite consumption, password reset and actual CAPTCHA missing-token denial passed at cc24d04 (run 52453969406). No external email or production configuration is changed.
 
-Support, announcements and knowledge base are connected; new real ticket image/thread and content tests are pending.
+Support, announcements and knowledge base contract passed at 61ae2e8 (run 52456915511); Windows and actual device acceptance are tracked separately.
+
+Gift card check/redeem, invitation code/link, real commission details, transfer and withdrawal ticket now connected; dedicated real backend acceptance remains pending.

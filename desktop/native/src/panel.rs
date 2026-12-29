@@ -343,6 +343,17 @@ impl Panel {
     fn url(&self, path: &str) -> String {
         format!("{}/api/v1{path}", self.bases[self.active])
     }
+    /// Current signed API origin only; do not select another origin once authenticated.
+    pub(crate) fn current_guest_config(&self) -> Result<GuestConfig, String> {
+        let response = self
+            .client
+            .get(self.url("/guest/comm/config"))
+            .send()
+            .map_err(|_| "官网配置读取失败")?;
+        let config: GuestConfig = panel_response(response)?;
+        config.validate()?;
+        Ok(config)
+    }
     pub fn guest_config(&mut self) -> Result<GuestConfig, String> {
         // Select a signed reachable base only before any auth mutation.
         for i in 0..self.bases.len() {
@@ -1005,6 +1016,81 @@ mod tests {
             new_account.ticket(tid).is_err(),
             "must not expose another user ticket"
         );
+        // P2 actual gift / referral mutations against the disposable DB.
+        let before = panel.account().unwrap();
+        let preview = panel.gift_check("QA-GIFT-2026").unwrap();
+        assert!(preview.can_redeem);
+        assert_eq!(preview.reward_preview["balance"], 345);
+        assert_eq!(preview.reward_preview["transfer_enable"], 2.5);
+        assert!(panel.gift_check("NO-SUCH-GIFT").is_err());
+        let receipt = panel.gift_redeem("QA-GIFT-2026").unwrap();
+        assert_eq!(receipt.rewards["balance"], 345);
+        assert_eq!(receipt.rewards["transfer_enable"], 2684354560i64);
+        assert_eq!(
+            panel.account().unwrap().balance_cents,
+            before.balance_cents + 345
+        );
+        assert_eq!(
+            panel.account().unwrap().quota_bytes,
+            before.quota_bytes + 2684354560
+        );
+        assert!(panel.gift_redeem("QA-GIFT-2026").is_err());
+        assert!(new_account.gift_redeem("QA-GIFT-2026").is_err());
+        let invites = panel.invite_info().unwrap();
+        assert_eq!(invites.stat[4], 2500);
+        assert!(invites.codes.is_empty());
+        panel.invite_create().unwrap();
+        let created = panel.invite_info().unwrap();
+        assert_eq!(created.codes.len(), 1);
+        assert_eq!(created.codes[0].code.len(), 8);
+        assert_eq!(
+            panel.invite_link(&created.codes[0].code).unwrap(),
+            format!(
+                "https://example.com/register?code={}",
+                created.codes[0].code
+            )
+        );
+        assert!(panel.invite_link("unknown").is_err());
+        assert!(panel.invite_create().is_err());
+        assert_eq!(created.stat[0], 1);
+        assert_eq!(created.stat[1], 1166);
+        let details = panel.commission_details(1).unwrap();
+        assert_eq!((details.total, details.data.len()), (11, 10));
+        assert_eq!(
+            (details.data[0].order_amount, details.data[0].get_amount),
+            (1001, 101)
+        );
+        let details2 = panel.commission_details(2).unwrap();
+        assert_eq!((details2.total, details2.data.len()), (11, 1));
+        assert_eq!(details2.data[0].trade_no, "QA-COMMISSION-11");
+        assert!(new_account.commission_details(1).unwrap().data.is_empty());
+        let before = panel.account().unwrap().balance_cents;
+        assert!(panel.transfer_commission(2501).is_err());
+        panel.transfer_commission(500).unwrap();
+        assert_eq!(panel.invite_info().unwrap().stat[4], 2000);
+        assert_eq!(panel.account().unwrap().balance_cents, before + 500);
+        assert!(
+            panel
+                .request_withdrawal("wrong method", "QA account")
+                .is_err()
+        );
+        panel
+            .request_withdrawal("QA transfer", "QA account")
+            .unwrap();
+        assert_eq!(panel.invite_info().unwrap().stat[4], 2000); // request ticket, not payment
+        let withdrawal = panel
+            .tickets()
+            .unwrap()
+            .into_iter()
+            .find(|t| t.subject.contains("Commission Withdrawal Request"))
+            .unwrap();
+        assert!(
+            panel.ticket(withdrawal.id).unwrap().message.unwrap()[0]
+                .message
+                .contains("QA account")
+        );
+        assert!(new_account.ticket(withdrawal.id).is_err());
+        panel.close_ticket(withdrawal.id).unwrap();
         new_account.revoke_current().unwrap();
         let saved = panel.saved_session().unwrap();
         let config =

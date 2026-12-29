@@ -541,6 +541,65 @@ async fn checkout_order(
     .await
 }
 #[tauri::command]
+async fn gift_check(
+    state: State<'_, Shared>,
+    raw: String,
+) -> Result<litchi_native::benefits::GiftPreview, String> {
+    read_panel(state.inner().clone(), move |p| p.gift_check(&raw)).await
+}
+#[tauri::command]
+async fn gift_redeem(
+    state: State<'_, Shared>,
+    raw: String,
+) -> Result<litchi_native::benefits::GiftReceipt, String> {
+    read_panel(state.inner().clone(), move |p| p.gift_redeem(&raw)).await
+}
+#[tauri::command]
+async fn invite_info(
+    state: State<'_, Shared>,
+) -> Result<litchi_native::benefits::InviteInfo, String> {
+    read_panel(state.inner().clone(), move |p| p.invite_info()).await
+}
+#[tauri::command]
+async fn invite_config(
+    state: State<'_, Shared>,
+) -> Result<litchi_native::benefits::InviteConfig, String> {
+    read_panel(state.inner().clone(), move |p| p.invite_config()).await
+}
+#[tauri::command]
+async fn invite_link(state: State<'_, Shared>, code: String) -> Result<String, String> {
+    read_panel(state.inner().clone(), move |p| p.invite_link(&code)).await
+}
+#[tauri::command]
+async fn invite_create(state: State<'_, Shared>) -> Result<(), String> {
+    read_panel(state.inner().clone(), move |p| p.invite_create()).await
+}
+#[tauri::command]
+async fn commission_details(
+    state: State<'_, Shared>,
+    page: i64,
+) -> Result<litchi_native::benefits::CommissionPage, String> {
+    read_panel(state.inner().clone(), move |p| p.commission_details(page)).await
+}
+#[tauri::command]
+async fn transfer_commission(state: State<'_, Shared>, amount: i64) -> Result<(), String> {
+    read_panel(state.inner().clone(), move |p| {
+        p.transfer_commission(amount)
+    })
+    .await
+}
+#[tauri::command]
+async fn request_withdrawal(
+    state: State<'_, Shared>,
+    method: String,
+    account: String,
+) -> Result<(), String> {
+    read_panel(state.inner().clone(), move |p| {
+        p.request_withdrawal(&method, &account)
+    })
+    .await
+}
+#[tauri::command]
 async fn tickets(state: State<'_, Shared>) -> Result<Vec<Ticket>, String> {
     read_panel(state.inner().clone(), |p| p.tickets()).await
 }
@@ -761,6 +820,15 @@ fn main() {
             create_topup,
             cancel_order,
             checkout_order,
+            gift_check,
+            gift_redeem,
+            invite_info,
+            invite_config,
+            invite_link,
+            invite_create,
+            commission_details,
+            transfer_commission,
+            request_withdrawal,
             tickets,
             ticket_detail,
             ticket_image_enabled,

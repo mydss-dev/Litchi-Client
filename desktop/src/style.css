@@ -97,3 +97,4 @@ button.attachment{padding:0;background:transparent;width:96px;height:96px;min-he
 button.text-link{width:auto;min-height:0;padding:0;border:0;background:transparent;color:var(--accent);text-decoration:underline;white-space:normal;overflow-wrap:anywhere;font-weight:500}
 .support-column button[aria-pressed=true]{border-color:var(--accent)}
 @media(max-width:799px){.support-grid{grid-template-columns:minmax(0,1fr)}}
+.benefit-list{padding-left:20px;display:grid;gap:8px;margin:12px 0}.commerce-column h3{margin:0;font-size:15px}
