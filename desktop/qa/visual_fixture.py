@@ -14,7 +14,7 @@ OUT = ROOT / "qa" / "visual-output"
 OUT.mkdir(exist_ok=True)
 SCRIPT = r"""
 (() => {
- let prefs={network_mode:"system",proxy_mode:"rule",dns_mode:"system",kill_switch:true,theme:"system",language:"zh_CN",silent_start:false};
+ let prefs={network_mode:"system",proxy_mode:"rule",dns_mode:"system",kill_switch:true,theme:"system",language:"zh_CN",silent_start:false,auto_update:true};
  let start={enabled:false,silent:false};
  const nodes=[{id:1,name:"香港 02 · 高速线路",protocol:"vless"},{id:2,name:"日本 01",protocol:"shadowsocks"},{id:3,name:"美国 · 测试长名称用于检查节点列表宽度",protocol:"trojan"}];
  const now=Math.floor(Date.now()/1000);
@@ -29,7 +29,10 @@ SCRIPT = r"""
     case "popup_notice":return null;
     case "get_startup":return start;
     case "set_startup":start=args;prefs.silent_start=args.silent;return start;
-    case "about":return {app_version:"0.1.0",core_version:"1.13.13",core_error:null};
+    case "check_updates":return {status:"unconfigured"};
+    case "set_auto_update":prefs={...prefs,auto_update:args.enabled};return;
+    case "install_update":throw Error("安装程序未启动或授权已取消");
+    case "about":return {updates_configured:false,app_version:"0.1.0",core_version:"1.13.13",core_error:null};
     case "set_theme":prefs={...prefs,theme:args.theme};return;
     case "set_language":prefs={...prefs,language:args.language};return;
     case "set_tray_locale":return;
@@ -131,6 +134,22 @@ def main():
                 page.screenshot(path=str(OUT/f"traditional-settings-{w}.png"))
                 assert not errors, errors
                 page.close()
+            # Configured-preview visual path: automatic checks off, manual
+            # check shows exactly the candidate; a simulated UAC cancellation
+            # stays explicit. No actual package or backend contact.
+            page=browser.new_page(viewport={"width":900,"height":700},color_scheme="light",locale="zh-CN")
+            page.add_init_script(SCRIPT.replace("auto_update:true","auto_update:false").replace('status:"unconfigured"','status:"available",update:{version:"0.2.0",changelog:"QA update only"}').replace("updates_configured:false","updates_configured:true"))
+            page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
+            page.goto(url,wait_until="networkidle")
+            page.get_by_role("button",name="设置",exact=True).click()
+            page.get_by_role("button",name="检查更新",exact=True).click()
+            page.get_by_text("新版本可用 · 0.2.0",exact=True).wait_for()
+            geometry(page,"update banner")
+            page.screenshot(path=str(OUT/"available-update.png"))
+            page.get_by_role("button",name="下载并安装",exact=True).click()
+            page.get_by_text("Error: 安装程序未启动或授权已取消",exact=True).wait_for()
+            assert page.get_by_role("button",name="下载并安装",exact=True).is_enabled()
+            page.close()
             browser.close()
     finally:
         server.shutdown()

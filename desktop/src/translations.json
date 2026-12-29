@@ -43,6 +43,10 @@
     "Download",
     "下載"
   ],
+  "下载并安装": [
+    "Download and install",
+    "下載並安裝"
+  ],
   "不限": [
     "Unlimited",
     "不限"
@@ -411,6 +415,18 @@
     "Quarterly",
     "季付"
   ],
+  "安装包 SHA-256 校验失败": [
+    "Installer SHA-256 verification failed",
+    "安裝程式 SHA-256 驗證失敗"
+  ],
+  "安装时将断开连接并退出客户端": [
+    "Installation disconnects and closes the client.",
+    "安裝時會中斷連線並結束用戶端"
+  ],
+  "安装程序未启动或授权已取消": [
+    "Installer could not start or permission was cancelled.",
+    "安裝程式未啟動或已取消授權"
+  ],
   "实际应付": [
     "Amount due",
     "實際應付"
@@ -494,6 +510,10 @@
   "已折抵": [
     "Discounted",
     "已折抵"
+  ],
+  "已是最新版本": [
+    "You’re up to date",
+    "已是最新版本"
   ],
   "已有未关闭工单": [
     "An open ticket already exists",
@@ -675,6 +695,10 @@
     "New ticket",
     "新增工單"
   ],
+  "新版本可用": [
+    "New version available",
+    "有新版本可用"
+  ],
   "无效": [
     "Invalid",
     "無效"
@@ -734,6 +758,30 @@
   "暂无邀请码": [
     "No referral codes",
     "暫無邀請碼"
+  ],
+  "更新安装任务失败": [
+    "Update installation failed",
+    "更新安裝失敗"
+  ],
+  "更新已关闭": [
+    "Updates disabled",
+    "更新已關閉"
+  ],
+  "更新检查任务失败": [
+    "Update check failed",
+    "更新檢查失敗"
+  ],
+  "更新渠道不匹配，已拒绝": [
+    "Wrong update channel; refused.",
+    "更新管道不符，已拒絕"
+  ],
+  "更新版本已变化，请重新检查": [
+    "Update version changed. Check again.",
+    "更新版本已變更，請重新檢查"
+  ],
+  "更新设置已保存": [
+    "Update settings saved",
+    "更新設定已儲存"
   ],
   "最后活动": [
     "Last activity",
@@ -915,9 +963,21 @@
     "Check and repair",
     "檢查並修復"
   ],
+  "检查更新": [
+    "Check for updates",
+    "檢查更新"
+  ],
   "次 ·": [
     " ·",
     "次 ·"
+  ],
+  "正在下载安装包": [
+    "Downloading installer",
+    "正在下載安裝程式"
+  ],
+  "正在下载并校验…": [
+    "Downloading and verifying…",
+    "正在下載並驗證…"
   ],
   "正在恢复登录…": [
     "Restoring session…",
@@ -1183,6 +1243,10 @@
     "Network diagnostics",
     "網路診斷"
   ],
+  "自动检查更新": [
+    "Check for updates automatically",
+    "自動檢查更新"
+  ],
   "自动选择": [
     "Auto select",
     "自動選擇"
@@ -1363,6 +1427,10 @@
     "Follow system",
     "跟隨系統"
   ],
+  "软件更新": [
+    "Software update",
+    "軟體更新"
+  ],
   "输入兑换码": [
     "Enter redemption code",
     "輸入兌換碼"
@@ -1494,6 +1562,10 @@
   "静默启动": [
     "Start silently",
     "靜默啟動"
+  ],
+  "预览更新渠道未配置": [
+    "Preview update channel not configured",
+    "預覽更新管道未設定"
   ],
   "预计订单金额": [
     "Estimated order amount",

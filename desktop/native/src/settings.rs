@@ -51,7 +51,12 @@ pub struct Preferences {
     pub language: LanguagePreference,
     #[serde(default)]
     pub silent_start: bool,
+    #[serde(default = "default_auto_update")]
+    pub auto_update: bool,
     node: Option<NodePreference>,
+}
+fn default_auto_update() -> bool {
+    true
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -63,6 +68,7 @@ impl Default for Preferences {
             theme: ThemeMode::System,
             language: LanguagePreference::System,
             silent_start: false,
+            auto_update: true,
             node: None,
         }
     }
@@ -172,6 +178,7 @@ mod tests {
         p.theme = ThemeMode::Dark;
         p.language = LanguagePreference::English;
         p.silent_start = true;
+        p.auto_update = false;
         p.save(dir.path()).unwrap();
         let loaded = Preferences::load(dir.path()).unwrap();
         assert_eq!(loaded, p);

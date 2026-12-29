@@ -12,6 +12,7 @@ use litchi_native::{
     system_proxy::SystemProxy,
     traffic::{TrafficMeter, TrafficView},
     tun::{self, TunManager},
+    update::{UpdateCheck, UpdateSource},
     wfp::WfpGuard,
 };
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 type Shared = Arc<Mutex<Session>>;
 struct QuitGuard(Arc<AtomicBool>);
+struct UpdateInstallGuard(Arc<AtomicBool>);
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 enum TrayLocale {
     #[serde(rename = "zh-CN")]
@@ -1161,6 +1163,7 @@ async fn logout(state: State<'_, Shared>) -> Result<Option<String>, String> {
 }
 #[derive(Serialize)]
 struct About {
+    updates_configured: bool,
     app_version: String,
     core_version: Option<String>,
     core_error: Option<String>,
@@ -1182,16 +1185,128 @@ async fn about(state: State<'_, Shared>, app: AppHandle) -> Result<About, String
             .map_err(|_| "核心版本读取失败")?;
     Ok(match result {
         Ok(version) => About {
+            updates_configured: preview_manifest_url() != "",
             app_version,
             core_version: Some(version),
             core_error: None,
         },
         Err(error) => About {
+            updates_configured: preview_manifest_url() != "",
             app_version,
             core_version: None,
             core_error: Some(error),
         },
     })
+}
+fn preview_manifest_url() -> &'static str {
+    // Never derive from production's Flutter update.json.
+    option_env!("LITCHI_PREVIEW_UPDATE_URL").unwrap_or("")
+}
+fn update_source() -> Result<Option<UpdateSource>, String> {
+    UpdateSource::configured(
+        preview_manifest_url(),
+        option_env!("LITCHI_SIGNING_PUBLIC_KEY").unwrap_or(""),
+        option_env!("LITCHI_PREVIOUS_SIGNING_PUBLIC_KEY").unwrap_or(""),
+    )
+}
+fn signed_updates_enabled() -> Result<bool, String> {
+    let config = Panel::fetch_signed_payload(
+        option_env!("LITCHI_CONFIG_URL").unwrap_or(""),
+        &[
+            option_env!("LITCHI_SIGNING_PUBLIC_KEY").unwrap_or(""),
+            option_env!("LITCHI_PREVIOUS_SIGNING_PUBLIC_KEY").unwrap_or(""),
+        ],
+    )?;
+    match config.get("update_enabled") {
+        None => Ok(true),
+        Some(value) => value.as_bool().ok_or("更新开关配置无效".into()),
+    }
+}
+#[tauri::command]
+async fn check_updates(app: AppHandle) -> Result<UpdateCheck, String> {
+    let version = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(source) = update_source()? else {
+            return Ok(UpdateCheck::Unconfigured);
+        };
+        if !signed_updates_enabled()? {
+            return Ok(UpdateCheck::Disabled);
+        }
+        source.check(&version)
+    })
+    .await
+    .map_err(|_| "更新检查任务失败")?
+}
+#[tauri::command]
+async fn set_auto_update(state: State<'_, Shared>, enabled: bool) -> Result<(), String> {
+    blocking(state.inner().clone(), move |s| {
+        s.preferences.auto_update = enabled;
+        s.save_preferences()
+    })
+    .await
+}
+#[tauri::command]
+async fn install_update(
+    state: State<'_, Shared>,
+    app: AppHandle,
+    expected_version: String,
+) -> Result<(), String> {
+    let shared = state.inner().clone();
+    let install_guard = app.state::<UpdateInstallGuard>().inner().0.clone();
+    let quit_guard = app.state::<QuitGuard>().inner().0.clone();
+    if install_guard.swap(true, Ordering::AcqRel) {
+        return Err("正在下载安装包".into());
+    }
+    let version = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        struct Reset(Arc<AtomicBool>);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::Release);
+            }
+        }
+        let _reset = Reset(install_guard);
+        let source = update_source()?.ok_or("预览更新渠道未配置")?;
+        if !signed_updates_enabled()? {
+            return Err("更新已关闭".into());
+        }
+        let dir = shared
+            .lock()
+            .map_err(|_| "应用状态损坏，请重启")?
+            .dir
+            .clone();
+        let mut installer = source.download(&version, &expected_version, &dir)?;
+        if quit_guard.swap(true, Ordering::AcqRel) {
+            return Err("应用正在退出".into());
+        }
+        let result: Result<(), String> = (|| {
+            {
+                let mut s = shared.lock().map_err(|_| "应用状态损坏，请重启")?;
+                if s.closing {
+                    return Err("应用正在退出".into());
+                }
+                s.closing = true;
+                s.disconnect()?;
+            }
+            installer.launch()?;
+            Ok(())
+        })();
+        match result {
+            Ok(()) => {
+                app.exit(0);
+                Ok(())
+            }
+            Err(error) => {
+                if let Ok(mut s) = shared.lock() {
+                    s.closing = false;
+                }
+                quit_guard.store(false, Ordering::Release);
+                Err(error)
+            }
+        }
+    })
+    .await
+    .map_err(|_| "更新安装任务失败")?
 }
 #[tauri::command]
 async fn get_startup() -> Result<StartupState, String> {
@@ -1431,6 +1546,7 @@ fn main() {
             }));
             app.manage(state.clone());
             app.manage(QuitGuard(Arc::new(AtomicBool::new(false))));
+            app.manage(UpdateInstallGuard(Arc::new(AtomicBool::new(false))));
             let tray_ready = install_tray(app).is_ok();
             if !tray_ready {
                 if let Ok(mut s) = state.lock() {
@@ -1542,6 +1658,9 @@ fn main() {
             logout,
             status,
             about,
+            check_updates,
+            set_auto_update,
+            install_update,
             get_startup,
             set_startup,
             set_theme,

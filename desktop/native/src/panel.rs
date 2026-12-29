@@ -300,12 +300,22 @@ pub struct Panel {
 impl Panel {
     pub fn fetch_signed(config_url: &str, trusted_keys: &[&str]) -> Result<Self, String> {
         let client = client()?;
+        let config = Self::fetch_signed_with(&client, config_url, trusted_keys)?;
+        Self::from_config(client, &config)
+    }
+    pub fn fetch_signed_payload(config_url: &str, trusted_keys: &[&str]) -> Result<Value, String> {
+        Self::fetch_signed_with(&client()?, config_url, trusted_keys)
+    }
+    fn fetch_signed_with(
+        client: &Client,
+        config_url: &str,
+        trusted_keys: &[&str],
+    ) -> Result<Value, String> {
         let response = client
             .get(https(config_url)?)
             .send()
             .map_err(|_| "远程配置请求失败")?;
-        let config = verify_config(&read_body(response)?, trusted_keys)?;
-        Self::from_config(client, &config)
+        verify_config(&read_body(response)?, trusted_keys)
     }
     fn from_config(client: Client, config: &Value) -> Result<Self, String> {
         if config.get("panel_type").and_then(Value::as_str) != Some("xboard") {
