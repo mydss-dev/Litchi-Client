@@ -5,3 +5,11 @@ pub mod panel;
 pub mod profile;
 #[cfg(windows)]
 pub mod system_proxy;
+#[cfg(windows)]
+pub mod tun;
+#[cfg(windows)]
+pub mod wfp;
+
+#[cfg(all(test, windows))]
+#[path = "../tests/support/mod.rs"]
+mod test_fixture;

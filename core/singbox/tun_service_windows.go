@@ -348,6 +348,22 @@ func installTunWindowsService(args []string) int {
 		return 2
 	}
 
+	// Validate the candidate BEFORE touching the old registration or settings.
+	executable, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	executable, _ = filepath.Abs(executable)
+
+	// Refuse to install a LocalSystem service from a user-writable directory.
+	// A standard user who can replace the service binary gets SYSTEM on next boot (LPE).
+	// Official Inno installs always land under Program Files which passes both checks.
+	if err := verifyInstallPathSafety(executable); err != nil {
+		fmt.Fprintf(os.Stderr, "install path unsafe: %v\n", err)
+		return 1
+	}
+
 	manager, err := mgr.Connect()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -387,20 +403,6 @@ func installTunWindowsService(args []string) int {
 
 	if err := writeTunServiceSettings(*authHash, *port); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	executable, _ = filepath.Abs(executable)
-
-	// Refuse to install a LocalSystem service from a user-writable directory.
-	// A standard user who can replace the service binary gets SYSTEM on next boot (LPE).
-	// Official Inno installs always land under Program Files which passes both checks.
-	if err := verifyInstallPathSafety(executable); err != nil {
-		fmt.Fprintf(os.Stderr, "install path unsafe: %v\n", err)
 		return 1
 	}
 

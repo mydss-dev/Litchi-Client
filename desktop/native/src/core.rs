@@ -19,6 +19,7 @@ pub struct RunningCore {
     control: u16,
     clash: u16,
     mixed: u16,
+    selected_id: usize,
     client: Client,
 }
 #[derive(Deserialize)]
@@ -147,6 +148,7 @@ impl RunningCore {
             control,
             clash,
             mixed,
+            selected_id: id,
             client,
         };
         let deadline = Instant::now() + Duration::from_secs(12);
@@ -201,6 +203,33 @@ impl RunningCore {
                 .bearer_auth(&self.secret)
                 .send()
                 .is_ok_and(|r| r.status().is_success())
+    }
+    /// Keep the user-owned process and ports stable when changing Windows network layers.
+    pub fn reload_dns(&self, nodes: &[Node], local_dns: Option<&str>) -> Result<(), String> {
+        let config = profile::build(
+            nodes,
+            self.selected_id,
+            self.mixed,
+            self.clash,
+            &self.secret,
+            ProxyMode::Rule,
+            DnsMode::System,
+            local_dns,
+            false,
+        )?;
+        let payload = serde_json::to_string(&config).map_err(|_| "DNS 配置编码失败")?;
+        let response = self
+            .client
+            .put(format!("http://127.0.0.1:{}/configs", self.clash))
+            .bearer_auth(&self.secret)
+            .timeout(Duration::from_secs(12))
+            .json(&serde_json::json!({"path":"","payload":payload}))
+            .send()
+            .map_err(|_| "核心 DNS 重载失败")?;
+        if response.status() != reqwest::StatusCode::NO_CONTENT || !self.ready() {
+            return Err("核心 DNS 重载结果未确认".into());
+        }
+        Ok(())
     }
     pub fn mixed_port(&self) -> u16 {
         self.mixed

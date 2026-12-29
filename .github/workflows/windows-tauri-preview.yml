@@ -18,7 +18,7 @@ jobs:
         with:
           go-version: '1.24.7'
           cache-dependency-path: core/singbox/go.sum
-      - name: Build unchanged Windows Go core
+      - name: Build retained Windows Go core
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force desktop/src-tauri/binaries | Out-Null
@@ -32,7 +32,9 @@ jobs:
           rustup default 1.101.0
       - name: Native tests including real retained core traffic
         working-directory: desktop/native
-        run: cargo test --locked -- --include-ignored
+        run: |
+          cargo test --locked --lib -- --include-ignored --skip real_tun_and_wfp_traffic
+          cargo test --locked --test real_core -- --ignored
       - name: Build renderer
         working-directory: desktop
         run: |
@@ -53,3 +55,56 @@ jobs:
             desktop/src-tauri/target/release/litchi-desktop-preview.exe
             desktop/src-tauri/binaries/litchi-core.exe
           if-no-files-found: error
+  tun:
+    runs-on: windows-latest
+    needs: windows
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.24.7'
+          cache-dependency-path: core/singbox/go.sum
+      - name: Build retained core and verified Wintun
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Disposable CI only' }
+          if (Get-Service -Name LitchiTunService -ErrorAction SilentlyContinue) { throw 'Existing TUN service must not be touched' }
+          $dir = Join-Path $env:ProgramFiles 'LitchiPreviewQA'
+          if (Test-Path $dir) { throw 'Unexpected existing QA directory' }
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          ./tool/bundle_windows_singbox.ps1 -ReleaseDir $dir
+          "LITCHI_TEST_TUN_CORE=$dir\litchi-core.exe" >> $env:GITHUB_ENV
+      - name: Unsafe install must not alter existing service
+        shell: pwsh
+        run: |
+          if (Get-Service -Name LitchiTunService -ErrorAction SilentlyContinue) { throw 'Existing service' }
+          $original = "$env:SystemRoot\System32\cmd.exe /c exit"
+          New-Service -Name LitchiTunService -BinaryPathName $original -StartupType Manual | Out-Null
+          try {
+            & .\runtime\singbox\windows-amd64\litchi-core.exe tun-service install --auth-hash ('a'*64) --port 49123
+            if ($LASTEXITCODE -eq 0) { throw 'Unsafe service install unexpectedly succeeded' }
+            $existing = Get-CimInstance Win32_Service -Filter "Name='LitchiTunService'"
+            if (!$existing -or $existing.PathName -ne $original) { throw 'Unsafe install changed the previous service' }
+          } finally {
+            sc.exe delete LitchiTunService
+            Start-Sleep -Seconds 2
+          }
+      - name: Real TUN, WFP, and direct traffic
+        shell: pwsh
+        working-directory: desktop/native
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal
+          rustup default 1.101.0
+          cargo test --locked --lib real_tun_and_wfp_traffic -- --ignored --nocapture --test-threads=1
+      - name: Cleanup isolated TUN service
+        if: always()
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_ACTIONS -eq 'true' -and $env:LITCHI_TEST_TUN_CORE -and (Test-Path $env:LITCHI_TEST_TUN_CORE)) {
+            $service=Get-CimInstance Win32_Service -Filter "Name='LitchiTunService'"
+            if ($service -and $service.PathName -like "*$env:LITCHI_TEST_TUN_CORE*") {
+              & $env:LITCHI_TEST_TUN_CORE tun-service uninstall
+              if ($LASTEXITCODE -ne 0) { throw 'QA TUN cleanup failed' }
+            }
+          }

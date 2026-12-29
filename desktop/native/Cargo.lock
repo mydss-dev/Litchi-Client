@@ -667,6 +667,7 @@ name = "litchi-native"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "cc",
  "ed25519-dalek",
  "rand 0.9.5",
  "rcgen",
@@ -674,7 +675,9 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
+ "windows-sys 0.61.2",
  "winreg",
 ]
 
