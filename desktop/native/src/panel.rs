@@ -258,7 +258,7 @@ pub struct CatalogPlan {
 fn valid_email_code(s: &str) -> bool {
     s.len() == 6 && s.bytes().all(|b| b.is_ascii_digit())
 }
-fn validate_new_password(s: &str) -> Result<(), String> {
+pub(crate) fn validate_new_password(s: &str) -> Result<(), String> {
     if s.chars().count() < 8 || s.len() > 128 {
         return Err("密码至少8个字符且UTF-8长度不超过128字节".into());
     }
@@ -1091,6 +1091,121 @@ mod tests {
         );
         assert!(new_account.ticket(withdrawal.id).is_err());
         panel.close_ticket(withdrawal.id).unwrap();
+        // Actual preferences, session ownership, authentication and credential rotation.
+        let initial = panel.reminders().unwrap();
+        panel
+            .update_reminder("remind_expire", !initial.remind_expire)
+            .unwrap();
+        let updated = panel.reminders().unwrap();
+        assert_eq!(updated.remind_expire, !initial.remind_expire);
+        assert_eq!(updated.remind_traffic, initial.remind_traffic);
+        panel
+            .update_reminder("remind_traffic", !initial.remind_traffic)
+            .unwrap();
+        let updated2 = panel.reminders().unwrap();
+        assert_eq!(updated2.remind_traffic, !initial.remind_traffic);
+        assert_eq!(updated2.remind_expire, !initial.remind_expire);
+        let history = panel.traffic_records().unwrap();
+        assert_eq!(history.len(), 2);
+        assert!(
+            history
+                .iter()
+                .any(|r| (r.u, r.d, r.server_rate) == (1000, 2000, 1.25))
+        );
+        assert!(
+            history
+                .iter()
+                .any(|r| (r.u, r.d, r.server_rate) == (0, 0, 0.0))
+        );
+        assert!(new_account.traffic_records().unwrap().is_empty());
+        let other_id = new_account
+            .sessions()
+            .unwrap()
+            .into_iter()
+            .find(|s| s.is_current)
+            .unwrap()
+            .id;
+        assert!(panel.revoke_other_session(&other_id).is_err());
+        assert!(new_account.account().is_ok());
+        let config =
+            json!({"panel_type":"xboard","api_prefix":"api/v1","api_base_list":[panel.bases[0]]});
+        let mut second = Panel::from_config(panel.client.clone(), &config).unwrap();
+        assert!(
+            !second
+                .login("litchi-qa@example.org", "QA-only-9password")
+                .unwrap()
+        );
+        let sessions = panel.sessions().unwrap();
+        assert_eq!(sessions.len(), 2);
+        let current = sessions.iter().find(|s| s.is_current).unwrap();
+        let revoke = sessions.iter().find(|s| !s.is_current).unwrap();
+        assert!(panel.revoke_other_session(&current.id).is_err());
+        panel.revoke_other_session(&revoke.id).unwrap();
+        assert!(second.account().is_err());
+        assert_eq!(panel.sessions().unwrap().len(), 1);
+        let mut second = Panel::from_config(panel.client.clone(), &config).unwrap();
+        assert!(
+            !second
+                .login("litchi-qa@example.org", "QA-only-9password")
+                .unwrap()
+        );
+        assert!(
+            panel
+                .change_password("bad-password", "QA-only-revised8")
+                .is_err()
+        );
+        assert!(second.account().is_ok());
+        panel
+            .change_password("QA-only-9password", "QA-only-revised8")
+            .unwrap();
+        assert!(panel.account().is_ok());
+        assert!(second.account().is_err());
+        let mut again = Panel::from_config(panel.client.clone(), &config).unwrap();
+        assert!(
+            again
+                .login("litchi-qa@example.org", "QA-only-9password")
+                .is_err()
+        );
+        assert!(
+            !again
+                .login("litchi-qa@example.org", "QA-only-revised8")
+                .unwrap()
+        );
+        again.revoke_current().unwrap();
+        panel
+            .change_password("QA-only-revised8", "QA-only-9password")
+            .unwrap();
+        let old: Value = panel.authenticated_get("/user/getSubscribe").unwrap();
+        let prior_node = panel
+            .nodes()
+            .unwrap()
+            .into_iter()
+            .find(|n| n.name.contains("Litchi QA node"))
+            .unwrap();
+        panel.reset_subscription().unwrap();
+        let changed: Value = panel.authenticated_get("/user/getSubscribe").unwrap();
+        assert_ne!(old["token"], changed["token"]);
+        assert_ne!(old["uuid"], changed["uuid"]);
+        assert_ne!(old["subscribe_url"], changed["subscribe_url"]);
+        let old_response = panel
+            .client
+            .get(old["subscribe_url"].as_str().unwrap())
+            .header("User-Agent", "sing-box 1.13.13")
+            .send()
+            .unwrap();
+        assert!(!old_response.status().is_success());
+        let fresh_node = panel
+            .nodes()
+            .unwrap()
+            .into_iter()
+            .find(|n| n.name.contains("Litchi QA node"))
+            .unwrap();
+        assert!(prior_node.outbound["password"].is_string());
+        assert!(fresh_node.outbound["password"].is_string());
+        assert!(
+            prior_node.outbound["password"] != fresh_node.outbound["password"],
+            "subscription reset must rotate actual node credentials"
+        );
         new_account.revoke_current().unwrap();
         let saved = panel.saved_session().unwrap();
         let config =

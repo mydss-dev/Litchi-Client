@@ -540,6 +540,85 @@ async fn checkout_order(
     })
     .await
 }
+#[derive(Serialize)]
+struct SubscriptionResetResult {
+    confirmed: bool,
+    nodes: Vec<Node>,
+    reset_error: Option<String>,
+    node_error: Option<String>,
+}
+#[tauri::command]
+async fn reset_subscription(state: State<'_, Shared>) -> Result<SubscriptionResetResult, String> {
+    blocking(state.inner().clone(), |s| {
+        let panel = s.panel.clone().ok_or("请先登录")?;
+        // Disconnect first; if cleanup fails, do not rotate credentials.
+        s.disconnect()?;
+        s.nodes.clear();
+        // Even a failed/ambiguous rotation may have changed server credentials.
+        // Discard old cached outbounds and only accept a fresh actual profile.
+        let result = panel.reset_subscription();
+        let confirmed = result.is_ok();
+        let reset_error = result.err();
+        let node_error = match panel.nodes() {
+            Ok(nodes) => {
+                s.nodes = nodes;
+                None
+            }
+            Err(error) => Some(error),
+        };
+        Ok(SubscriptionResetResult {
+            confirmed,
+            nodes: s.nodes.clone(),
+            reset_error,
+            node_error,
+        })
+    })
+    .await
+}
+#[tauri::command]
+async fn account_reminders(
+    state: State<'_, Shared>,
+) -> Result<litchi_native::security::Reminders, String> {
+    read_panel(state.inner().clone(), |p| p.reminders()).await
+}
+#[tauri::command]
+async fn update_reminder(
+    state: State<'_, Shared>,
+    field: String,
+    enabled: bool,
+) -> Result<(), String> {
+    read_panel(state.inner().clone(), move |p| {
+        p.update_reminder(&field, enabled)
+    })
+    .await
+}
+#[tauri::command]
+async fn account_sessions(
+    state: State<'_, Shared>,
+) -> Result<Vec<litchi_native::security::AccountSession>, String> {
+    read_panel(state.inner().clone(), |p| p.sessions()).await
+}
+#[tauri::command]
+async fn revoke_other_session(state: State<'_, Shared>, id: String) -> Result<(), String> {
+    read_panel(state.inner().clone(), move |p| p.revoke_other_session(&id)).await
+}
+#[tauri::command]
+async fn change_password(
+    state: State<'_, Shared>,
+    old: String,
+    new_password: String,
+) -> Result<(), String> {
+    read_panel(state.inner().clone(), move |p| {
+        p.change_password(&old, &new_password)
+    })
+    .await
+}
+#[tauri::command]
+async fn traffic_records(
+    state: State<'_, Shared>,
+) -> Result<Vec<litchi_native::security::TrafficRecord>, String> {
+    read_panel(state.inner().clone(), |p| p.traffic_records()).await
+}
 #[tauri::command]
 async fn gift_check(
     state: State<'_, Shared>,
@@ -820,6 +899,13 @@ fn main() {
             create_topup,
             cancel_order,
             checkout_order,
+            reset_subscription,
+            account_reminders,
+            update_reminder,
+            account_sessions,
+            revoke_other_session,
+            change_password,
+            traffic_records,
             gift_check,
             gift_redeem,
             invite_info,

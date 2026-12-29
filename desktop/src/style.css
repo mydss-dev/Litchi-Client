@@ -98,3 +98,8 @@ button.text-link{width:auto;min-height:0;padding:0;border:0;background:transpare
 .support-column button[aria-pressed=true]{border-color:var(--accent)}
 @media(max-width:799px){.support-grid{grid-template-columns:minmax(0,1fr)}}
 .benefit-list{padding-left:20px;display:grid;gap:8px;margin:12px 0}.commerce-column h3{margin:0;font-size:15px}
+.traffic-table{max-height:420px;overflow:auto}
+.traffic-table table{width:100%;border-collapse:collapse;font-size:13px}
+.traffic-table th,.traffic-table td{text-align:right;border-bottom:1px solid var(--line);padding:12px 8px;white-space:nowrap}
+.traffic-table th:first-child,.traffic-table td:first-child{text-align:left}
+.traffic-table th{position:sticky;top:0;background:var(--surface);color:var(--muted)}

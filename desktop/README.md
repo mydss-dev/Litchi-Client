@@ -18,4 +18,6 @@ Native register and password reset now use the same selected signed API endpoint
 
 Support, announcements and knowledge base contract passed at 61ae2e8 (run 52456915511); Windows and actual device acceptance are tracked separately.
 
-Gift card check/redeem, invitation code/link, real commission details, transfer and withdrawal ticket now connected; dedicated real backend acceptance remains pending.
+Gift card check/redeem, invitation code/link, real commission details, transfer and withdrawal ticket passed the actual pinned backend test at 23af195 (run 52457583452).
+
+Account security/traffic implemented: reminder preferences, change password, active sessions and revoke other session, disconnect and rotate subscription credentials then refresh actual nodes, current-month charged traffic records. New isolated actual backend acceptance is pending.

@@ -7,16 +7,19 @@ import { CommercePanel } from "./commerce";
 import {AuthPanel,type LoginResult} from "./auth";
 import {SupportPanel,LoginNotice} from "./support";
 import {BenefitsPanel} from "./benefits";
+import {SecurityPanel,type ResetResult} from "./security";
 
 type Node = { id: number; name: string; protocol: string };
 type NetworkMode = "system" | "tun";
 type Status = { connected: boolean; mode: NetworkMode | null; holding: boolean; kill_switch: boolean; tun_available: boolean; message: string | null };
 const disconnected: Status = {connected:false,mode:null,holding:false,kill_switch:false,tun_available:false,message:null};
 function App() {
-  const [page,setPage]=useState<"connection"|"commerce"|"support"|"benefits">("connection");
+  const [page,setPage]=useState<"connection"|"commerce"|"support"|"benefits"|"security">("connection");
   const [commerceBusy,setCommerceBusy]=useState(false);
   const [supportBusy,setSupportBusy]=useState(false);
   const [benefitsBusy,setBenefitsBusy]=useState(false);
+  const [securityBusy,setSecurityBusy]=useState(false);
+  const [securityResetting,setSecurityResetting]=useState(false);
   const [accountRevision,setAccountRevision]=useState(0);
   const onAccountChanged=useCallback(()=>setAccountRevision(r=>r+1),[]);
 
@@ -47,6 +50,9 @@ function App() {
     catch(e) { setError(String(e)); try { setState(await invoke<Status>("status")); } catch { /* preserve last known state */ } }
     finally {setBusy(false);}
   }
+  function applyReset(result:ResetResult) {
+    setNodes(result.nodes);setSelected(result.nodes[0]?.id??null);setNodeError(result.node_error);onAccountChanged();
+  }
   function applyLogin(result:LoginResult) {
     setPage("connection");
     setError("");
@@ -64,16 +70,16 @@ function App() {
   }
   useEffect(()=>{void restore()},[]);
   return <main>
-    <header><span className="brand">Litchi</span><span className="preview">Windows 预览</span>{nodes!==null&&<nav className="desktop-nav" aria-label="主导航"><button className="secondary compact" aria-current={page==="connection"?"page":undefined} onClick={()=>setPage("connection")}>连接</button><button className="secondary compact" aria-current={page==="commerce"?"page":undefined} onClick={()=>setPage("commerce")}>套餐与订单</button><button className="secondary compact" aria-current={page==="support"?"page":undefined} onClick={()=>setPage("support")}>帮助与工单</button><button className="secondary compact" aria-current={page==="benefits"?"page":undefined} onClick={()=>setPage("benefits")}>权益与邀请</button></nav>}</header>
+    <header><span className="brand">Litchi</span><span className="preview">Windows 预览</span>{nodes!==null&&<nav className="desktop-nav" aria-label="主导航"><button className="secondary compact" aria-current={page==="connection"?"page":undefined} onClick={()=>setPage("connection")}>连接</button><button className="secondary compact" aria-current={page==="commerce"?"page":undefined} onClick={()=>setPage("commerce")}>套餐与订单</button><button className="secondary compact" aria-current={page==="support"?"page":undefined} onClick={()=>setPage("support")}>帮助与工单</button><button className="secondary compact" aria-current={page==="benefits"?"page":undefined} onClick={()=>setPage("benefits")}>权益与邀请</button><button className="secondary compact" aria-current={page==="security"?"page":undefined} onClick={()=>setPage("security")}>账户与安全</button></nav>}</header>
     {restoring?<section className="login card" role="status">正在恢复登录…</section>:nodes === null ? <AuthPanel onLogin={applyLogin} onRestore={()=>void restore()} restoreFailed={restoreFailed}/> : <><section className="workspace" hidden={page!=="connection"}>
       <div className="card connection">
         <p className="eyebrow">{state.mode==="tun"?"TUN":"系统代理"}</p>
         <h1>{state.holding?"断网保护中":state.connected?"已连接":state.message?"连接异常":"未连接"}</h1>
-        <label>节点<select value={selected ?? ""} disabled={busy || state.connected || state.holding || !!state.message} onChange={e=>setSelected(Number(e.target.value))}>
+        <label>节点<select value={selected ?? ""} disabled={busy || securityResetting || state.connected || state.holding || !!state.message} onChange={e=>setSelected(Number(e.target.value))}>
           {nodes.length===0&&<option value="">暂无可用节点</option>}
           {nodes.map(n=><option key={n.id} value={n.id}>{n.name} · {n.protocol}</option>)}
         </select></label>
-        <label>连接模式<select value={state.connected&&state.mode?state.mode:mode} disabled={busy||state.holding||!!state.message} onChange={e=>{
+        <label>连接模式<select value={state.connected&&state.mode?state.mode:mode} disabled={busy||securityResetting||state.holding||!!state.message} onChange={e=>{
           const next=e.target.value as NetworkMode;
           if(state.connected) void operation(async()=>{await invoke("switch_network",{mode:next,killSwitch:state.kill_switch});setMode(next);});
           else setMode(next);
@@ -81,21 +87,21 @@ function App() {
           <option value="system">系统代理</option>
           <option value="tun" disabled={!state.tun_available}>TUN{state.tun_available?"":"（安全安装后可用）"}</option>
         </select></label>
-        <label className="toggle-row" title={(state.mode??mode)==="system"?"仅保护使用系统代理的应用":"TUN 防泄漏保护"}><span>断网保护</span><input role="switch" type="checkbox" checked={state.connected?state.kill_switch:killSwitch} disabled={busy||state.holding||!!state.message} onChange={e=>{
+        <label className="toggle-row" title={(state.mode??mode)==="system"?"仅保护使用系统代理的应用":"TUN 防泄漏保护"}><span>断网保护</span><input role="switch" type="checkbox" checked={state.connected?state.kill_switch:killSwitch} disabled={busy||securityResetting||state.holding||!!state.message} onChange={e=>{
           const enabled=e.target.checked;
           if(state.connected&&state.mode)void operation(async()=>{await invoke("switch_network",{mode:state.mode,killSwitch:enabled});setKillSwitch(enabled);});
           else setKillSwitch(enabled);
         }}/></label>
-        <button disabled={busy || (selected===null&&!state.connected&&!state.holding&&!state.message)} onClick={()=>void operation(async()=> {
+        <button disabled={busy || securityResetting || (selected===null&&!state.connected&&!state.holding&&!state.message)} onClick={()=>void operation(async()=> {
           if(state.connected || state.holding || state.message) await invoke("disconnect");
           else await invoke("connect", {id:selected,mode,killSwitch});
         })}>{busy?"处理中…":state.connected?"断开连接":state.holding?"解除断网保护":state.message?"清理连接":"连接"}</button>
         {nodeError&&<div role="status">{nodeError}</div>}
-        <button className="secondary" disabled={busy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const updated=await invoke<Node[]>("refresh_nodes");setNodes(updated);setSelected(updated.find(n=>n.id===selected)?.id??updated[0]?.id??null);setNodeError(null);})}>刷新节点</button>
-        <button className="secondary" disabled={busy||commerceBusy||supportBusy||benefitsBusy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const warning=await invoke<string|null>("logout");setNodes(null);setSelected(null);setSessionError(warning);})}>退出登录</button>
+        <button className="secondary" disabled={busy||securityResetting||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const updated=await invoke<Node[]>("refresh_nodes");setNodes(updated);setSelected(updated.find(n=>n.id===selected)?.id??updated[0]?.id??null);setNodeError(null);})}>刷新节点</button>
+        <button className="secondary" disabled={busy||securityBusy||commerceBusy||supportBusy||benefitsBusy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const warning=await invoke<string|null>("logout");setNodes(null);setSelected(null);setSessionError(warning);})}>退出登录</button>
       </div>
       <div className="account-stack"><AccountPanel revision={accountRevision}/></div>
-    </section><CommercePanel visible={page==="commerce"} onBusy={setCommerceBusy} onAccountChanged={onAccountChanged}/><SupportPanel visible={page==="support"} onBusy={setSupportBusy}/><BenefitsPanel visible={page==="benefits"} onBusy={setBenefitsBusy} onAccountChanged={onAccountChanged}/><LoginNotice/></>}
+    </section><CommercePanel visible={page==="commerce"} onBusy={setCommerceBusy} onAccountChanged={onAccountChanged}/><SupportPanel visible={page==="support"} onBusy={setSupportBusy}/><BenefitsPanel visible={page==="benefits"} onBusy={setBenefitsBusy} onAccountChanged={onAccountChanged}/><SecurityPanel visible={page==="security"} networkBusy={busy} onBusy={setSecurityBusy} onResetting={setSecurityResetting} onReset={applyReset}/><LoginNotice/></>}
     {(error || state.message) && <div role="alert" className="notice">{error || state.message}</div>}
     {sessionError&&<div role="status" className="notice">{sessionError}</div>}
   </main>;
