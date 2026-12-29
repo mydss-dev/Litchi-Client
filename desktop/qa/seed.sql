@@ -1,6 +1,6 @@
 -- Synthetic disposable PostgreSQL only; no real account or payment.
 INSERT INTO v2_settings(name,value) VALUES
-('app_url','https://localhost:7443'),('subscribe_url','https://localhost:7443'),
+('app_url','https://example.com'),('subscribe_url','https://localhost:7443'),
 ('currency','USD'),('currency_symbol','$'),('email_verify','0'),
 ('captcha_enable','0'),('stop_register','0'),('invite_force','0')
 ON CONFLICT(name) DO UPDATE SET value=EXCLUDED.value;
@@ -11,3 +11,11 @@ FROM v2_server_group WHERE name='Litchi QA group';
 INSERT INTO v2_server("type",group_ids,name,host,port,server_port,protocol_settings,show,enabled)
 SELECT 'shadowsocks',jsonb_build_array(id),'Litchi QA node','127.0.0.1','34567',34567,'{"cipher":"aes-128-gcm"}',true,true
 FROM v2_server_group WHERE name='Litchi QA group';
+
+-- EPay only constructs a synthetic signed redirect; the QA client never follows it.
+UPDATE v2_plugins SET is_enabled=true WHERE code='epay';
+INSERT INTO v2_payment(uuid,payment,name,config,handling_fee_fixed,handling_fee_percent_bps,enable)
+VALUES('00000000-0000-4000-8000-000000000007','EPay','Litchi QA gateway',
+'{"url":"https://example.com","pid":"qa-merchant","key":"qa-only-not-a-real-payment-key","type":"alipay"}',15,250,true);
+INSERT INTO v2_coupon(code,name,"type",value,show,started_at,ended_at)
+VALUES('LITCHI-QA','QA coupon',1,199,true,NOW()-INTERVAL '1 day',NOW()+INTERVAL '1 day');

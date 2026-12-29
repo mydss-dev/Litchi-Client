@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use litchi_native::{
+    commerce::{self, Checkout, Coupon, Order, PaymentMethod},
     core::RunningCore,
     credentials,
     panel::{AccountSummary, Catalog, Panel},
@@ -365,7 +366,7 @@ async fn refresh_nodes(state: State<'_, Shared>) -> Result<Vec<Node>, String> {
     })
     .await
 }
-// Clone the read-only session handle outside the network lifecycle lock.
+// Clone the authenticated panel handle outside the network lifecycle lock.
 async fn read_panel<T: Send + 'static>(
     state: Shared,
     op: impl FnOnce(Panel) -> Result<T, String> + Send + 'static,
@@ -389,6 +390,67 @@ async fn account(state: State<'_, Shared>) -> Result<AccountSummary, String> {
 #[tauri::command]
 async fn catalog(state: State<'_, Shared>) -> Result<Catalog, String> {
     read_panel(state.inner().clone(), |panel| panel.catalog()).await
+}
+#[tauri::command]
+async fn orders(state: State<'_, Shared>) -> Result<Vec<Order>, String> {
+    read_panel(state.inner().clone(), |p| p.orders()).await
+}
+#[tauri::command]
+async fn order_detail(state: State<'_, Shared>, trade_no: String) -> Result<Order, String> {
+    read_panel(state.inner().clone(), move |p| p.order_detail(&trade_no)).await
+}
+#[tauri::command]
+async fn payment_methods(state: State<'_, Shared>) -> Result<Vec<PaymentMethod>, String> {
+    read_panel(state.inner().clone(), |p| p.payment_methods()).await
+}
+#[tauri::command]
+async fn check_coupon(
+    state: State<'_, Shared>,
+    code: String,
+    plan_id: i64,
+    period: String,
+) -> Result<Coupon, String> {
+    read_panel(state.inner().clone(), move |p| {
+        p.coupon(&code, plan_id, &period)
+    })
+    .await
+}
+#[tauri::command]
+async fn create_order(
+    state: State<'_, Shared>,
+    plan_id: i64,
+    period: String,
+    coupon_code: Option<String>,
+    expected_price: i64,
+) -> Result<String, String> {
+    read_panel(state.inner().clone(), move |p| {
+        p.create_order(plan_id, &period, coupon_code.as_deref(), expected_price)
+    })
+    .await
+}
+#[tauri::command]
+async fn create_topup(state: State<'_, Shared>, amount_cents: i64) -> Result<String, String> {
+    read_panel(state.inner().clone(), move |p| p.topup(amount_cents)).await
+}
+#[tauri::command]
+async fn cancel_order(state: State<'_, Shared>, trade_no: String) -> Result<(), String> {
+    read_panel(state.inner().clone(), move |p| p.cancel_order(&trade_no)).await
+}
+#[tauri::command]
+async fn checkout_order(
+    state: State<'_, Shared>,
+    trade_no: String,
+    method: Option<i64>,
+    expected_payable: i64,
+) -> Result<Checkout, String> {
+    read_panel(state.inner().clone(), move |p| {
+        let result = p.checkout(&trade_no, method, expected_payable)?;
+        if let Checkout::Redirect { url } = &result {
+            commerce::open_gateway(url)?;
+        }
+        Ok(result)
+    })
+    .await
 }
 #[tauri::command]
 async fn connect(
@@ -518,6 +580,14 @@ fn main() {
             refresh_nodes,
             account,
             catalog,
+            orders,
+            order_detail,
+            payment_methods,
+            check_coupon,
+            create_order,
+            create_topup,
+            cancel_order,
+            checkout_order,
             connect,
             switch_network,
             disconnect,

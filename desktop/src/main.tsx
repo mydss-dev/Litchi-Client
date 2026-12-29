@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback,useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
-import { AccountPanel, CatalogPanel } from "./account";
+import { AccountPanel } from "./account";
+import { CommercePanel } from "./commerce";
 
 type Node = { id: number; name: string; protocol: string };
 type LoginResult = { requires_two_factor: boolean; nodes: Node[]; node_error: string | null; session_error: string | null };
@@ -11,6 +12,11 @@ type Status = { connected: boolean; mode: NetworkMode | null; holding: boolean; 
 const disconnected: Status = {connected:false,mode:null,holding:false,kill_switch:false,tun_available:false,message:null};
 function App() {
   const [challenge, setChallenge] = useState(false);
+  const [page,setPage]=useState<"connection"|"commerce">("connection");
+  const [commerceBusy,setCommerceBusy]=useState(false);
+  const [accountRevision,setAccountRevision]=useState(0);
+  const onAccountChanged=useCallback(()=>setAccountRevision(r=>r+1),[]);
+
   const [nodes, setNodes] = useState<Node[] | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,6 +45,7 @@ function App() {
     finally {setBusy(false);}
   }
   function applyLogin(result:LoginResult) {
+    setPage("connection");
     setNodes(result.nodes);setSelected(result.nodes[0]?.id??null);setNodeError(result.node_error);
     setSessionError(result.session_error);
     setRestoreFailed(false);
@@ -70,7 +77,7 @@ function App() {
     await operation(async()=>{const result=await invoke<LoginResult>("login_two_factor",{code});setChallenge(false);applyLogin(result);});
   }
   return <main>
-    <header><span className="brand">Litchi</span><span className="preview">Windows 预览</span></header>
+    <header><span className="brand">Litchi</span><span className="preview">Windows 预览</span>{nodes!==null&&<nav className="desktop-nav" aria-label="主导航"><button className="secondary compact" aria-current={page==="connection"?"page":undefined} onClick={()=>setPage("connection")}>连接</button><button className="secondary compact" aria-current={page==="commerce"?"page":undefined} onClick={()=>setPage("commerce")}>套餐与订单</button></nav>}</header>
     {restoring?<section className="login card" role="status">正在恢复登录…</section>:nodes === null ? <section className="login card">
       <h1>{challenge?"二次验证":"登录"}</h1>
       {restoreFailed&&!challenge&&<button className="secondary" disabled={busy} onClick={()=>void restore()}>重试恢复登录</button>}
@@ -83,7 +90,7 @@ function App() {
         <label>密码<input name="password" autoComplete="current-password" type="password" required disabled={busy}/></label>
         <button type="submit" disabled={busy}>{busy ? "登录中…" : "登录"}</button>
       </form>}
-    </section> : <section className="workspace">
+    </section> : <><section className="workspace" hidden={page!=="connection"}>
       <div className="card connection">
         <p className="eyebrow">{state.mode==="tun"?"TUN":"系统代理"}</p>
         <h1>{state.holding?"断网保护中":state.connected?"已连接":state.message?"连接异常":"未连接"}</h1>
@@ -110,10 +117,10 @@ function App() {
         })}>{busy?"处理中…":state.connected?"断开连接":state.holding?"解除断网保护":state.message?"清理连接":"连接"}</button>
         {nodeError&&<div role="status">{nodeError}</div>}
         <button className="secondary" disabled={busy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const updated=await invoke<Node[]>("refresh_nodes");setNodes(updated);setSelected(updated.find(n=>n.id===selected)?.id??updated[0]?.id??null);setNodeError(null);})}>刷新节点</button>
-        <button className="secondary" disabled={busy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const warning=await invoke<string|null>("logout");setNodes(null);setSelected(null);setSessionError(warning);})}>退出登录</button>
+        <button className="secondary" disabled={busy||commerceBusy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const warning=await invoke<string|null>("logout");setNodes(null);setSelected(null);setSessionError(warning);})}>退出登录</button>
       </div>
-      <div className="account-stack"><AccountPanel/><CatalogPanel/></div>
-    </section>}
+      <div className="account-stack"><AccountPanel revision={accountRevision}/></div>
+    </section><CommercePanel visible={page==="commerce"} onBusy={setCommerceBusy} onAccountChanged={onAccountChanged}/></>}
     {(error || state.message) && <div role="alert" className="notice">{error || state.message}</div>}
     {sessionError&&<div role="status" className="notice">{sessionError}</div>}
   </main>;

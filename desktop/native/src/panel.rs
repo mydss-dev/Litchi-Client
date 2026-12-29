@@ -46,7 +46,7 @@ pub fn verify_config(body: &[u8], trusted_keys: &[&str]) -> Result<Value, String
             }
         })
 }
-fn https(raw: &str) -> Result<Url, String> {
+pub(crate) fn https(raw: &str) -> Result<Url, String> {
     let url = Url::parse(raw.trim()).map_err(|_| "地址无效")?;
     if url.scheme() != "https"
         || url.host_str().is_none()
@@ -66,7 +66,7 @@ fn client() -> Result<Client, String> {
         .build()
         .map_err(|_| "网络客户端初始化失败".into())
 }
-fn limited_body(r: Response) -> Result<Vec<u8>, String> {
+pub(crate) fn limited_body(r: Response) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     r.take(MAX_BODY + 1)
         .read_to_end(&mut bytes)
@@ -82,7 +82,7 @@ fn read_body(r: Response) -> Result<Vec<u8>, String> {
     }
     limited_body(r)
 }
-fn panel_response<T: serde::de::DeserializeOwned>(r: Response) -> Result<T, String> {
+pub(crate) fn panel_response<T: serde::de::DeserializeOwned>(r: Response) -> Result<T, String> {
     let status = r.status();
     let body = limited_body(r)?;
     if !status.is_success() {
@@ -141,6 +141,7 @@ struct AccountInfo {
     email: String,
     balance: i64,
     banned: bool,
+    discount: Option<i32>,
 }
 #[derive(Deserialize)]
 struct AccountSubscription {
@@ -177,6 +178,8 @@ pub struct AccountSummary {
     pub currency: Currency,
     pub banned: bool,
     pub plan_name: Option<String>,
+    pub plan_id: Option<i64>,
+    pub discount_percent: Option<i32>,
     pub expired_at: Option<i64>,
     pub uploaded_bytes: i64,
     pub downloaded_bytes: i64,
@@ -399,12 +402,23 @@ impl Panel {
         self.auth = None;
         self.challenge = None;
     }
-    fn authenticated_get<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, String> {
+    pub(crate) fn authenticated_request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+    ) -> Result<reqwest::blocking::RequestBuilder, String> {
         let auth = self.auth.as_ref().ok_or("请先登录")?;
-        let res = self
+        Ok(self
             .client
-            .get(self.url(path))
-            .header("Authorization", auth)
+            .request(method, self.url(path))
+            .header("Authorization", auth))
+    }
+    pub(crate) fn authenticated_get<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+    ) -> Result<T, String> {
+        let res = self
+            .authenticated_request(reqwest::Method::GET, path)?
             .send()
             .map_err(|_| "业务数据请求失败")?;
         panel_response(res)
@@ -426,6 +440,8 @@ impl Panel {
             balance_cents: info.balance,
             banned: info.banned,
             plan_name: sub.plan.map(|p| p.name),
+            plan_id: sub.plan_id,
+            discount_percent: info.discount,
             expired_at: sub.expired_at,
             uploaded_bytes: sub.u,
             downloaded_bytes: sub.d,
@@ -668,6 +684,104 @@ mod tests {
             nodes
                 .iter()
                 .any(|n| n.name.contains("Litchi QA node") && n.protocol == "shadowsocks")
+        );
+        // Real PostgreSQL orders and balance, never a production account or
+        // gateway payment. A redirect is inspected, not followed.
+        let plan_id = plan.id;
+        let coupon = panel.coupon("LITCHI-QA", plan_id, "month_price").unwrap();
+        assert_eq!((coupon.coupon_type, coupon.value), (1, 199));
+        assert!(
+            panel
+                .coupon("NOT-A-COUPON", plan_id, "month_price")
+                .is_err()
+        );
+        assert!(
+            panel
+                .create_order(plan_id, "month_price", None, 1298)
+                .is_err()
+        );
+        let cancelled = panel
+            .create_order(plan_id, "month_price", Some("LITCHI-QA"), 1299)
+            .unwrap();
+        let detail = panel.order_detail(&cancelled).unwrap();
+        assert_eq!(
+            (
+                detail.status,
+                detail.total_amount,
+                detail.balance_amount,
+                detail.discount_amount
+            ),
+            (0, 0, Some(1100), Some(199))
+        );
+        assert_eq!(panel.account().unwrap().balance_cents, 11245);
+        assert!(
+            panel
+                .create_order(plan_id, "month_price", None, 1299)
+                .is_err()
+        );
+        panel.cancel_order(&cancelled).unwrap();
+        assert_eq!(panel.order_status(&cancelled).unwrap(), 2);
+        assert_eq!(panel.account().unwrap().balance_cents, 12345);
+        assert!(panel.cancel_order(&cancelled).is_err());
+        let paid = panel
+            .create_order(plan_id, "month_price", None, 1299)
+            .unwrap();
+        assert!(
+            panel.checkout(&paid, None, 1).is_err(),
+            "wrong payable must not settle"
+        );
+        assert_eq!(panel.order_status(&paid).unwrap(), 0);
+        assert_eq!(
+            panel.checkout(&paid, None, 0).unwrap(),
+            crate::commerce::Checkout::Paid
+        );
+        assert_eq!(panel.order_status(&paid).unwrap(), 3);
+        assert_eq!(panel.account().unwrap().balance_cents, 11046);
+        assert!(panel.topup(99).is_err());
+        let topup = panel.topup(888).unwrap();
+        let method = panel
+            .payment_methods()
+            .unwrap()
+            .into_iter()
+            .find(|m| m.name == "Litchi QA gateway")
+            .unwrap();
+        assert_eq!(crate::commerce::quote(888, Some(&method)).unwrap(), 925);
+        assert!(panel.checkout(&topup, Some(method.id), 924).is_err());
+        let result = panel.checkout(&topup, Some(method.id), 925).unwrap();
+        let crate::commerce::Checkout::Redirect { url } = result else {
+            panic!("expected actual EPay redirect")
+        };
+        let gateway = https(&url).unwrap();
+        assert_eq!(gateway.host_str(), Some("example.com"));
+        assert_eq!(gateway.path(), "/submit.php");
+        assert!(
+            gateway
+                .query_pairs()
+                .any(|(k, v)| k == "out_trade_no" && v == topup)
+        );
+        assert!(
+            gateway
+                .query_pairs()
+                .any(|(k, v)| k == "money" && v == "9.25")
+        );
+        assert_eq!(
+            panel.order_status(&topup).unwrap(),
+            0,
+            "redirect is not payment"
+        );
+        assert_eq!(
+            panel.order_detail(&topup).unwrap().handling_amount,
+            Some(37)
+        );
+        panel.cancel_order(&topup).unwrap();
+        assert_eq!(panel.order_status(&topup).unwrap(), 2);
+        assert_eq!(panel.account().unwrap().balance_cents, 11046);
+        let orders = panel.orders().unwrap();
+        assert!(orders.iter().any(|o| o.trade_no == paid && o.status == 3));
+        assert!(
+            orders
+                .iter()
+                .any(|o| o.trade_no == topup && o.period == "topup" && o.status == 2)
         );
         let saved = panel.saved_session().unwrap();
         let config =

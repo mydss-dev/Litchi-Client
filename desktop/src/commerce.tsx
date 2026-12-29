@@ -1,0 +1,174 @@
+import {useCallback,useEffect,useRef,useState} from "react";
+import {invoke} from "@tauri-apps/api/core";
+import QRCode from "qrcode";
+import {type Account,type Currency,type Plan,money,date,limit,periods} from "./account";
+
+type Order={trade_no:string;plan_id:number;plan:{name:string}|null;period:string;status:number;total_amount:number;handling_amount:number|null;balance_amount:number|null;discount_amount:number|null;surplus_amount:number|null;surplus_credit:number|null;created_at:number;paid_at:number|null};
+type Method={id:number;name:string;handling_fee_fixed:number|null;handling_fee_percent:number|null};
+type Coupon={name:string;type:number;value:number};
+type Catalog={currency:Currency;plans:Plan[]};
+type State={account:Account;catalog:Catalog;orders:Order[];methods:Method[]};
+type Purchase={plan:Plan;period:typeof periods[number][0];price:number;label:string};
+type Result={kind:"paid"}|{kind:"qr";value:string}|{kind:"redirect";url:string};
+const statusLabel=(n:number)=>["待支付","开通中","已取消","已完成","已折抵"][n]??"未知状态";
+const orderName=(o:Order)=>o.period==="topup"?"余额充值":o.plan?.name??"套餐已下架";
+const periodLabel=(p:string)=>p==="topup"?"充值":periods.find(([key])=>key===p)?.[1]??p;
+const pending=(o:Order)=>o.status===0||o.status===1;
+function quote(total:number,method:Method|undefined){
+  if(!Number.isSafeInteger(total)||total<0)return null;
+  if(total===0)return 0;
+  if(!method)return null;
+  const fixed=method.handling_fee_fixed??0,percent=method.handling_fee_percent??0,bps=Math.round(percent*100);
+  if(!Number.isSafeInteger(fixed)||fixed<0||!Number.isFinite(percent)||percent<0||percent>100||Math.abs(percent*100-bps)>1e-8)return null;
+  const result=Number(BigInt(total)+BigInt(fixed)+(BigInt(total)*BigInt(bps)+5000n)/10000n);
+  return Number.isSafeInteger(result)?result:null;
+}
+function amountCents(raw:string){
+  const m=/^(\d+)(?:\.(\d{1,2}))?$/.exec(raw.trim());
+  if(!m)return null;
+  const cents=Number(m[1])*100+Number((m[2]??"").padEnd(2,"0"));
+  return Number.isSafeInteger(cents)&&cents>=100&&cents<=1000000?cents:null;
+}
+function canReset(plan:Plan,account:Account){return plan.id===account.plan_id&&!account.banned&&account.quota_bytes>0&&(account.expired_at===null||account.expired_at>Date.now()/1000);}
+function estimate(coupon:Coupon,price:number,member:number){
+  if(!Number.isSafeInteger(coupon.value)||coupon.value<0||![1,2].includes(coupon.type))throw new Error("优惠券金额无效");
+  const cut=Math.min(price,coupon.type===1?coupon.value:Number((BigInt(price)*BigInt(coupon.value)+50n)/100n));
+  const discount=Math.min(price-cut,Number((BigInt(price)*BigInt(Math.max(0,member))+50n)/100n));
+  return {cut,discount,payable:price-cut-discount};
+}
+export function CommercePanel({visible,onBusy,onAccountChanged}:{visible:boolean;onBusy:(v:boolean)=>void;onAccountChanged:()=>void}){
+  const [data,setData]=useState<State|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
+  const [selected,setSelected]=useState<string|null>(null),[detail,setDetail]=useState<Order|null>(null),[detailError,setDetailError]=useState("");
+  const [busy,setBusy]=useState(false),[purchase,setPurchase]=useState<Purchase|null>(null);
+  const [code,setCode]=useState(""),[applied,setApplied]=useState<{code:string;coupon:Coupon}|null>(null),[recharge,setRecharge]=useState("");
+  const [methodId,setMethodId]=useState<number|null>(null),[qr,setQr]=useState<{trade:string;image:string}|null>(null),[cancel,setCancel]=useState(false);
+  const action=useRef(false),loadGeneration=useRef(0),lastStatus=useRef<{trade:string;status:number}|null>(null);
+  const load=useCallback(async()=>{
+    const gen=++loadGeneration.current;setLoading(true);
+    try{
+      const [account,catalog,orders,methods]=await Promise.all([invoke<Account>("account"),invoke<Catalog>("catalog"),invoke<Order[]>("orders"),invoke<Method[]>("payment_methods")]);
+      if(gen!==loadGeneration.current)return;
+      const sorted=[...orders].sort((a,b)=>b.created_at-a.created_at);
+      setData({account,catalog,orders:sorted,methods});
+      setSelected(old=>old&&sorted.some(o=>o.trade_no===old)?old:sorted.find(pending)?.trade_no??sorted[0]?.trade_no??null);
+      setMethodId(old=>methods.some(m=>m.id===old)?old:null);
+    }catch(e){if(gen===loadGeneration.current)setError("读取商城失败："+String(e));}
+    finally{if(gen===loadGeneration.current)setLoading(false);}
+  },[]);
+  useEffect(()=>{if(visible){setError("");void load();}},[visible,load]);
+  const readDetail=useCallback(async(trade:string)=>{
+    const value=await invoke<Order>("order_detail",{tradeNo:trade});
+    return value;
+  },[]);
+  useEffect(()=>{
+    if(!visible||!selected)return;
+    let alive=true,reading=false;
+    async function read(){
+      if(reading||action.current)return;
+      reading=true;
+      try{
+        const next=await readDetail(selected!);
+        if(alive){setDetail(next);setDetailError("");if(next.status!==0)setQr(null);
+          if(next.status===3&&(lastStatus.current?.trade!==next.trade_no||lastStatus.current.status!==3)){onAccountChanged();void load();}
+          lastStatus.current={trade:next.trade_no,status:next.status};
+          setData(prev=>prev?{...prev,orders:prev.orders.map(o=>o.trade_no===next.trade_no?next:o)}:prev);}
+      }catch(e){if(alive)setDetailError(String(e));}
+      finally{reading=false;}
+    }
+    void read();const timer=window.setInterval(read,10000);
+    return ()=>{alive=false;clearInterval(timer);};
+  },[visible,selected,readDetail,onAccountChanged,load]);
+  const chosen=detail?.trade_no===selected?detail:null;
+  const blocked=data?.orders.some(pending)??true;
+  const selectedMethod=data?.methods.find(m=>m.id===methodId);
+  const payable=chosen?quote(chosen.total_amount,selectedMethod):null;
+  async function run(fn:()=>Promise<void>){
+    if(action.current)return;
+    action.current=true;setBusy(true);onBusy(true);setError("");setNotice("");
+    try{await fn();}
+    catch(e){setError(String(e));}
+    finally{action.current=false;setBusy(false);onBusy(false);}
+  }
+  async function refreshAfter(trade?:string){
+    await load();
+    if(trade){
+      setSelected(trade);
+      try{setDetail(await readDetail(trade));setDetailError("");}catch(e){setDetailError(String(e));}
+    }
+    onAccountChanged();
+  }
+  function pick(p:Purchase){setPurchase(p);setCode("");setApplied(null);setError("");setNotice("");}
+  const currency=data?.catalog.currency;
+  return <section className="commerce-view" hidden={!visible}>
+    <div className="section-head"><h1>套餐与订单</h1><button className="secondary compact" disabled={busy||loading} onClick={()=>{setError("");void load();}}>{loading?"刷新中…":"刷新"}</button></div>
+    {error&&<p className="inline-error" role="alert">{error}</p>}
+    {notice&&<p role="status" className="commerce-notice">{notice}</p>}
+    {!data&&loading&&<section className="card" role="status">正在读取商城…</section>}
+    {data&&currency&&<>
+      <div className="commerce-grid">
+        <section className="card commerce-column">
+          <h2>可购买套餐</h2>
+          {data.catalog.plans.length===0&&<p>暂无可购买套餐</p>}
+          {blocked&&<p className="muted">请先处理待支付或开通中的订单。</p>}
+          <div className="catalog-grid">{data.catalog.plans.map(plan=><article className="catalog-item" key={plan.id}>
+            <h3>{plan.name}</h3><p>{plan.transfer_enable} GB · {limit(plan.device_limit,"IP")} · {limit(plan.speed_limit,"Mbps")}</p>
+            <div className="period-list">{periods.filter(([key])=>plan[key]!==null&&(key!=="reset_price"||canReset(plan,data.account))).map(([key,label])=><button className="secondary period" key={key} disabled={busy||loading||blocked||!!error} onClick={()=>pick({plan,period:key,price:plan[key]!,label})}><span>{label}</span><strong>{money(plan[key]!,currency)}</strong></button>)}</div>
+          </article>)}</div>
+          {purchase&&<section className="catalog-item commerce-column" aria-labelledby="purchase-title">
+            <h3 id="purchase-title">确认订单</h3><div className="section-head"><span>{purchase.plan.name} · {purchase.label}</span><strong>{money(purchase.price,currency)}</strong></div>
+            <label>优惠券（选填）<input autoComplete="off" maxLength={64} value={code} disabled={busy} onChange={e=>{setCode(e.target.value);setApplied(null);}}/></label>
+            <button className="secondary" disabled={busy||!code.trim()||applied?.code===code.trim()} onClick={()=>void run(async()=>{setApplied({code:code.trim(),coupon:await invoke<Coupon>("check_coupon",{code:code.trim(),planId:purchase.plan.id,period:purchase.period})});})}>{applied?"已应用":"校验优惠券"}</button>
+            {applied&&<dl className="order-detail"><div><dt>{applied.coupon.name}</dt><dd>−{money(estimate(applied.coupon,purchase.price,data.account.discount_percent??0).cut,currency)}</dd></div><div><dt>会员减免</dt><dd>−{money(estimate(applied.coupon,purchase.price,data.account.discount_percent??0).discount,currency)}</dd></div><div><dt>预计订单金额</dt><dd>{money(estimate(applied.coupon,purchase.price,data.account.discount_percent??0).payable,currency)}</dd></div></dl>}
+            <p className="muted">创建订单时后端核算优惠和余额，付款前核对实际应付金额。</p>
+            <div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setPurchase(null)}>返回</button><button disabled={busy||blocked||loading||!!(code.trim()&&applied?.code!==code.trim())} onClick={()=>void run(async()=>{
+              try{
+                if(applied){const current=await invoke<Coupon>("check_coupon",{code:applied.code,planId:purchase.plan.id,period:purchase.period});if(current.type!==applied.coupon.type||current.value!==applied.coupon.value){setApplied({code:applied.code,coupon:current});throw new Error("优惠金额已更新，请重新确认");}}
+                const trade=await invoke<string>("create_order",{planId:purchase.plan.id,period:purchase.period,couponCode:applied?.code??null,expectedPrice:purchase.price});
+                setPurchase(null);setNotice("订单已创建");await refreshAfter(trade);
+              }catch(e){await refreshAfter();throw e;}
+            })}>{busy?"处理中…":"确认创建订单"}</button></div>
+          </section>}
+          <section className="catalog-item commerce-column">
+            <h3>余额充值</h3><label>充值金额（{currency.currency}）<input inputMode="decimal" placeholder="1–10,000" value={recharge} disabled={busy} onChange={e=>setRecharge(e.target.value)}/></label>
+            <button disabled={busy||loading||blocked||!!error||data.methods.length===0||amountCents(recharge)===null} onClick={()=>void run(async()=>{
+              const amount=amountCents(recharge);if(amount===null)throw new Error("请输入正确的充值金额");
+              try{const trade=await invoke<string>("create_topup",{amountCents:amount});setRecharge("");setNotice("充值订单已创建");await refreshAfter(trade);}catch(e){await refreshAfter();throw e;}
+            })}>创建充值订单</button>
+            {data.methods.length===0&&<p className="muted">暂无可用支付渠道。</p>}
+          </section>
+        </section>
+        <section className="card commerce-column">
+          <h2>订单记录</h2>
+          {data.orders.length===0&&<p>暂无订单</p>}
+          <div className="order-list">{data.orders.map(o=><button className="secondary order-row" aria-pressed={o.trade_no===selected} key={o.trade_no} disabled={busy} onClick={()=>{setQr(null);setCancel(false);setDetailError("");setSelected(o.trade_no);}}>
+            <span><strong>{orderName(o)}</strong><small>{date(o.created_at)} · {periodLabel(o.period)}</small></span><span><strong>{money(o.total_amount+(o.handling_amount??0),currency)}</strong><small>{statusLabel(o.status)}</small></span>
+          </button>)}</div>
+          {detailError&&<p className="inline-error" role="alert">{detailError}</p>}
+          {selected&&!chosen&&!detailError&&<p role="status">正在读取订单详情…</p>}
+          {chosen&&<section className="catalog-item commerce-column">
+            <div className="section-head"><h3>{orderName(chosen)}</h3><span>{statusLabel(chosen.status)}</span></div>
+            <dl className="order-detail"><div><dt>订单号</dt><dd title={chosen.trade_no}>{chosen.trade_no}</dd></div><div><dt>周期</dt><dd>{periodLabel(chosen.period)}</dd></div>
+              <div><dt>余额抵扣</dt><dd>{money(chosen.balance_amount??0,currency)}</dd></div><div><dt>优惠减免</dt><dd>{money(chosen.discount_amount??0,currency)}</dd></div><div><dt>旧套餐折抵</dt><dd>{money((chosen.surplus_amount??0)-(chosen.surplus_credit??0),currency)}</dd></div>
+              <div><dt>订单金额</dt><dd>{money(chosen.total_amount,currency)}</dd></div>
+              {chosen.status!==0&&<div><dt>支付手续费</dt><dd>{money(chosen.handling_amount??0,currency)}</dd></div>}
+            </dl>
+            {chosen.status===0&&<>
+              {chosen.total_amount>0&&<label>支付方式<select value={methodId??""} disabled={busy} onChange={e=>setMethodId(e.target.value?Number(e.target.value):null)}><option value="">请选择</option>{data.methods.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>}
+              {payable!==null&&<dl className="order-detail"><div><dt>支付手续费</dt><dd>{money(payable-chosen.total_amount,currency)}</dd></div><div><dt>实际应付</dt><dd>{money(payable,currency)}</dd></div></dl>}
+              {qr?.trade===chosen.trade_no&&<div className="payment-qr"><img src={qr.image} alt="付款二维码"/><p>扫码支付后刷新订单状态。</p></div>}
+              <button disabled={busy||!!detailError||loading||payable===null} onClick={()=>void run(async()=>{
+                if(payable===null)return;
+                try{const result=await invoke<Result>("checkout_order",{tradeNo:chosen.trade_no,method:chosen.total_amount===0?null:methodId,expectedPayable:payable});
+                  if(result.kind==="qr"){const image=await QRCode.toDataURL(result.value,{width:240,margin:3});setQr({trade:chosen.trade_no,image});setNotice("付款码已生成，等待支付。");}
+                  else if(result.kind==="redirect"){setNotice("支付页面已在系统浏览器打开，付款后返回查看订单。");}
+                  else{setNotice("订单结算请求已确认，正在核对订单状态。");}
+                }finally{await refreshAfter(chosen.trade_no);}
+              })}>{busy?"处理中…":chosen.total_amount===0?"确认结算":"前往支付"}</button>
+              {cancel?<div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setCancel(false)}>返回</button><button disabled={busy} onClick={()=>void run(async()=>{try{await invoke("cancel_order",{tradeNo:chosen.trade_no});setCancel(false);setQr(null);setNotice("订单已取消");}finally{await refreshAfter(chosen.trade_no);}})}>确认取消订单</button></div>:<button className="secondary" disabled={busy||!!detailError} onClick={()=>setCancel(true)}>取消订单</button>}
+            </>}
+          </section>}
+        </section>
+      </div>
+    </>}
+  </section>;
+}

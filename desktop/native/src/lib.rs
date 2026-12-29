@@ -1,5 +1,6 @@
 //! The Windows desktop application owns config, trust, and the core lifecycle;
 //! keep all passwords, subscription URLs, and node credentials out of WebView.
+pub mod commerce;
 pub mod core;
 #[cfg(windows)]
 pub mod credentials;
