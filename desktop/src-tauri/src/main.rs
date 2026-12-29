@@ -4,7 +4,7 @@ use litchi_native::{
     commerce::{self, Checkout, Coupon, Order, PaymentMethod},
     core::RunningCore,
     credentials,
-    panel::{AccountSummary, Catalog, Panel},
+    panel::{AccountSummary, Catalog, GuestConfig, Panel},
     profile::Node,
     system_proxy::SystemProxy,
     tun::{self, TunManager},
@@ -31,6 +31,7 @@ struct Session {
     dir: PathBuf,
     exe: PathBuf,
     panel: Option<Panel>,
+    guest_panel: Option<Panel>,
     nodes: Vec<Node>,
     core: Option<RunningCore>,
     proxy: SystemProxy,
@@ -291,6 +292,91 @@ async fn restore_session(state: State<'_, Shared>) -> Result<Option<LoginResult>
     .await
 }
 #[tauri::command]
+async fn auth_config(state: State<'_, Shared>) -> Result<GuestConfig, String> {
+    blocking(state.inner().clone(), |s| {
+        let mut panel = signed_panel()?;
+        let guest = panel.guest_config()?;
+        s.guest_panel = Some(panel);
+        Ok(guest)
+    })
+    .await
+}
+#[tauri::command]
+async fn send_email_code(state: State<'_, Shared>, email: String) -> Result<(), String> {
+    blocking(state.inner().clone(), move |s| {
+        s.guest_panel
+            .as_ref()
+            .ok_or("请先加载认证配置")?
+            .send_email_code(&email)
+    })
+    .await
+}
+#[tauri::command]
+async fn register_account(
+    state: State<'_, Shared>,
+    email: String,
+    password: String,
+    email_code: Option<String>,
+    invite_code: Option<String>,
+) -> Result<LoginResult, String> {
+    blocking(state.inner().clone(), move |s| {
+        if s.core.is_some() {
+            return Err("请先断开连接".into());
+        }
+        credentials::clear_session(&s.dir)?;
+        let mut panel = s.guest_panel.as_ref().ok_or("请先加载认证配置")?.clone();
+        panel.register(
+            &email,
+            &password,
+            email_code.as_deref(),
+            invite_code.as_deref(),
+        )?;
+        let (nodes, node_error) = match panel.nodes() {
+            Ok(nodes) => (nodes, None),
+            Err(err) => (vec![], Some(err)),
+        };
+        let session_error = panel
+            .saved_session()
+            .and_then(|saved| credentials::save_session(&s.dir, &saved))
+            .err();
+        s.guest_panel = None;
+        s.panel = Some(panel);
+        s.nodes = nodes.clone();
+        Ok(LoginResult {
+            requires_two_factor: false,
+            nodes,
+            node_error,
+            session_error,
+        })
+    })
+    .await
+}
+#[tauri::command]
+async fn reset_password(
+    state: State<'_, Shared>,
+    email: String,
+    password: String,
+    email_code: String,
+) -> Result<(), String> {
+    blocking(state.inner().clone(), move |s| {
+        s.guest_panel
+            .as_ref()
+            .ok_or("请先加载认证配置")?
+            .reset_password(&email, &password, &email_code)
+    })
+    .await
+}
+#[tauri::command]
+async fn open_auth_page(state: State<'_, Shared>, page: String) -> Result<(), String> {
+    // Only backend-provided official site/terms; never an arbitrary renderer URL.
+    blocking(state.inner().clone(), move |s| {
+        let mut panel = s.guest_panel.as_ref().ok_or("请先加载认证配置")?.clone();
+        let url = panel.guest_config()?.official_page(&page)?;
+        commerce::open_https_url(&url)
+    })
+    .await
+}
+#[tauri::command]
 async fn login(
     state: State<'_, Shared>,
     email: String,
@@ -446,7 +532,8 @@ async fn checkout_order(
     read_panel(state.inner().clone(), move |p| {
         let result = p.checkout(&trade_no, method, expected_payable)?;
         if let Checkout::Redirect { url } = &result {
-            commerce::open_gateway(url)?;
+            commerce::open_https_url(url)
+                .map_err(|_| "支付链接已生成，但系统浏览器打开失败，请先核对订单")?;
         }
         Ok(result)
     })
@@ -510,6 +597,7 @@ async fn logout(state: State<'_, Shared>) -> Result<Option<String>, String> {
             .and_then(|panel| panel.revoke_current().err())
             .map(|err| format!("已退出本机登录，但服务端会话撤销未确认：{err}"));
         s.nodes.clear();
+        s.guest_panel = None;
         Ok(warning)
     })
     .await
@@ -546,6 +634,7 @@ fn main() {
                 dir,
                 exe,
                 panel: None,
+                guest_panel: None,
                 nodes: vec![],
                 core: None,
                 proxy,
@@ -575,6 +664,11 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             restore_session,
+            auth_config,
+            send_email_code,
+            register_account,
+            reset_password,
+            open_auth_page,
             login,
             login_two_factor,
             refresh_nodes,
@@ -649,6 +743,7 @@ mod tests {
             dir: dir.path().to_path_buf(),
             exe,
             panel: None,
+            guest_panel: None,
             nodes,
             core: Some(core),
             proxy,
@@ -738,6 +833,7 @@ mod tests {
             dir: dir.path().to_path_buf(),
             exe,
             panel: None,
+            guest_panel: None,
             nodes,
             core: Some(core),
             proxy: SystemProxy::new(dir.path()),

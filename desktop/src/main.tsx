@@ -1,17 +1,16 @@
-import { useCallback,useEffect, useState, type FormEvent } from "react";
+import { useCallback,useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
 import { AccountPanel } from "./account";
 import { CommercePanel } from "./commerce";
+import {AuthPanel,type LoginResult} from "./auth";
 
 type Node = { id: number; name: string; protocol: string };
-type LoginResult = { requires_two_factor: boolean; nodes: Node[]; node_error: string | null; session_error: string | null };
 type NetworkMode = "system" | "tun";
 type Status = { connected: boolean; mode: NetworkMode | null; holding: boolean; kill_switch: boolean; tun_available: boolean; message: string | null };
 const disconnected: Status = {connected:false,mode:null,holding:false,kill_switch:false,tun_available:false,message:null};
 function App() {
-  const [challenge, setChallenge] = useState(false);
   const [page,setPage]=useState<"connection"|"commerce">("connection");
   const [commerceBusy,setCommerceBusy]=useState(false);
   const [accountRevision,setAccountRevision]=useState(0);
@@ -46,6 +45,7 @@ function App() {
   }
   function applyLogin(result:LoginResult) {
     setPage("connection");
+    setError("");
     setNodes(result.nodes);setSelected(result.nodes[0]?.id??null);setNodeError(result.node_error);
     setSessionError(result.session_error);
     setRestoreFailed(false);
@@ -59,38 +59,9 @@ function App() {
     finally{setRestoring(false);}
   }
   useEffect(()=>{void restore()},[]);
-  async function login(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const email = String(data.get("email") ?? "");
-    const password = String(data.get("password") ?? "");
-    (form.elements.namedItem("password") as HTMLInputElement).value="";
-    await operation(async () => {
-      const result = await invoke<LoginResult>("login", { email, password });
-      if(result.requires_two_factor) setChallenge(true);
-      else applyLogin(result);
-    });
-  }
-  async function completeChallenge(event:FormEvent<HTMLFormElement>) {
-    event.preventDefault();const form=event.currentTarget;const code=String(new FormData(form).get("code")??"");
-    await operation(async()=>{const result=await invoke<LoginResult>("login_two_factor",{code});setChallenge(false);applyLogin(result);});
-  }
   return <main>
     <header><span className="brand">Litchi</span><span className="preview">Windows 预览</span>{nodes!==null&&<nav className="desktop-nav" aria-label="主导航"><button className="secondary compact" aria-current={page==="connection"?"page":undefined} onClick={()=>setPage("connection")}>连接</button><button className="secondary compact" aria-current={page==="commerce"?"page":undefined} onClick={()=>setPage("commerce")}>套餐与订单</button></nav>}</header>
-    {restoring?<section className="login card" role="status">正在恢复登录…</section>:nodes === null ? <section className="login card">
-      <h1>{challenge?"二次验证":"登录"}</h1>
-      {restoreFailed&&!challenge&&<button className="secondary" disabled={busy} onClick={()=>void restore()}>重试恢复登录</button>}
-      {challenge?<form onSubmit={completeChallenge}>
-        <label>验证码或恢复码<input name="code" autoComplete="one-time-code" required disabled={busy}/></label>
-        <button disabled={busy} type="submit">{busy?"验证中…":"验证"}</button>
-        <button disabled={busy} type="button" className="secondary" onClick={()=>void operation(async()=>{const warning=await invoke<string|null>("logout");setChallenge(false);setSessionError(warning);})}>返回登录</button>
-      </form>:<form onSubmit={login}>
-        <label>邮箱<input name="email" autoComplete="username" type="email" required disabled={busy}/></label>
-        <label>密码<input name="password" autoComplete="current-password" type="password" required disabled={busy}/></label>
-        <button type="submit" disabled={busy}>{busy ? "登录中…" : "登录"}</button>
-      </form>}
-    </section> : <><section className="workspace" hidden={page!=="connection"}>
+    {restoring?<section className="login card" role="status">正在恢复登录…</section>:nodes === null ? <AuthPanel onLogin={applyLogin} onRestore={()=>void restore()} restoreFailed={restoreFailed}/> : <><section className="workspace" hidden={page!=="connection"}>
       <div className="card connection">
         <p className="eyebrow">{state.mode==="tun"?"TUN":"系统代理"}</p>
         <h1>{state.holding?"断网保护中":state.connected?"已连接":state.message?"连接异常":"未连接"}</h1>

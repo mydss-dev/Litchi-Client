@@ -64,3 +64,9 @@ button.order-row[aria-pressed="true"]{border-color:var(--accent)}
 .payment-qr{text-align:center}.payment-qr img{max-width:100%;width:240px;aspect-ratio:1;background:white;border-radius:12px}
 .commerce-notice{margin:0;color:var(--accent)}
 @media(max-width:799px){.commerce-grid{grid-template-columns:minmax(0,1fr)}}
+.auth-card{display:grid;gap:16px}
+.auth-card h1,.auth-card p{margin:0}
+.auth-code-row,.auth-actions{display:flex;gap:8px;align-items:center}
+.auth-code-row input{min-width:0;flex:1}
+.auth-actions button{flex:1}
+.auth-captcha-notice{display:grid;gap:8px;padding:16px;border:1px solid var(--line);border-radius:16px;color:var(--muted)}

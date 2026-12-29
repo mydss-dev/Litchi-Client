@@ -118,9 +118,59 @@ fn data<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, String> {
     }
     envelope.data.ok_or("后端未返回业务数据".into())
 }
-#[derive(Deserialize)]
-struct GuestConfig {
-    is_captcha: u8,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum EmailWhitelist {
+    Disabled(u8),
+    Enabled(Vec<String>),
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct GuestConfig {
+    pub is_captcha: u8,
+    pub is_email_verify: u8,
+    pub is_invite_force: u8,
+    pub email_whitelist_suffix: EmailWhitelist,
+    pub captcha_type: String,
+    pub app_url: Option<String>,
+    pub tos_url: Option<String>,
+}
+impl GuestConfig {
+    fn validate(&self) -> Result<(), String> {
+        if self.is_captcha > 1
+            || self.is_email_verify > 1
+            || self.is_invite_force > 1
+            || matches!(self.email_whitelist_suffix,EmailWhitelist::Disabled(n) if n!=0)
+        {
+            return Err("后端认证配置不符合契约".into());
+        }
+        Ok(())
+    }
+    fn require_no_captcha(&self) -> Result<(), String> {
+        if self.is_captcha != 0 {
+            return Err("后端已开启人机验证；本预览尚不能在桌面完成该验证".into());
+        }
+        Ok(())
+    }
+    pub fn official_page(&self, page: &str) -> Result<String, String> {
+        if !matches!(page, "login" | "register" | "forgot-password" | "terms") {
+            return Err("未知认证页面".into());
+        }
+        if page == "terms" {
+            return Ok(https(self.tos_url.as_deref().ok_or("未配置服务条款")?)?.to_string());
+        }
+        let raw = self.app_url.as_deref().ok_or("后端未配置官网地址")?;
+        let base = https(raw)?;
+        if base.query().is_some() || base.fragment().is_some() {
+            return Err("官网地址格式无效".into());
+        }
+        let entry = base.path().trim_matches('/');
+        let suffix = if entry.is_empty() {
+            format!("/{page}")
+        } else {
+            format!("/#/{page}")
+        };
+        Ok(format!("{}{suffix}", base.as_str().trim_end_matches('/')))
+    }
 }
 #[derive(Deserialize)]
 struct LoginResponse {
@@ -205,6 +255,15 @@ pub struct CatalogPlan {
     pub reset_price: Option<i64>,
 }
 
+fn valid_email_code(s: &str) -> bool {
+    s.len() == 6 && s.bytes().all(|b| b.is_ascii_digit())
+}
+fn validate_new_password(s: &str) -> Result<(), String> {
+    if s.chars().count() < 8 || s.len() > 128 {
+        return Err("密码至少8个字符且UTF-8长度不超过128字节".into());
+    }
+    Ok(())
+}
 fn bearer(value: String) -> Result<String, String> {
     if value
         .strip_prefix("Bearer ")
@@ -284,23 +343,102 @@ impl Panel {
     fn url(&self, path: &str) -> String {
         format!("{}/api/v1{path}", self.bases[self.active])
     }
-    pub fn login(&mut self, email: &str, password: &str) -> Result<bool, String> {
-        self.auth = None;
-        self.challenge = None;
-        // Select a reachable signed API endpoint via read-only guest config.
-        // Once credential submission starts, never replay it on timeout.
-        let mut guest = None;
+    pub fn guest_config(&mut self) -> Result<GuestConfig, String> {
+        // Select a signed reachable base only before any auth mutation.
         for i in 0..self.bases.len() {
             self.active = i;
             if let Ok(response) = self.client.get(self.url("/guest/comm/config")).send() {
-                guest = Some(panel_response::<GuestConfig>(response)?);
-                break;
+                let guest: GuestConfig = panel_response(response)?;
+                guest.validate()?;
+                return Ok(guest);
             }
         }
-        let guest = guest.ok_or("所有已签名的 API 地址均无法连接")?;
-        if guest.is_captcha != 0 {
-            return Err("后端已启用人机验证，当前预览尚未实现验证组件".into());
+        Err("所有已签名的 API 地址均无法连接".into())
+    }
+    fn current_guest(&self) -> Result<GuestConfig, String> {
+        let response = self
+            .client
+            .get(self.url("/guest/comm/config"))
+            .send()
+            .map_err(|_| "无法读取认证配置")?;
+        let guest: GuestConfig = panel_response(response)?;
+        guest.validate()?;
+        Ok(guest)
+    }
+    fn guest_post<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        body: Value,
+    ) -> Result<T, String> {
+        let response = self
+            .client
+            .post(self.url(path))
+            .json(&body)
+            .send()
+            .map_err(|_| "认证请求结果未确认，请核对后再操作")?;
+        panel_response(response)
+    }
+    pub fn send_email_code(&self, email: &str) -> Result<(), String> {
+        self.current_guest()?.require_no_captcha()?;
+        let sent: bool = self.guest_post(
+            "/passport/comm/sendEmailVerify",
+            json!({"email":email.trim()}),
+        )?;
+        if !sent {
+            return Err("后端未确认验证码发送".into());
         }
+        Ok(())
+    }
+    pub fn register(
+        &mut self,
+        email: &str,
+        password: &str,
+        email_code: Option<&str>,
+        invite_code: Option<&str>,
+    ) -> Result<(), String> {
+        let guest = self.current_guest()?;
+        if guest.is_email_verify == 0 {
+            guest.require_no_captcha()?;
+        }
+        let code = email_code.map(str::trim).filter(|v| !v.is_empty());
+        let invite = invite_code.map(str::trim).filter(|v| !v.is_empty());
+        if guest.is_email_verify == 1 && !code.is_some_and(valid_email_code) {
+            return Err("请输入6位邮箱验证码".into());
+        }
+        if guest.is_invite_force == 1 && invite.is_none() {
+            return Err("请输入邀请码".into());
+        }
+        validate_new_password(password)?;
+        let result:AuthData=self.guest_post("/passport/auth/register",json!({
+            "email":email.trim(),"password":password,"email_code":if guest.is_email_verify==1 {code}else{None},"invite_code":invite
+        }))?;
+        self.auth = Some(bearer(result.auth_data)?);
+        self.challenge = None;
+        Ok(())
+    }
+    pub fn reset_password(
+        &self,
+        email: &str,
+        password: &str,
+        email_code: &str,
+    ) -> Result<(), String> {
+        if !valid_email_code(email_code.trim()) {
+            return Err("请输入6位邮箱验证码".into());
+        }
+        validate_new_password(password)?;
+        let ok: bool = self.guest_post(
+            "/passport/auth/forget",
+            json!({"email":email.trim(),"password":password,"email_code":email_code.trim()}),
+        )?;
+        if !ok {
+            return Err("后端未确认密码重置".into());
+        }
+        Ok(())
+    }
+    pub fn login(&mut self, email: &str, password: &str) -> Result<bool, String> {
+        self.auth = None;
+        self.challenge = None;
+        self.guest_config()?.require_no_captcha()?;
         let res = self
             .client
             .post(self.url("/passport/auth/login"))
@@ -492,7 +630,7 @@ mod tests {
         let legacy = br#"{"data":{"token":"fixture"}}"#;
         assert!(data::<LoginResponse>(legacy).is_err());
         assert!(bearer("fixture".into()).is_err());
-        let guest: GuestConfig = data(br#"{"status":"success","data":{"is_captcha":1}}"#).unwrap();
+        let guest: GuestConfig = data(br#"{"status":"success","data":{"is_captcha":1,"is_email_verify":1,"is_invite_force":0,"email_whitelist_suffix":0,"captcha_type":"turnstile"}}"#).unwrap();
         assert_eq!(guest.is_captcha, 1);
     }
     #[test]
@@ -556,7 +694,7 @@ mod tests {
                     0=>{
                         assert_eq!(first,"GET /api/v1/guest/comm/config HTTP/1.1\r\n");
                         assert!(!headers.contains_key("authorization"));
-                        json!({"status":"success","data":{"is_captcha":0}})
+                        json!({"status":"success","data":{"is_captcha":0,"is_email_verify":0,"is_invite_force":0,"email_whitelist_suffix":0,"captcha_type":"turnstile"}})
                     },
                     1=>{
                         assert_eq!(first,"POST /api/v1/passport/auth/login HTTP/1.1\r\n");
@@ -783,6 +921,23 @@ mod tests {
                 .iter()
                 .any(|o| o.trade_no == topup && o.period == "topup" && o.status == 2)
         );
+        let mut new_account = Panel::from_config(
+            panel.client.clone(),
+            &json!({
+                "panel_type":"xboard","api_prefix":"api/v1","api_base_list":[panel.bases[0]]
+            }),
+        )
+        .unwrap();
+        let cfg = new_account.guest_config().unwrap();
+        assert_eq!((cfg.is_email_verify, cfg.is_invite_force), (0, 0));
+        new_account
+            .register("litchi-nocode@example.org", "QA-only-9password", None, None)
+            .unwrap();
+        assert_eq!(
+            new_account.account().unwrap().email,
+            "litchi-nocode@example.org"
+        );
+        new_account.revoke_current().unwrap();
         let saved = panel.saved_session().unwrap();
         let config =
             json!({"panel_type":"xboard","api_prefix":"api/v1","api_base_list":[panel.bases[0]]});
@@ -804,6 +959,158 @@ mod tests {
         assert!(panel.nodes().is_err());
     }
 
+    #[test]
+    #[ignore = "requires disposable pinned Rust-Xboard + real local SMTP sink"]
+    fn real_guest_auth_mail_flows() {
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        let base = std::env::var("LITCHI_XB_TEST_BASE").unwrap();
+        assert_eq!(https(&base).unwrap().host_str(), Some("localhost"));
+        let ca = std::fs::read(std::env::var("LITCHI_XB_TEST_CA").unwrap()).unwrap();
+        let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .add_root_certificate(reqwest::Certificate::from_pem(&ca).unwrap())
+            .timeout(Duration::from_secs(15))
+            .build()
+            .unwrap();
+        let config = json!({"panel_type":"xboard","api_prefix":"api/v1","api_base_list":[base]});
+        let mut signup = Panel::from_config(client.clone(), &config).unwrap();
+        let cfg = signup.guest_config().unwrap();
+        assert_eq!(
+            (cfg.is_email_verify, cfg.is_invite_force, cfg.is_captcha),
+            (1, 1, 0)
+        );
+        let maildir = std::path::PathBuf::from(std::env::var("LITCHI_XB_QA_MAIL_DIR").unwrap());
+        let verify =
+            |email: &str| std::fs::read_to_string(maildir.join(format!("{email}.code"))).unwrap();
+        let incorrect = |correct: &str| {
+            if correct == "000000" {
+                "111111"
+            } else {
+                "000000"
+            }
+        };
+        let email = "litchi-register@example.org";
+        signup.send_email_code(email).unwrap();
+        assert!(
+            signup.send_email_code(email).is_err(),
+            "actual SMTP cooldown"
+        );
+        let code = verify(email);
+        assert!(valid_email_code(&code));
+        assert!(
+            signup
+                .register(email, "QA-only-9password", Some(&code), None)
+                .is_err()
+        );
+        assert!(
+            signup
+                .register(
+                    email,
+                    "QA-only-9password",
+                    Some(incorrect(&code)),
+                    Some("QA-INVITE")
+                )
+                .is_err()
+        );
+        signup
+            .register(email, "QA-only-9password", Some(&code), Some("QA-INVITE"))
+            .unwrap();
+        assert_eq!(signup.account().unwrap().email, email);
+        assert!(signup.account().unwrap().plan_name.is_none());
+        signup.revoke_current().unwrap();
+        signup.logout();
+        // New email recipient avoids manipulating the actual 60-second cooldown.
+        let original = "litchi-qa@example.org";
+        let mut logged = Panel::from_config(client.clone(), &config).unwrap();
+        assert!(!logged.login(original, "QA-only-9password").unwrap());
+        let old = logged.saved_session().unwrap();
+        let mut reset = Panel::from_config(client, &config).unwrap();
+        reset.guest_config().unwrap();
+        reset.send_email_code(original).unwrap();
+        let code = verify(original);
+        assert!(
+            reset
+                .reset_password(original, "QA-only-new-9password", incorrect(&code))
+                .is_err()
+        );
+        reset
+            .reset_password(original, "QA-only-new-9password", &code)
+            .unwrap();
+        assert!(
+            !logged.restore_session(old).unwrap(),
+            "password reset must revoke earlier bearer"
+        );
+        assert!(reset.login(original, "QA-only-9password").is_err());
+        assert!(!reset.login(original, "QA-only-new-9password").unwrap());
+        assert_eq!(reset.account().unwrap().email, original);
+        assert!(
+            reset
+                .reset_password(original, "QA-other-9password", &code)
+                .is_err(),
+            "code must be single use"
+        );
+        reset.revoke_current().unwrap();
+    }
+    #[test]
+    #[ignore = "requires disposable pinned backend with CAPTCHA intentionally enabled"]
+    fn real_captcha_enabled_fails_closed() {
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        let base = std::env::var("LITCHI_XB_TEST_BASE").unwrap();
+        assert_eq!(https(&base).unwrap().host_str(), Some("localhost"));
+        let ca = std::fs::read(std::env::var("LITCHI_XB_TEST_CA").unwrap()).unwrap();
+        let client = Client::builder()
+            .add_root_certificate(reqwest::Certificate::from_pem(&ca).unwrap())
+            .timeout(Duration::from_secs(15))
+            .build()
+            .unwrap();
+        let mut panel = Panel::from_config(
+            client,
+            &json!({"panel_type":"xboard","api_prefix":"api/v1","api_base_list":[base]}),
+        )
+        .unwrap();
+        assert_eq!(panel.guest_config().unwrap().is_captcha, 1);
+        assert!(
+            panel
+                .login("litchi-qa@example.org", "QA-only-new-9password")
+                .is_err()
+        );
+        assert!(panel.send_email_code("litchi-qa@example.org").is_err());
+        // Verify the actual backend itself rejects missing challenge, not just the client's guard.
+        let actual: Result<AuthData, String> = panel.guest_post(
+            "/passport/auth/login",
+            json!({"email":"litchi-qa@example.org","password":"QA-only-new-9password"}),
+        );
+        assert!(
+            actual
+                .err()
+                .is_some_and(|message| message.contains("Invalid code is incorrect")
+                    && message.contains("HTTP 400"))
+        );
+        assert!(panel.auth.is_none());
+    }
+
+    #[test]
+    fn guest_config_keeps_required_fields_and_official_links() {
+        let cfg:GuestConfig=serde_json::from_value(json!({
+            "is_captcha":1,"is_email_verify":1,"is_invite_force":1,"email_whitelist_suffix":["example.org"],
+            "captcha_type":"turnstile","app_url":"https://example.org/entry","tos_url":"https://example.org/terms"
+        })).unwrap();
+        cfg.validate().unwrap();
+        assert!(cfg.require_no_captcha().is_err());
+        assert_eq!(
+            cfg.official_page("register").unwrap(),
+            "https://example.org/entry/#/register"
+        );
+        assert_eq!(
+            cfg.official_page("terms").unwrap(),
+            "https://example.org/terms"
+        );
+        assert!(cfg.official_page("https://elsewhere.org").is_err());
+        assert!(serde_json::from_value::<GuestConfig>(json!({"is_captcha":0})).is_err());
+        assert!(validate_new_password("short").is_err());
+        assert!(valid_email_code("123456"));
+        assert!(!valid_email_code("１２３４５６"));
+    }
     #[test]
     fn removed_signed_endpoint_never_receives_saved_bearer() {
         let mut panel=Panel::from_config(client().unwrap(), &json!({

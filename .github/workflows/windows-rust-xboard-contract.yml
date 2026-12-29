@@ -71,3 +71,23 @@ jobs:
           export LITCHI_XB_TEST_BASE=https://localhost:7443 LITCHI_XB_TEST_CA="$RUNNER_TEMP/qa-ca.crt"
           cd desktop/native
           cargo test --locked --lib real_rust_xboard_account_catalog -- --ignored --nocapture
+          cd ../..
+          kill "$pid"; wait "$pid" || true
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f desktop/qa/auth.sql
+          # Backend's explicit local-development transport switch, confined to this
+          # isolated loopback SMTP fixture. No production TLS/config changes.
+          export ALLOW_INSECURE_SMTP=true LITCHI_XB_QA_MAIL_DIR="$RUNNER_TEMP/qa-mail"
+          python3 desktop/qa/smtp_fixture.py "$LITCHI_XB_QA_MAIL_DIR" &
+          smtp=$!
+          trap 'kill "$smtp" "$proxy" "$pid" 2>/dev/null || true' EXIT
+          start
+          cd desktop/native
+          cargo test --locked --lib real_guest_auth_mail_flows -- --ignored --nocapture
+          test "$(psql "$DATABASE_URL" -Atc "SELECT (u.invite_user_id=i.id AND c.status) FROM v2_user u JOIN v2_user i ON i.email='litchi-qa@example.org' JOIN v2_invite_code c ON c.code='QA-INVITE' WHERE u.email='litchi-register@example.org'")" = t
+          unset ALLOW_INSECURE_SMTP
+          cd ../..
+          kill "$pid"; wait "$pid" || true
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "UPDATE v2_settings SET value='1' WHERE name='captcha_enable'; INSERT INTO v2_settings(name,value) VALUES('captcha_type','turnstile'),('turnstile_site_key','qa-placeholder'),('turnstile_secret_key','qa-placeholder-secret') ON CONFLICT(name) DO UPDATE SET value=EXCLUDED.value;"
+          start
+          cd desktop/native
+          cargo test --locked --lib real_captcha_enabled_fails_closed -- --ignored --nocapture

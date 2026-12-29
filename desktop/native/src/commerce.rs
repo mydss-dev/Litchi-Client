@@ -233,7 +233,7 @@ impl Panel {
     }
 }
 #[cfg(windows)]
-pub fn open_gateway(url: &str) -> Result<(), String> {
+pub fn open_https_url(url: &str) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::{SHELLEXECUTEINFOW, ShellExecuteExW};
     let url = https(url)?.to_string();
     let verb: Vec<u16> = "open".encode_utf16().chain([0]).collect();
@@ -246,7 +246,7 @@ pub fn open_gateway(url: &str) -> Result<(), String> {
         ..Default::default()
     };
     if unsafe { ShellExecuteExW(&mut exec) } == 0 {
-        return Err("支付链接已生成，但系统浏览器打开失败，请先核对订单".into());
+        return Err("无法打开系统浏览器".into());
     }
     Ok(())
 }
