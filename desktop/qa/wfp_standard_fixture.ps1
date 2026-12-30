@@ -35,7 +35,12 @@ $env:GITHUB_ACTIONS='true'
 $env:LITCHI_TEST_TUN_CORE='__CORE__'
 $env:LITCHI_STANDARD_TUN_PORT='__PORT__'
 $env:LITCHI_STANDARD_TUN_TOKEN='__TOKEN__'
-'Standard Windows user confirmed (not Administrator)' | Set-Content -LiteralPath '__ROOT__\result.log'
+# CreateProcessWithLogonW can inherit the runner account's TEMP/TMP.
+# Restrict test scratch to this account's explicitly granted fixture directory.
+$env:TEMP='__ROOT__'
+$env:TMP='__ROOT__'
+$env:RUST_BACKTRACE='1'
+'Standard Windows user confirmed (not Administrator)' | Set-Content -Encoding Unicode -LiteralPath '__ROOT__\result.log'
 $ErrorActionPreference='Continue'
 & '__ROOT__\fixture.exe' real_tun_and_wfp_traffic --ignored --nocapture --test-threads=1 *>> '__ROOT__\result.log'
 $LASTEXITCODE | Set-Content -LiteralPath '__ROOT__\exit.txt'
@@ -52,7 +57,7 @@ $LASTEXITCODE | Set-Content -LiteralPath '__ROOT__\exit.txt'
     foreach ($log in @('shell.stdout','shell.stderr')) {
         if (Test-Path -LiteralPath (Join-Path $root $log)) { Get-Content -LiteralPath (Join-Path $root $log) }
     }
-    if (Test-Path -LiteralPath (Join-Path $root 'result.log')) { Get-Content -LiteralPath (Join-Path $root 'result.log') }
+    if (Test-Path -LiteralPath (Join-Path $root 'result.log')) { Get-Content -Encoding Unicode -LiteralPath (Join-Path $root 'result.log') }
     if (!(Test-Path -LiteralPath (Join-Path $root 'exit.txt')) -or (Get-Content -LiteralPath (Join-Path $root 'exit.txt')) -ne '0') {
         throw 'Non-admin TUN/WFP acceptance failed'
     }
