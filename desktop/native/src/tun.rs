@@ -12,16 +12,17 @@ use std::{
     os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     ptr::{null, null_mut},
+    sync::mpsc::{self, Receiver, RecvTimeoutError},
     thread,
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, ERROR_BUFFER_OVERFLOW, ERROR_CANCELLED, WAIT_OBJECT_0},
+    Foundation::{CloseHandle, ERROR_BUFFER_OVERFLOW, ERROR_CANCELLED, WAIT_OBJECT_0, WAIT_TIMEOUT},
     NetworkManagement::IpHelper::{
         GetAdaptersAddresses, IF_TYPE_SOFTWARE_LOOPBACK, IF_TYPE_TUNNEL, IP_ADAPTER_ADDRESSES_LH,
     },
     Networking::WinSock::{AF_INET, AF_UNSPEC, SOCKADDR_IN, SOCKET_ADDRESS},
-    System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+    System::Threading::{GetExitCodeProcess, WaitForSingleObject},
     UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
 };
 use winreg::{
@@ -32,7 +33,7 @@ use winreg::{
 const TUN_ALIAS: &str = "Litchi";
 const SERVICE_KEY: &str = r"SYSTEM\CurrentControlSet\Services\LitchiTunService";
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Credentials {
     token: String,
     port: u16,
@@ -118,10 +119,15 @@ fn elevate_install(exe: &Path, c: &Credentials) -> Result<(), String> {
     if exec.hProcess.is_null() {
         return Err("无法等待 TUN 安装程序".into());
     }
-    let waited = unsafe { WaitForSingleObject(exec.hProcess, INFINITE) };
+    // Do not terminate a privileged installer mid-SCM operation. On timeout
+    // report unknown completion and retain the same credential marker.
+    let waited = unsafe { WaitForSingleObject(exec.hProcess, 60_000) };
     let mut code = 0;
     let exited = unsafe { GetExitCodeProcess(exec.hProcess, &mut code) };
     unsafe { CloseHandle(exec.hProcess) };
+    if waited == WAIT_TIMEOUT {
+        return Err("TUN 服务安装超时，无法确认安装结果；请稍后重新检查".into());
+    }
     if waited != WAIT_OBJECT_0 || exited == 0 || code != 0 {
         return Err(format!("TUN 服务安装失败（{code}）"));
     }
@@ -296,6 +302,7 @@ pub struct TunManager {
     exe: PathBuf,
     marker: PathBuf,
     credentials: Option<Credentials>,
+    pending_install: Option<Receiver<Result<(), String>>>,
     client: Client,
 }
 impl TunManager {
@@ -326,6 +333,7 @@ impl TunManager {
             exe,
             marker,
             credentials,
+            pending_install: None,
             client,
         })
     }
@@ -359,27 +367,52 @@ impl TunManager {
     }
     pub fn ensure_installed(&mut self) -> Result<(), String> {
         if self.owned_service()? {
+            self.request("/status", None)?;
+            self.pending_install = None;
             return Ok(());
         }
         verify_safe_install(&self.exe)?;
-        let token: String = (0..64)
-            .map(|_| char::from(b'A' + rand::rng().random_range(0..26)))
-            .collect();
-        let port = TcpListener::bind(("127.0.0.1", 0))
-            .map_err(|_| "TUN 本地端口分配失败")?
-            .local_addr()
-            .map_err(|_| "读取 TUN 本地端口失败")?
-            .port();
-        let c = Credentials { token, port };
-        let encrypted = dpapi(
-            &serde_json::to_vec(&c).map_err(|_| "TUN 凭据编码失败")?,
-            true,
-        )?;
-        let pending = self.marker.with_extension("pending");
-        fs::write(&pending, encrypted).map_err(|_| "无法暂存 TUN 凭据")?;
-        fs::rename(&pending, &self.marker).map_err(|_| "无法保存 TUN 凭据")?;
-        self.credentials = Some(c);
-        elevate_install(&self.exe, self.credentials.as_ref().unwrap())?;
+        // Reuse saved credentials after an uncertain install outcome; a late
+        // installer must not leave a service authenticated with an obsolete key.
+        if self.credentials.is_none() {
+            let token: String = (0..64)
+                .map(|_| char::from(b'A' + rand::rng().random_range(0..26)))
+                .collect();
+            let port = TcpListener::bind(("127.0.0.1", 0))
+                .map_err(|_| "TUN 本地端口分配失败")?
+                .local_addr()
+                .map_err(|_| "读取 TUN 本地端口失败")?
+                .port();
+            let c = Credentials { token, port };
+            let encrypted = dpapi(
+                &serde_json::to_vec(&c).map_err(|_| "TUN 凭据编码失败")?,
+                true,
+            )?;
+            let pending = self.marker.with_extension("pending");
+            fs::write(&pending, encrypted).map_err(|_| "无法暂存 TUN 凭据")?;
+            fs::rename(&pending, &self.marker).map_err(|_| "无法保存 TUN 凭据")?;
+            self.credentials = Some(c);
+        }
+        if self.pending_install.is_none() {
+            let exe = self.exe.clone();
+            let credentials = self.credentials.as_ref().unwrap().clone();
+            let (sender, receiver) = mpsc::channel();
+            thread::Builder::new().name("tun-install-consent".into()).spawn(move || {
+                let _ = sender.send(elevate_install(&exe, &credentials));
+            }).map_err(|_| "无法启动 TUN 安装任务")?;
+            self.pending_install = Some(receiver);
+        }
+        // Also bound the ShellExecute/UAC consent itself. A retry observes the
+        // existing worker instead of creating a duplicate elevation prompt.
+        let result = self.pending_install.as_ref().unwrap().recv_timeout(Duration::from_secs(90));
+        match result {
+            Ok(result) => { self.pending_install = None; result?; }
+            Err(RecvTimeoutError::Timeout) => return Err("等待 TUN 安装或管理员授权超时；未启动连接，请完成或取消系统授权后重试".into()),
+            Err(RecvTimeoutError::Disconnected) => {
+                self.pending_install = None;
+                return Err("TUN 安装任务意外结束".into());
+            }
+        }
         let deadline = Instant::now() + Duration::from_secs(12);
         while Instant::now() < deadline {
             if self.owned_service()? && self.request("/status", None).is_ok() {
@@ -394,8 +427,14 @@ impl TunManager {
         self.ensure_installed()
     }
     pub fn start(&mut self, main_proxy_port: u16) -> Result<(), String> {
+        self.prepare()?;
+        self.start_prepared(main_proxy_port)
+    }
+    // Never open a UAC prompt here: production holds the session mutex when
+    // starting the already-prepared service. A removed service is an error.
+    pub fn start_prepared(&mut self, main_proxy_port: u16) -> Result<(), String> {
         check_conflict(&adapters()?)?;
-        self.ensure_installed()?;
+        if !self.owned_service()? { return Err("TUN 服务已不存在，请重新安装".into()); }
         let result=self.request("/start",Some(json!({"main_proxy_port":main_proxy_port,"mtu":1500,"strict_route":false,"stack":"system"})));
         if result.is_ok_and(|s| s.state == "running") && wait_interface(true).is_ok() {
             return Ok(());
@@ -460,6 +499,7 @@ mod tests {
     fn real_tun_and_wfp_traffic() {
         use crate::{core::RunningCore, profile, test_fixture::fixture, wfp::WfpGuard};
         use std::{
+            net::{TcpStream, ToSocketAddrs},
             process::Command,
             sync::{
                 Arc,
@@ -546,6 +586,14 @@ mod tests {
             crate::profile::DnsMode::System,
         )
         .unwrap();
+        // Real egress control: prove the disposable runner can establish a
+        // physical TCP connection before WFP, then test that the same endpoint
+        // is denied while TUN is down but the dynamic filters are retained.
+        // No application data is sent. GitHub connectivity is required by CI.
+        let physical_peer = ("github.com", 443).to_socket_addrs().unwrap()
+            .filter(|a| a.is_ipv4())
+            .find(|a| TcpStream::connect_timeout(a, Duration::from_secs(5)).is_ok())
+            .expect("real IPv4 baseline connectivity required");
         let dns = physical_dns().unwrap().to_string();
         core.reload_dns(&nodes, crate::profile::DnsMode::System, Some(&dns))
             .unwrap();
@@ -569,7 +617,14 @@ mod tests {
         assert_eq!(reply, "litchi-real-core-ok!");
         assert!(delivered.load(Ordering::SeqCst));
         manager.stop().unwrap();
-        wfp.release();
+        assert!(wfp.healthy());
+        let blocked = TcpStream::connect_timeout(&physical_peer, Duration::from_secs(5))
+            .expect_err("WFP must block physical egress after TUN teardown");
+        assert_eq!(blocked.raw_os_error(), Some(10013), "expected WSAEACCES from WFP, not an unrelated timeout: {blocked}");
+        wfp.release().unwrap();
+        assert!(!wfp.healthy());
+        TcpStream::connect_timeout(&physical_peer, Duration::from_secs(5))
+            .expect("physical egress restored after WFP release");
         core.reload_dns(&nodes, crate::profile::DnsMode::System, None)
             .unwrap();
         core.stop().unwrap();

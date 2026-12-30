@@ -20,6 +20,7 @@ SCRIPT = r"""
  let prefs={network_mode:"system",proxy_mode:"rule",dns_mode:"system",kill_switch:true,theme:"system",language:"zh_CN",silent_start:false,auto_update:true};
  let start={enabled:false,silent:false};
  const nodes=[{id:1,name:"香港 02 · 高速线路",protocol:"vless",tags:["原生线路","流媒体"]},{id:2,name:"日本 01",protocol:"shadowsocks",tags:[]},{id:3,name:"美国 · 测试长名称用于检查节点列表宽度",protocol:"trojan",tags:null}];
+ const features={shop:true,invite:true,wallet:true,orders:true,traffic:true,tickets:true,gift_card:true,online_devices:false,telegram:true};
  const now=Math.floor(Date.now()/1000);
  const currency={currency:"CNY",currency_symbol:"¥"};
  const acc={email:"preview@example.invalid",balance_cents:5800,banned:false,plan_name:"标准套餐",plan_id:1,discount_percent:0,expired_at:now+86400*30,uploaded_bytes:1024**3*3,downloaded_bytes:1024**3*13,quota_bytes:1024**3*100,device_limit:3,speed_limit:100,next_reset_at:now+86400*18,currency};
@@ -28,8 +29,8 @@ SCRIPT = r"""
  window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
  window.__TAURI_INTERNALS__={transformCallback:callback=>{const id=++callbackId;callbacks.set(id,callback);return id},invoke:async(cmd,args={})=>{
    switch(cmd){
-    case "status":return {connected:true,selection:1,auto_node:null,preferences:prefs,routing_mode:"rule",settings_warning:null,traffic:{upload_bps:1024*58,download_bps:1024*1024*4.3,session_bytes:1024*1024*143,connections:17},connected_seconds:3604,mode:"system",holding:false,kill_switch:true,tun_available:true,tray_available:true,mixed_port:7890,message:null};
-    case "restore_session":return {nodes,node_error:null,session_error:null,requires_two_factor:false};
+    case "status":return {connected:true,selection:1,auto_node:null,preferences:prefs,routing_mode:"rule",settings_warning:null,traffic:{upload_bps:1024*58,download_bps:1024*1024*4.3,session_bytes:1024*1024*143,connections:17},connected_seconds:3604,mode:"system",holding:false,kill_switch:true,tun_available:true,tray_available:true,mixed_port:7890,message:null,session_invalid:window.__sessionInvalid??null,preparing_tun:false,installing_update:false,protection_confirmed:true,exit_verified:null,exit_probe_error:null};
+    case "restore_session":return {nodes,node_error:null,session_error:null,requires_two_factor:false,features};
     case "plugin:event|listen":listeners.set(args.event,args.handler);return args.handler;
     case "plugin:event|unlisten":listeners.delete(args.event);callbacks.delete(args.eventId);return;
     case "test_node_delays":{
@@ -40,6 +41,8 @@ SCRIPT = r"""
       return true;
     }
     case "select_node":window.__lastSelected=args.id;return;
+    case "check_session":window.__authChecks=(window.__authChecks||0)+1;if(window.__authTransportFail)throw Error("QA transport offline");if(window.__authRevoke){window.__sessionInvalid="登录会话已失效，请重新登录";throw Error(window.__sessionInvalid)}return;
+    case "refresh_nodes":window.__refreshCalls=(window.__refreshCalls||0)+1;if(window.__refreshFail)throw Error("QA subscription offline");return {nodes:window.__freshNodes??nodes,node_error:null};
     case "account":return acc;
     case "exit_information":window.__exitCalls=(window.__exitCalls||0)+1;return {ipv4:"203.0.113.24",ipv6:"2001:db8::24",country:"HK",region:"Hong Kong",city:"Hong Kong",ipv4_error:null,ipv6_error:null,location_error:null};
     case "auth_config":return {is_captcha:0,is_email_verify:1,is_invite_force:0,email_whitelist_suffix:0,captcha_type:"",app_url:null,tos_url:null};
@@ -412,7 +415,7 @@ def main():
             page.close()
             # Signed-out layout: all three entry modes remain reachable.
             page=browser.new_page(viewport={"width":960,"height":680},color_scheme="light",locale="zh-CN")
-            page.add_init_script(SCRIPT.replace('case "restore_session":return {nodes,node_error:null,session_error:null,requires_two_factor:false};','case "restore_session":return null;'))
+            page.add_init_script(SCRIPT.replace('case "restore_session":return {nodes,node_error:null,session_error:null,requires_two_factor:false,features};','case "restore_session":return null;'))
             page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
             page.goto(url,wait_until="networkidle")
             expect(page.get_by_role("heading",name="登录",exact=True)).to_be_visible()
@@ -511,7 +514,7 @@ def main():
             # still resolve; consecutive timer ticks may not pile up.
             page=browser.new_page(viewport={"width":960,"height":680},color_scheme="light",locale="zh-CN")
             page.clock.install()
-            slow=SCRIPT.replace('case "status":return {connected:true,selection:1,','case "status":{window.__statusInFlight=(window.__statusInFlight||0)+1;window.__maxStatusInFlight=Math.max(window.__maxStatusInFlight||0,window.__statusInFlight);const selection=window.__lastSelected??1;await new Promise(r=>setTimeout(r,1900));window.__statusInFlight--;return {connected:true,selection,').replace('mixed_port:7890,message:null};','mixed_port:7890,message:null};}')
+            slow=SCRIPT.replace('case "status":return {connected:true,selection:1,','case "status":{window.__statusInFlight=(window.__statusInFlight||0)+1;window.__maxStatusInFlight=Math.max(window.__maxStatusInFlight||0,window.__statusInFlight);const selection=window.__lastSelected??1;await new Promise(r=>setTimeout(r,1900));window.__statusInFlight--;return {connected:true,selection,').replace('mixed_port:7890,message:null,session_invalid:window.__sessionInvalid??null,preparing_tun:false,installing_update:false,protection_confirmed:true,exit_verified:null,exit_probe_error:null};','mixed_port:7890,message:null,session_invalid:window.__sessionInvalid??null,preparing_tun:false,installing_update:false,protection_confirmed:true,exit_verified:null,exit_probe_error:null};}')
             page.add_init_script(slow)
             page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
             page.goto(url,wait_until="networkidle")
@@ -582,6 +585,67 @@ def main():
             page.evaluate('window.__orders=[{status:0,trade_no:"QA-NEW"},{status:0,trade_no:"QA-NEWER"}]')
             page.clock.run_for(30050)
             expect(pending).to_contain_text("有 2 笔未支付订单")
+            page.close()
+            # Runtime revocation is emitted by native only for the exact
+            # backend authentication response; a transport failure is not logout.
+            page=browser.new_page(viewport={"width":960,"height":680},color_scheme="light",locale="zh-CN")
+            page.clock.install()
+            page.add_init_script(SCRIPT.replace("connected:true,selection:1","connected:!window.__sessionInvalid,selection:1"))
+            page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
+            page.goto(url,wait_until="networkidle")
+            expect(page.locator(".desktop-nav")).to_be_visible()
+            page.evaluate("window.__authTransportFail=true")
+            page.clock.run_for(60100)
+            expect(page.locator(".desktop-nav")).to_be_visible()
+            assert page.evaluate("window.__authChecks")>=1
+            page.evaluate("window.__authTransportFail=false;window.__authRevoke=true")
+            page.clock.run_for(60100)
+            expect(page.get_by_role("heading",name="登录",exact=True)).to_be_visible()
+            expect(page.get_by_text("登录会话已失效，请重新登录",exact=True)).to_be_visible()
+            expect(page.locator(".desktop-nav")).to_have_count(0)
+            page.close()
+
+            # Entitlement changes while connected cannot replace the active
+            # node ID mapping. On disconnect refresh exactly once; a network
+            # failure retains data but prevents reconnect until explicit retry.
+            page=browser.new_page(viewport={"width":960,"height":680},color_scheme="light",locale="zh-CN")
+            page.clock.install()
+            ent=SCRIPT.replace("connected:true,selection:1","connected:window.__connected??true,selection:window.__refreshCalls===2?7:1").replace('case "account":return acc;','case "account":return {...acc,plan_id:window.__planId??acc.plan_id};')
+            page.add_init_script(ent)
+            page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
+            page.goto(url,wait_until="networkidle")
+            expect(page.get_by_text("203.0.113.24",exact=True)).to_be_visible()
+            page.evaluate('window.__planId=2;window.__freshNodes=[{id:7,name:"新套餐节点",protocol:"vless",tags:[]}];window.__refreshFail=true')
+            page.clock.fast_forward(300100)
+            expect(page.locator(".home-banner").filter(has_text="订阅权益已变化，断开后刷新节点")).to_be_visible()
+            assert page.evaluate("window.__refreshCalls||0")==0
+            page.evaluate("window.__connected=false")
+            page.clock.run_for(3200)
+            expect(page.locator(".home-banner").filter(has_text="节点同步失败，请重试")).to_be_visible()
+            assert page.evaluate("window.__refreshCalls")==1
+            expect(page.locator(".connect-button")).to_be_disabled()
+            page.clock.run_for(6000)
+            assert page.evaluate("window.__refreshCalls")==1
+            page.evaluate("window.__refreshFail=false")
+            page.locator(".home-banner").filter(has_text="节点同步失败").get_by_role("button",name="重试",exact=True).click()
+            page.clock.run_for(100)
+            expect(page.locator(".dock-node")).to_contain_text("新套餐节点")
+            assert page.evaluate("window.__refreshCalls")==2
+            expect(page.locator(".connect-button")).to_be_enabled()
+            page.close()
+
+            # Signed feature gates control the actual entries; no fake shop
+            # or unsupported knowledge page is introduced.
+            page=browser.new_page(viewport={"width":960,"height":680},color_scheme="light",locale="zh-CN")
+            gates=SCRIPT.replace('const features={shop:true,invite:true,wallet:true,orders:true,traffic:true,tickets:true,gift_card:true,online_devices:false,telegram:true};','const features={shop:false,invite:false,wallet:false,orders:false,traffic:false,tickets:false,gift_card:false,online_devices:false,telegram:false};').replace('case "invite_info":return','case "invite_info":window.__forbiddenInvite=true;return')
+            page.add_init_script(gates)
+            page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
+            page.goto(url,wait_until="networkidle")
+            expect(page.locator(".desktop-nav").get_by_role("button",name="套餐",exact=True)).to_have_count(0)
+            page.locator(".desktop-nav").get_by_role("button",name="账户",exact=True).click()
+            for label in ["订单记录","工单支持","邀请好友","Telegram 通知","流量明细","充值","提现","划转"]:
+                expect(page.locator(".account-view").get_by_role("button",name=label,exact=True)).to_have_count(0)
+            assert not page.evaluate("window.__forbiddenInvite||false")
             page.close()
             browser.close()
     finally:

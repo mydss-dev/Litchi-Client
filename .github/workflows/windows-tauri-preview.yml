@@ -229,6 +229,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Visual test dependency unavailable' }
           python desktop/qa/visual_fixture.py
           if ($LASTEXITCODE -ne 0) { throw 'Visual fixture acceptance failed' }
+          python desktop/qa/security_support_lifecycle_fixture.py
+          if ($LASTEXITCODE -ne 0) { throw 'Security and support lifecycle fixture acceptance failed' }
       - name: Upload visual-only screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

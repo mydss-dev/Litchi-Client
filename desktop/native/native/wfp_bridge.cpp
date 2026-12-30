@@ -17,8 +17,11 @@ int litchi_wfp_engage(void* handle, const wchar_t* path, const wchar_t* alias,
     return 0;
   } catch (...) { return 0; }
 }
-void litchi_wfp_disengage(void* handle) {
-  if (handle) static_cast<WfpKillSwitch*>(handle)->Disengage();
+int litchi_wfp_healthy(void* handle) {
+  return handle && static_cast<WfpKillSwitch*>(handle)->IsHealthy();
+}
+int litchi_wfp_disengage(void* handle) {
+  return handle && static_cast<WfpKillSwitch*>(handle)->TryDisengage();
 }
 void litchi_wfp_destroy(void* handle) { delete static_cast<WfpKillSwitch*>(handle); }
 }

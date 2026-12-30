@@ -82,10 +82,59 @@ fn read_body(r: Response) -> Result<Vec<u8>, String> {
     }
     limited_body(r)
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PanelAuthFailure {
+    Expired,
+    Banned,
+}
+
+impl PanelAuthFailure {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Expired => "登录会话已失效，请重新登录",
+            Self::Banned => "账号已被封禁，请联系管理员",
+        }
+    }
+}
+
+// Existing native commands return Result<_, String>. Reserve these exact
+// messages for verified auth failures; ordinary HTTP errors carry the HTTP
+// suffix below, so an unrelated forbidden response cannot trigger logout.
+pub fn classify_panel_auth_error(error: &str) -> Option<PanelAuthFailure> {
+    if error == PanelAuthFailure::Expired.message() {
+        Some(PanelAuthFailure::Expired)
+    } else if error == PanelAuthFailure::Banned.message() {
+        Some(PanelAuthFailure::Banned)
+    } else {
+        None
+    }
+}
+
+fn auth_failure_response(status: reqwest::StatusCode, body: &[u8]) -> Option<PanelAuthFailure> {
+    if status != reqwest::StatusCode::FORBIDDEN {
+        return None;
+    }
+    let value: Value = serde_json::from_slice(body).ok()?;
+    if value["status"] != "fail"
+        || value.get("data") != Some(&Value::Null)
+        || value.get("error") != Some(&Value::Null)
+    {
+        return None;
+    }
+    match value["message"].as_str()? {
+        "未登录或登陆已过期" => Some(PanelAuthFailure::Expired),
+        "账号已被封禁" => Some(PanelAuthFailure::Banned),
+        _ => None,
+    }
+}
+
 pub(crate) fn panel_response<T: serde::de::DeserializeOwned>(r: Response) -> Result<T, String> {
     let status = r.status();
     let body = limited_body(r)?;
     if !status.is_success() {
+        if let Some(failure) = auth_failure_response(status, &body) {
+            return Err(failure.message().into());
+        }
         // Only the trusted backend's bounded user-facing JSON message. Never
         // expose URLs, HTTP headers, raw HTML, credentials or full responses.
         if let Ok(v) = serde_json::from_slice::<Value>(&body) {
@@ -203,11 +252,7 @@ struct AccountSubscription {
     device_limit: Option<i32>,
     speed_limit: Option<i32>,
     next_reset_at: Option<i64>,
-    plan: Option<PlanName>,
-}
-#[derive(Deserialize)]
-struct PlanName {
-    name: String,
+    plan: Option<CatalogPlan>,
 }
 /// Only display data crosses IPC; tokens, UUIDs, links and node credentials
 /// stay in the native process. Monetary values are integer cents.
@@ -253,6 +298,90 @@ pub struct CatalogPlan {
     pub three_year_price: Option<i64>,
     pub onetime_price: Option<i64>,
     pub reset_price: Option<i64>,
+    pub content: Option<String>,
+    pub renew: bool,
+}
+impl CatalogPlan {
+    fn clear_purchase_prices(&mut self) {
+        self.month_price = None;
+        self.quarter_price = None;
+        self.half_year_price = None;
+        self.year_price = None;
+        self.two_year_price = None;
+        self.three_year_price = None;
+        self.onetime_price = None;
+    }
+}
+fn purchase_catalog(
+    mut plans: Vec<CatalogPlan>,
+    sub: AccountSubscription,
+    banned: bool,
+    now: i64,
+) -> Result<Vec<CatalogPlan>, String> {
+    let holds_slot = !banned && sub.transfer_enable > 0
+        && sub.expired_at.is_none_or(|exp| exp > now);
+    for plan in &mut plans {
+        if Some(plan.id) != sub.plan_id || !holds_slot {
+            plan.reset_price = None;
+        }
+        if Some(plan.id) == sub.plan_id && !plan.renew {
+            plan.clear_purchase_prices();
+        }
+    }
+    if let Some(mut current) = sub.plan {
+        if Some(current.id) != sub.plan_id {
+            return Err("当前套餐数据不符合后端契约".into());
+        }
+        if holds_slot && !plans.iter().any(|p| p.id == current.id) {
+            // Holds the current slot even when used traffic is exhausted.
+            // The current backend validates again atomically on order save.
+            if !current.renew {
+                current.clear_purchase_prices();
+            }
+            if current.renew || current.reset_price.is_some() {
+                plans.push(current);
+            }
+        }
+    } else if sub.plan_id.is_some() {
+        return Err("当前套餐数据不符合后端契约".into());
+    }
+    Ok(plans)
+}
+
+#[cfg(test)]
+#[test]
+fn current_plan_catalog_preserves_renewal_and_depleted_reset() {
+    fn plan(id: i64, renew: bool) -> CatalogPlan {
+        CatalogPlan {
+            id, name: "fixture".into(), transfer_enable: 1, device_limit: None,
+            speed_limit: None, month_price: Some(0), quarter_price: None,
+            half_year_price: None, year_price: Some(123), two_year_price: None,
+            three_year_price: None, onetime_price: None, reset_price: Some(0),
+            content: Some("Actual terms".into()), renew,
+        }
+    }
+    fn sub(renew: bool, expires: Option<i64>) -> AccountSubscription {
+        AccountSubscription {
+            plan_id: Some(1), expired_at: expires, u: 1024, d: 0,
+            transfer_enable: 1024, device_limit: None, speed_limit: None,
+            next_reset_at: None, plan: Some(plan(1, renew)),
+        }
+    }
+    let result = purchase_catalog(vec![plan(2, true)], sub(true, None), false, 100).unwrap();
+    assert_eq!(result.len(), 2);
+    assert_eq!(result[0].reset_price, None);
+    assert_eq!(result[1].month_price, Some(0));
+    assert_eq!(result[1].reset_price, Some(0));
+    assert_eq!(result[1].content.as_deref(), Some("Actual terms"));
+    let result = purchase_catalog(vec![], sub(false, Some(101)), false, 100).unwrap();
+    assert_eq!(result[0].month_price, None);
+    assert_eq!(result[0].year_price, None);
+    assert_eq!(result[0].reset_price, Some(0));
+    assert!(purchase_catalog(vec![], sub(true, Some(100)), false, 100).unwrap().is_empty());
+    assert!(purchase_catalog(vec![], sub(true, None), true, 100).unwrap().is_empty());
+    let result = purchase_catalog(vec![plan(1, false)], sub(false, None), false, 100).unwrap();
+    assert_eq!(result[0].month_price, None);
+    assert_eq!(result[0].reset_price, Some(0));
 }
 
 fn valid_email_code(s: &str) -> bool {
@@ -289,6 +418,57 @@ struct ActiveSession {
     id: i64,
     is_current: bool,
 }
+/// Signed product switches can hide existing features but cannot invent
+/// unsupported backend capabilities. Keep already-published config defaults.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+pub struct PanelFeatures {
+    pub shop: bool,
+    pub invite: bool,
+    pub wallet: bool,
+    pub orders: bool,
+    pub traffic: bool,
+    pub tickets: bool,
+    pub gift_card: bool,
+    pub online_devices: bool,
+    pub telegram: bool,
+}
+
+impl Default for PanelFeatures {
+    fn default() -> Self {
+        Self {
+            shop: true,
+            invite: true,
+            wallet: true,
+            orders: true,
+            traffic: true,
+            tickets: true,
+            gift_card: true,
+            online_devices: false,
+            telegram: true,
+        }
+    }
+}
+
+impl PanelFeatures {
+    fn from_signed_config(config: &Value) -> Self {
+        let switches = &config["panel_features"];
+        let enabled = |key: &str| switches.get(key).and_then(Value::as_bool).unwrap_or(true);
+        Self {
+            shop: enabled("shop"),
+            invite: enabled("invite"),
+            wallet: enabled("wallet"),
+            orders: enabled("orders"),
+            traffic: enabled("traffic"),
+            tickets: enabled("tickets"),
+            gift_card: enabled("gift_card"),
+            // Current Rust-Xboard account contract exposes a device limit,
+            // not a live proxy device count. Do not enable an invented API.
+            online_devices: false,
+            telegram: enabled("telegram"),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Panel {
     client: Client,
@@ -296,6 +476,8 @@ pub struct Panel {
     active: usize,
     auth: Option<String>,
     challenge: Option<String>,
+    features: PanelFeatures,
+    pub(crate) invite_url_base: Option<String>,
 }
 impl Panel {
     pub fn fetch_signed(config_url: &str, trusted_keys: &[&str]) -> Result<Self, String> {
@@ -348,7 +530,30 @@ impl Panel {
             active: 0,
             auth: None,
             challenge: None,
+            features: PanelFeatures::from_signed_config(config),
+            invite_url_base: ["invite_url_base", "invite_base_url", "invite_url", "frontend_url", "site_url"]
+                .iter()
+                .filter_map(|key| config.get(key).and_then(Value::as_str))
+                .find_map(|value| https(value).ok().map(|url| url.to_string())),
         })
+    }
+    pub fn features(&self) -> PanelFeatures {
+        self.features
+    }
+
+    /// Do not invalidate a newer login after an older request finishes.
+    pub fn same_session(&self, other: &Self) -> bool {
+        self.auth.is_some()
+            && self.auth == other.auth
+            && self.bases[self.active] == other.bases[other.active]
+    }
+
+    pub fn check_session(&self) -> Result<(), String> {
+        let check: LoginCheck = self.authenticated_get("/user/checkLogin")?;
+        if !check.is_login {
+            return Err(PanelAuthFailure::Expired.message().into());
+        }
+        Ok(())
     }
     fn url(&self, path: &str) -> String {
         format!("{}/api/v1{path}", self.bases[self.active])
@@ -522,10 +727,10 @@ impl Panel {
         // a 403 JSON envelope. Do not confuse a CDN's generic 403 with expiry.
         if response.status() == reqwest::StatusCode::FORBIDDEN {
             let body = limited_body(response)?;
-            let result: Value =
-                serde_json::from_slice(&body).map_err(|_| "恢复会话请求被拒绝（HTTP 403）")?;
-            if result["status"] == "fail" && result["message"] == "未登录或登陆已过期" {
-                return Ok(false);
+            match auth_failure_response(reqwest::StatusCode::FORBIDDEN, &body) {
+                Some(PanelAuthFailure::Expired) => return Ok(false),
+                Some(failure) => return Err(failure.message().into()),
+                None => (),
             }
             return Err("恢复会话请求被拒绝（HTTP 403）".into());
         }
@@ -623,9 +828,14 @@ impl Panel {
         })
     }
     pub fn catalog(&self) -> Result<Catalog, String> {
+        let plans: Vec<CatalogPlan> = self.authenticated_get("/user/plan/fetch")?;
+        let sub: AccountSubscription = self.authenticated_get("/user/getSubscribe")?;
+        let info: AccountInfo = self.authenticated_get("/user/info")?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| "系统时间无效")?.as_secs() as i64;
         Ok(Catalog {
             currency: self.authenticated_get("/user/comm/config")?,
-            plans: self.authenticated_get("/user/plan/fetch")?,
+            plans: purchase_catalog(plans, sub, info.banned, now)?,
         })
     }
     pub fn nodes(&self) -> Result<Vec<Node>, String> {
@@ -671,6 +881,33 @@ impl Panel {
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
+    #[test]
+    fn auth_failure_requires_exact_backend_forbidden_envelope() {
+        let forbidden = reqwest::StatusCode::FORBIDDEN;
+        let expired = json!({"status":"fail","message":"未登录或登陆已过期","data":null,"error":null});
+        let banned = json!({"status":"fail","message":"账号已被封禁","data":null,"error":null});
+        for (body, expected) in [(expired.clone(), PanelAuthFailure::Expired), (banned, PanelAuthFailure::Banned)] {
+            assert_eq!(auth_failure_response(forbidden, &serde_json::to_vec(&body).unwrap()), Some(expected));
+            assert_eq!(classify_panel_auth_error(expected.message()), Some(expected));
+            assert_eq!(auth_failure_response(reqwest::StatusCode::BAD_REQUEST, &serde_json::to_vec(&body).unwrap()), None);
+            assert_eq!(classify_panel_auth_error(&format!("{}（HTTP 403）", expected.message())), None);
+        }
+        assert_eq!(auth_failure_response(forbidden,b"<html>Forbidden</html>"),None);
+        for changed in [json!({"status":"fail","message":"未登录或登陆已过期"}),json!({"status":"success","message":"未登录或登陆已过期","data":null,"error":null}),json!({"status":"fail","message":"账号已被封禁，请重试","data":null,"error":null}),json!({"status":"fail","message":"未登录或登陆已过期","data":{},"error":null})] {
+            assert_eq!(auth_failure_response(forbidden, &serde_json::to_vec(&changed).unwrap()), None);
+        }
+    }
+
+    #[test]
+    fn signed_features_keep_existing_defaults_and_never_invent_online_devices() {
+        assert_eq!(PanelFeatures::from_signed_config(&json!({})), PanelFeatures::default());
+        let selected = PanelFeatures::from_signed_config(&json!({"panel_features":{
+            "shop":false,"wallet":false,"orders":false,"invite":false,"gift_card":false,"traffic":false,"tickets":false,"telegram":false,"online_devices":true
+        }}));
+        assert_eq!(selected, PanelFeatures{shop:false,wallet:false,orders:false,invite:false,gift_card:false,traffic:false,tickets:false,telegram:false,online_devices:false});
+        assert!(PanelFeatures::from_signed_config(&json!({"panel_features":{"traffic":"false"}})).traffic);
+    }
+
     #[test]
     fn actual_xboard_envelope_no_token_fallback() {
         let success=br#"{"status":"success","message":"ok","data":{"auth_data":"Bearer fixture","token":"other","requires_two_factor":false,"is_admin":false},"error":null}"#;
@@ -1191,8 +1428,14 @@ mod tests {
             .unwrap();
         assert!(sessions.iter().any(|s| s.id == revoke.id && !s.is_current));
         assert!(panel.revoke_other_session(&current.id).is_err());
+        assert!(panel.check_session().is_ok());
+        assert!(second.check_session().is_ok());
+        assert!(!panel.same_session(&second));
+        assert!(second.same_session(&second.clone()));
         panel.revoke_other_session(&revoke.id).unwrap();
         assert!(second.account().is_err());
+        assert_eq!(classify_panel_auth_error(&second.check_session().unwrap_err()),Some(PanelAuthFailure::Expired));
+        assert!(panel.check_session().is_ok());
         let remaining = panel.sessions().unwrap();
         assert_eq!(remaining.len(), baseline.len());
         assert!(

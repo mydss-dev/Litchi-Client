@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "./style.css";
 import { CommercePanel } from "./commerce";
-import {AuthPanel,type LoginResult} from "./auth";
+import {AuthPanel,type LoginResult,type PanelFeatures} from "./auth";
 import {SupportPanel,LoginNotice,HomeNotice} from "./support";
 import {BenefitsPanel} from "./benefits";
 import {SecurityPanel,type ResetResult} from "./security";
@@ -35,8 +35,8 @@ function locationLabel(v:ExitInfo|null){
  if(v.country==="HK")return [country,...place.slice(1).filter(x=>!/^Hong Kong$|^香港$/i.test(x||""))].join(" · ");
  return place.join(" · ");
 }
-type Status = { connected: boolean; selection:number|null; auto_node:number|null; preferences:Preferences; routing_mode:ProxyMode|null; settings_warning:string|null; traffic:TrafficView|null; connected_seconds:number|null; mode: NetworkMode | null; holding: boolean; kill_switch: boolean; tun_available: boolean; tray_available:boolean; mixed_port:number|null; message: string | null };
-const disconnected: Status = {connected:false,selection:null,auto_node:null,preferences:{network_mode:"system",proxy_mode:"rule",dns_mode:"system",kill_switch:true,theme:"system",language:"system",silent_start:false,auto_update:true},routing_mode:null,settings_warning:null,traffic:null,connected_seconds:null,mode:null,holding:false,kill_switch:false,tun_available:false,tray_available:false,mixed_port:null,message:null};
+type Status = { connected: boolean; selection:number|null; auto_node:number|null; preferences:Preferences; routing_mode:ProxyMode|null; settings_warning:string|null; traffic:TrafficView|null; connected_seconds:number|null; mode: NetworkMode | null; holding: boolean; kill_switch: boolean; tun_available: boolean; tray_available:boolean; mixed_port:number|null; message: string | null; session_invalid:string|null; preparing_tun:boolean; installing_update:boolean; exit_verified:boolean|null; exit_probe_error:string|null; exit_revision:number; preparation_cancelled:boolean; protection_confirmed:boolean };
+const disconnected: Status = {connected:false,selection:null,auto_node:null,preferences:{network_mode:"system",proxy_mode:"rule",dns_mode:"system",kill_switch:true,theme:"system",language:"system",silent_start:false,auto_update:true},routing_mode:null,settings_warning:null,traffic:null,connected_seconds:null,mode:null,holding:false,kill_switch:false,tun_available:false,tray_available:false,mixed_port:null,message:null,session_invalid:null,preparing_tun:false,installing_update:false,exit_verified:null,exit_probe_error:null,exit_revision:0,preparation_cancelled:false,protection_confirmed:false};
 function dataSize(bytes:number|null|undefined,rate=false){
   if(bytes==null||!Number.isFinite(bytes)||bytes<0)return "—";
   const units=["B","KB","MB","GB","TB"];let value=bytes,i=0;
@@ -63,9 +63,27 @@ function App() {
   const [accountRevision,setAccountRevision]=useState(0);
   const onAccountChanged=useCallback(()=>setAccountRevision(r=>r+1),[]);
   const [nodes, setNodes] = useState<Node[] | null>(null);
+  const [features,setFeatures]=useState<PanelFeatures|null>(null);
   const [accountSessionEpoch,setAccountSessionEpoch]=useState(0);
+  const sessionEpoch=useRef(0);
+  const [nodeRevision,setNodeRevision]=useState(0),[appliedNodeRevision,setAppliedNodeRevision]=useState(0),[nodeSyncFailed,setNodeSyncFailed]=useState(false);
+  const lastEntitlement=useRef<{epoch:number;fingerprint:string;used:number}|null>(null);
+  const requestNodeSync=useCallback(()=>{setNodeSyncFailed(false);setNodeRevision(r=>r+1)},[]);
   const account=useAccountRefresh(nodes===null?null:accountSessionEpoch,accountRevision);
   const homeAccount=account.value,homeAccountError=account.error;
+  const eligibleAccount=homeAccount===null?null:!homeAccount.banned&&homeAccount.quota_bytes>0&&homeAccount.uploaded_bytes+homeAccount.downloaded_bytes<homeAccount.quota_bytes&&(homeAccount.expired_at===null||homeAccount.expired_at>Date.now()/1000)&&homeAccount.plan_id!==null;
+  const pendingNodeSync=nodeRevision!==appliedNodeRevision;
+  // Compare entitlements, not every byte or wallet change. Actual confirmed
+  // purchases/redemptions also invalidate the profile even if totals match.
+  useEffect(()=>{
+    if(nodes===null){lastEntitlement.current=null;return;}
+    if(!homeAccount||homeAccountError)return;
+    const fingerprint=JSON.stringify([homeAccount.plan_id,homeAccount.quota_bytes,homeAccount.expired_at,homeAccount.device_limit,homeAccount.speed_limit,eligibleAccount]);
+    const previous=lastEntitlement.current;
+    const used=homeAccount.uploaded_bytes+homeAccount.downloaded_bytes;
+    lastEntitlement.current={epoch:accountSessionEpoch,fingerprint,used};
+    if(previous?.epoch===accountSessionEpoch&&(previous.fingerprint!==fingerprint||used<previous.used)||(!previous&&eligibleAccount===true&&nodes.length===0))requestNodeSync();
+  },[homeAccount,homeAccountError,eligibleAccount,nodes,accountSessionEpoch,requestNodeSync]);
 
   const [busy, setBusy] = useState(false);
   const [testing,setTesting]=useState(false);
@@ -89,7 +107,7 @@ function App() {
     finally{updateAction.current=false;setCheckingUpdate(false);}
   },[]);
   async function installUpdate(version:string){
-    if(updateAction.current)return;
+    if(updateAction.current||busy||testing||securityBusy||commerceBusy||supportBusy||benefitsBusy||securityResetting)return;
     updateAction.current=true;setInstallingUpdate(true);setUpdateError("");
     try{await invoke("install_update",{expectedVersion:version});}
     catch(e){setUpdateError(String(e));}
@@ -117,7 +135,7 @@ function App() {
     try{await request;}finally{if(statusInFlight.current===request)statusInFlight.current=null;}
   },[]);
   useEffect(()=>{
-    const read=()=>{if(!statusInFlight.current&&!operationActive.current)void readStatus().catch(()=>{});};
+    const read=()=>{if(!statusInFlight.current)void readStatus().catch(()=>{});};
     read();
     const timer=window.setInterval(read,1500);
     return ()=>{clearInterval(timer);statusSequence.current++;};
@@ -130,7 +148,7 @@ function App() {
   useEffect(()=>{setLanguagePreference(state.preferences.language);},[state.preferences.language]);
   useEffect(()=>{void invoke("set_tray_locale",{locale}).catch(e=>setError(String(e)));},[locale]);
   async function testNodes(ids:number[]){
-    if(testAction.current||busy||securityResetting||state.holding||state.message)return;
+    if(testAction.current||busy||securityResetting||installingUpdate||state.installing_update||state.preparing_tun||state.holding||state.message||pendingNodeSync)return;
     testAction.current=true;testCancelled.current=false;setTesting(true);setPending(new Set(ids));setError("");
     let unlisten:(()=>void)|undefined;
     try{
@@ -152,10 +170,59 @@ function App() {
     finally{operationActive.current=false;setBusy(false);}
   }
   function applyReset(result:ResetResult) {
-    setNodes(result.nodes);setNodeError(result.node_error);onAccountChanged();void readStatus().catch(()=>{});
+    setNodes(result.nodes);setNodeError(result.node_error);setAppliedNodeRevision(nodeRevision);setNodeSyncFailed(false);onAccountChanged();void readStatus().catch(()=>{});
   }
+  function clearSignedIn(message:string|null){
+    sessionEpoch.current++;
+    dismissToast();
+    testCancelled.current=true;
+    setNodes(null);setFeatures(null);setNodeError(null);setSessionError(message);
+    setPendingOrders(null);setDismissedOrders(new Set());setPendingOrderError("");
+    setNodeRevision(0);setAppliedNodeRevision(0);setNodeSyncFailed(false);
+    lastEntitlement.current=null;setPage("connection");setRestoreFailed(false);
+    setAccountSessionEpoch(v=>v+1);
+  }
+  async function refreshNodeProfile(revision:number){
+    const epoch=sessionEpoch.current;
+    try{
+      const updated=await invoke<{nodes:Node[];node_error:string|null}>("refresh_nodes");
+      if(epoch!==sessionEpoch.current)return;
+      setNodes(updated.nodes);setNodeError(updated.node_error);setAppliedNodeRevision(revision);setNodeSyncFailed(false);
+    }catch(e){
+      if(epoch===sessionEpoch.current){setNodeError(String(e));setNodeSyncFailed(true);}
+      throw e;
+    }
+  }
+  // An entitlement change never swaps the profile while a core owns an
+  // active connection. Refresh once it is safely disconnected; failure
+  // leaves the old snapshot visible but prevents another connection until
+  // the refresh can be confirmed. No retry loop and no silent empty list.
+  useEffect(()=>{
+    if(nodes===null||!pendingNodeSync||nodeSyncFailed||!statusKnown||state.connected||state.holding||state.message||state.session_invalid||state.preparing_tun||state.installing_update||busy||testing||securityResetting||installingUpdate)return;
+    void operation(()=>refreshNodeProfile(nodeRevision));
+  },[nodes,pendingNodeSync,nodeRevision,nodeSyncFailed,statusKnown,state.connected,state.holding,state.message,state.session_invalid,state.preparing_tun,state.installing_update,busy,testing,securityResetting,installingUpdate]);
+  // Native verifies explicit authentication errors and clears the exact
+  // matching session. Ordinary transport errors must not sign out locally.
+  useEffect(()=>{
+    if(!state.session_invalid||nodes===null)return;
+    clearSignedIn(state.session_invalid);
+  },[state.session_invalid,nodes]);
+  useEffect(()=>{
+    if(nodes===null)return;
+    let checking=false,active=true;
+    const check=async()=>{if(!active||checking)return;checking=true;try{await invoke("check_session");}catch{/* native classifies explicit invalidation; other errors retain session */}finally{checking=false;if(active)void readStatus().catch(()=>{});}};
+    const timer=window.setInterval(()=>void check(),60000);
+    window.addEventListener("focus",check);
+    return()=>{active=false;clearInterval(timer);window.removeEventListener("focus",check)};
+  },[nodes===null,accountSessionEpoch,readStatus]);
   function applyLogin(result:LoginResult) {
     dismissToast();
+    sessionEpoch.current++;
+    statusSequence.current++;
+    setState(prev=>({...prev,session_invalid:null}));
+    setFeatures(result.features);
+    lastEntitlement.current=null;
+    setNodeRevision(0);setAppliedNodeRevision(0);setNodeSyncFailed(false);
     setAccountSessionEpoch(v=>v+1);
     setPage("connection");
     setError("");
@@ -174,7 +241,7 @@ function App() {
   useEffect(()=>{void restore()},[]);
   useEffect(()=>{
     if(nodes===null){setPendingOrders(null);setDismissedOrders(new Set());setPendingOrderError("");return;}
-    if(page!=="connection")return;
+    if(page!=="connection"||(!features?.orders&&!features?.shop))return;
     let active=true,reading=false;
     const read=async()=>{
       if(reading)return;reading=true;
@@ -190,10 +257,10 @@ function App() {
       finally{reading=false;}
     };
     void read();const timer=window.setInterval(read,30000);return()=>{active=false;clearInterval(timer)};
-  },[nodes,page,accountRevision]);
+  },[nodes,page,accountRevision,features]);
   const lastConnected=useRef(false);
   useEffect(()=>{if(lastConnected.current!==state.connected){lastConnected.current=state.connected;setExpanded(!state.connected)}},[state.connected]);
-  const exitKey=nodes!==null&&statusKnown&&state.connected&&!state.holding&&state.mixed_port!==null?[state.mixed_port,state.selection,state.auto_node,state.routing_mode,state.mode].join(":"):"";
+  const exitKey=nodes!==null&&statusKnown&&state.connected&&!state.holding&&state.mixed_port!==null?[state.mixed_port,state.selection,state.auto_node,state.routing_mode,state.mode,state.exit_revision??0].join(":"):"";
   useEffect(()=>{
     let active=true;setExitInfo(null);setExitError("");
     if(!exitKey){setExitLoading(false);return;}
@@ -202,30 +269,36 @@ function App() {
     return()=>{active=false};
   },[exitKey,exitRevision]);
   const infoValue=(value:string|null|undefined)=>!state.connected?"—":exitLoading?t("检测中"):value||t("未检测到");
+  const exitHasAddress=!!(exitInfo?.ipv4||exitInfo?.ipv6);
+  const verifiedExit=state.connected&&statusKnown&&!exitLoading&&!exitError&&(exitHasAddress||state.exit_verified===true);
+  const failedExit=state.connected&&!exitLoading&&!verifiedExit&&(state.exit_verified===false||!!exitError||exitInfo!==null);
+  const connectionStatusLabel=!statusKnown?t("正在读取连接状态…"):state.holding?(state.protection_confirmed===false?t("断网保护未确认"):t("断网保护中")):state.message?t("连接异常"):state.connected?(verifiedExit?t("已连接"):failedExit?t("出口检测失败"):t("出口检测中")):t("未连接");
   const networkMode=state.connected&&state.mode?state.mode:state.preferences.network_mode;
   const killSwitch=state.connected?state.kill_switch:state.preferences.kill_switch;
-  const settingsDisabled=!statusKnown||busy||testing||securityResetting||state.holding||!!state.message;
-  const nav:readonly [Page,string][]=[["connection",t("连接")],["nodes",t("节点")],["commerce",t("套餐")],["account",t("账户")],["settings",t("设置")]];
+  const settingsDisabled=!statusKnown||busy||testing||securityResetting||installingUpdate||state.installing_update||state.preparing_tun||state.holding||!!state.message||!!state.session_invalid;
+  const nav:readonly [Page,string][]=[["connection",t("连接")],["nodes",t("节点")],...(features?.shop?[["commerce",t("套餐")] as [Page,string]]:[]),["account",t("账户")],["settings",t("设置")]];
   const accountModals:Page[]=["recharge","withdraw","transfer","security","password"];
   const accountPages:Page[]=["account","orders","recharge","benefits","withdraw","transfer","security","password","telegram","traffic","support"];
   const currentNode=nodes?.find(n=>n.id===(state.selection===0?state.auto_node:state.selection));
   const currentNodeName=state.selection===0?t("自动选择")+(currentNode?" · "+currentNode.name:""):currentNode?.name??(state.connected?t("节点状态未确认"):t("未选择"));
   const connectLabel=busy?t("处理中…"):state.connected?t("断开连接"):state.holding?t("解除断网保护"):state.message?t("清理连接"):t("连接");
-  const canLogout=!busy&&!testing&&!securityBusy&&!commerceBusy&&!supportBusy&&!benefitsBusy&&!state.connected&&!state.holding&&!state.message;
+  const canLogout=!busy&&!testing&&!securityBusy&&!commerceBusy&&!supportBusy&&!benefitsBusy&&!installingUpdate&&!state.installing_update&&!state.preparing_tun&&!state.connected&&!state.holding&&!state.message;
   return <main className={"app-shell "+(nodes===null?"signed-out":"")}><TitleBar/><ToastHost/>
-    {nodes!==null&&<header className="app-sidebar"><nav className="desktop-nav" aria-label={t("主导航")}>{nav.map(([id,title])=><button type="button" key={id} aria-current={(id==="account"?accountPages.includes(page):id==="commerce"?page==="commerce"||page==="gift":page===id)?"page":undefined} onClick={()=>setPage(id)}><NavIcon page={id}/><span>{title}</span></button>)}</nav></header>}
-    <div className={"page-content "+(nodes!==null&&page==="connection"?"home-content":"")}>
+    {nodes!==null&&<header className="app-sidebar"><nav className="desktop-nav" aria-label={t("主导航")}>{nav.map(([id,title])=><button type="button" key={id} disabled={installingUpdate||state.installing_update} aria-current={(id==="account"?accountPages.includes(page):id==="commerce"?page==="commerce"||page==="gift":page===id)?"page":undefined} onClick={()=>setPage(id)}><NavIcon page={id}/><span>{title}</span></button>)}</nav></header>}
+    <div className={"page-content "+(nodes!==null&&page==="connection"?"home-content":"")} aria-busy={installingUpdate||state.installing_update} inert={installingUpdate||state.installing_update}>
     {updateCheck?.status==="available"&&(nodes===null||page!=="settings"&&page!=="connection")&&<AvailableUpdate check={updateCheck} error={updateError} busy={installingUpdate} disabled={checkingUpdate||busy||testing||commerceBusy||supportBusy||benefitsBusy||securityBusy||securityResetting} onInstall={version=>void installUpdate(version)}/>}
     {restoring?<section className="login card" role="status">{t("正在恢复登录…")}</section>:nodes === null ? <div className="auth-layout"><div className="auth-brand"><Icon name="leaf" size={48}/><strong>Litchi</strong><span>Windows</span></div><AuthPanel onLogin={applyLogin} onRestore={()=>void restore()} restoreFailed={restoreFailed}/></div> : <>
     <section className="connection-home" hidden={page!=="connection"}>
       <div className="home-notices"><HomeNotice visible={page==="connection"} update={updateCheck?.status==="available"?{version:updateCheck.update.version,busy:installingUpdate,content:<AvailableUpdate check={updateCheck} error={updateError} busy={installingUpdate} disabled={checkingUpdate||busy||testing||commerceBusy||supportBusy||benefitsBusy||securityBusy||securityResetting} onInstall={version=>void installUpdate(version)} inline/>}:undefined}/>
         {showPendingOrders&&pendingOrderCount!==null&&pendingOrderCount>0&&<div className="home-banner"><Icon name="wallet"/><strong>{currentLocale()==="en-US"?pendingOrderCount+" unpaid "+(pendingOrderCount===1?"order":"orders"):currentLocale()==="zh-TW"?"有 "+pendingOrderCount+" 筆未付款訂單":"有 "+pendingOrderCount+" 笔未支付订单"}</strong><button className="text-link" onClick={()=>setPage("orders")}>{t("继续支付")} <Icon name="chevron" size={15}/></button><button className="icon-button" aria-label={t("关闭")} onClick={()=>setDismissedOrders(old=>new Set([...old,...(pendingOrders??[])]))}><Icon name="close" size={16}/></button></div>}
+        {state.preparing_tun&&<div role="status" className="home-banner warning-note">{t(state.preparation_cancelled?"已取消 TUN 操作，等待安装程序结束":"正在等待 TUN 安装确认")}<button className="text-link" disabled={state.preparation_cancelled} onClick={()=>void invoke("cancel_tun_preparation").catch(e=>setError(String(e)))}>{t("取消")}</button></div>}
+        {pendingNodeSync&&<div role="status" className="home-banner warning-note">{state.connected?t("订阅权益已变化，断开后刷新节点"):nodeSyncFailed?t("节点同步失败，请重试"):t("正在同步订阅节点…")}{nodeSyncFailed&&!state.connected&&<button className="text-link" disabled={settingsDisabled} onClick={()=>setNodeSyncFailed(false)}>{t("重试")}</button>}</div>}
         {pendingOrderError&&<div className="home-banner warning-note" role="status">{t("订单状态未能读取")}<button className="text-link" onClick={()=>setPage("orders")}>{t("订单记录")}</button></div>}
         {(error||state.message||nodeError)&&<div role="alert" className="home-banner error-banner">{t(error||state.message||nodeError||"")}</div>}
       </div>
       <div className="connection-focus">
-        <span className={"status-chip "+(state.connected?"success":state.holding||state.message?"warning":"neutral")} role="status">{state.holding?t("断网保护中"):state.connected?t("已连接"):state.message?t("连接异常"):statusKnown?t("未连接"):t("正在读取连接状态…")}</span>
-        <div className={"connect-halo "+(state.connected?"connected":"")}><button className="connect-button" aria-label={connectLabel} disabled={(!statusKnown&&!state.connected&&!state.holding&&!state.message) || busy || securityResetting || (testing&&!state.connected&&!state.holding&&!state.message) || (state.selection===null&&!state.connected&&!state.holding&&!state.message)} onClick={()=>void operation(async()=> {if(state.connected || state.holding || state.message) await invoke("disconnect");else await invoke("connect");})}><Icon name="power" size={24}/><span>{busy?connectLabel:state.connected?durationLabel(state.connected_seconds):connectLabel}</span></button></div>
+        <span className={"status-chip "+(verifiedExit&&!state.holding&&!state.message?"success":state.holding||state.message||failedExit?"warning":"neutral")} role="status">{connectionStatusLabel}</span>
+        <div className={"connect-halo "+(state.connected?"connected":"")}><button className="connect-button" aria-label={connectLabel} disabled={(!statusKnown&&!state.connected&&!state.holding&&!state.message) || busy || securityResetting || installingUpdate || state.installing_update || state.preparing_tun || (!state.connected&&!state.holding&&!state.message&&(pendingNodeSync||eligibleAccount===false)) || (testing&&!state.connected&&!state.holding&&!state.message) || (state.selection===null&&!state.connected&&!state.holding&&!state.message)} onClick={()=>void operation(async()=> {if(state.connected || state.holding || state.message) await invoke("disconnect");else await invoke("connect");})}><Icon name="power" size={24}/><span>{busy?connectLabel:state.connected?durationLabel(state.connected_seconds):connectLabel}</span></button></div>
         {state.connected?<dl className="connection-info" aria-label={t("连接信息")} title={exitError||undefined}>
          <div><dt>IPv4</dt><dd title={exitInfo?.ipv4_error||exitInfo?.ipv4||exitError||undefined}>{infoValue(exitInfo?.ipv4)}</dd></div>
          <div><dt>IPv6</dt><dd title={exitInfo?.ipv6_error||exitInfo?.ipv6||exitError||undefined}>{infoValue(exitInfo?.ipv6)}</dd></div>
@@ -248,12 +321,13 @@ function App() {
         <button className="dock-handle" aria-expanded={expanded} aria-label={expanded?t("收起连接信息"):t("展开连接信息")} onClick={()=>setExpanded(v=>!v)}><Icon name={expanded?"down":"up"}/></button>
       </div>
     </section>
-    <section hidden={page!=="nodes"}><NodePicker nodes={nodes} selected={state.selection} disabled={settingsDisabled} testing={testing} results={delays} pending={pending} onChoose={id=>void operation(()=>invoke("select_node",{id}),t("已选择节点"))} onTest={ids=>void testNodes(ids)} onCancel={()=>{testCancelled.current=true;void invoke("cancel_node_probe").catch(e=>setError(String(e)))}} onRefresh={!state.connected&&!state.holding&&!state.message?()=>void operation(async()=>{const updated=await invoke<Node[]>("refresh_nodes");setNodes(updated);setNodeError(null);},t("节点已刷新")):undefined}/>{nodeError&&<div role="status" className="notice">{t(nodeError)}</div>}</section>
-    <AccountDashboard key={accountSessionEpoch} account={account} visible={page==="account"||accountModals.includes(page)} revision={accountRevision} onNavigate={setPage} canLogout={canLogout} onLogout={()=>void operation(async()=>{const warning=await invoke<string|null>("logout");dismissToast();setNodes(null);setSessionError(warning);})}/>
+    <section hidden={page!=="nodes"}><NodePicker nodes={nodes} selected={state.selection} disabled={settingsDisabled||pendingNodeSync} testing={testing} results={delays} pending={pending} onChoose={id=>void operation(()=>invoke("select_node",{id}),t("已选择节点"))} onTest={ids=>void testNodes(ids)} onCancel={()=>{testCancelled.current=true;void invoke("cancel_node_probe").catch(e=>setError(String(e)))}} refreshDisabled={settingsDisabled} onRefresh={!state.connected&&!state.holding&&!state.message?()=>void operation(()=>refreshNodeProfile(nodeRevision)):undefined}/>{pendingNodeSync&&<div role="status" className="notice">{state.connected?t("订阅权益已变化，断开后刷新节点"):nodeSyncFailed?t("节点同步失败，请重试"):t("正在同步订阅节点…")}</div>}{nodeError&&<div role="status" className="notice">{t(nodeError)}</div>}</section>
+    <AccountDashboard key={accountSessionEpoch} account={account} visible={page==="account"||accountModals.includes(page)} revision={accountRevision} onNavigate={setPage} canLogout={canLogout} features={features??undefined} onLogout={()=>void operation(async()=>{const warning=await invoke<string|null>("logout");clearSignedIn(warning);})}/>
 
-    <CommercePanel view={page==="orders"?"orders":page==="recharge"?"recharge":"plans"} visible={page==="commerce"||page==="orders"||page==="recharge"||page==="gift"} onBusy={setCommerceBusy} onAccountChanged={onAccountChanged} onClose={()=>setPage("account")} onGift={()=>setPage("gift")} onOrders={()=>setPage("orders")}/><SupportPanel visible={page==="support"} onBusy={setSupportBusy} onBack={()=>setPage("account")}/><BenefitsPanel view={page==="gift"?"gift":page==="withdraw"?"withdraw":page==="transfer"?"transfer":"invite"} visible={page==="benefits"||page==="gift"||page==="withdraw"||page==="transfer"} onBusy={setBenefitsBusy} onAccountChanged={onAccountChanged} onClose={()=>setPage(page==="gift"?"commerce":"account")}/><SecurityPanel view={page==="password"?"password":page==="telegram"?"telegram":page==="traffic"?"traffic":"preferences"} visible={page==="security"||page==="password"||page==="telegram"||page==="traffic"} networkBusy={busy||testing} onBusy={setSecurityBusy} onResetting={setSecurityResetting} onReset={applyReset} onClose={()=>setPage("account")}/><DesktopSettings visible={page==="settings"} theme={state.preferences.theme} language={state.preferences.language} silentStart={state.preferences.silent_start} trayAvailable={state.tray_available} mixedPort={state.mixed_port} networkMode={networkMode} dnsMode={state.preferences.dns_mode} killSwitch={killSwitch} connectionDisabled={settingsDisabled} onDnsChange={mode=>void operation(()=>invoke("set_dns_mode",{mode}))} onKillSwitchChange={enabled=>void operation(()=>invoke("switch_network",{mode:networkMode,killSwitch:enabled}))} networkBusy={busy||testing||securityResetting} autoUpdate={state.preferences.auto_update} updateCheck={updateCheck} updateError={updateError} checkingUpdate={checkingUpdate} installingUpdate={installingUpdate} onCheckUpdate={()=>void checkUpdate()} onInstallUpdate={version=>void installUpdate(version)} installBlocked={busy||testing||commerceBusy||supportBusy||benefitsBusy||securityBusy||securityResetting} onChanged={()=>void readStatus().catch(()=>{})}/><LoginNotice/></>}
+    <CommercePanel view={page==="orders"?"orders":page==="recharge"?"recharge":"plans"} visible={(page==="commerce"&&!!features?.shop)||(page==="orders"&&(!!features?.orders||!!features?.shop))||(page==="recharge"&&!!features?.wallet)} onBusy={setCommerceBusy} features={features??undefined} onEntitlementChanged={requestNodeSync} onAccountChanged={onAccountChanged} onClose={()=>setPage("account")} onGift={()=>setPage("gift")} onOrders={()=>setPage("orders")}/><SupportPanel visible={page==="support"&&!!features?.tickets} onBusy={setSupportBusy} onBack={()=>setPage("account")}/><BenefitsPanel view={page==="gift"?"gift":page==="withdraw"?"withdraw":page==="transfer"?"transfer":"invite"} visible={(page==="benefits"&&!!features?.invite)||(page==="gift"&&!!features?.gift_card)||((page==="withdraw"||page==="transfer")&&!!features?.wallet&&!!features?.invite)} onBusy={setBenefitsBusy} features={features??undefined} onEntitlementChanged={requestNodeSync} onAccountChanged={onAccountChanged} onClose={()=>setPage(page==="gift"?"commerce":"account")}/><SecurityPanel view={page==="password"?"password":page==="telegram"?"telegram":page==="traffic"?"traffic":"preferences"} visible={page==="security"||page==="password"||(page==="telegram"&&!!features?.telegram)||(page==="traffic"&&!!features?.traffic)} networkBusy={busy||testing} onBusy={setSecurityBusy} onResetting={setSecurityResetting} onReset={applyReset} onClose={()=>setPage("account")}/><DesktopSettings visible={page==="settings"} theme={state.preferences.theme} language={state.preferences.language} silentStart={state.preferences.silent_start} trayAvailable={state.tray_available} mixedPort={state.mixed_port} networkMode={networkMode} dnsMode={state.preferences.dns_mode} killSwitch={killSwitch} connectionDisabled={settingsDisabled} onDnsChange={mode=>void operation(()=>invoke("set_dns_mode",{mode}))} onKillSwitchChange={enabled=>void operation(()=>invoke("switch_network",{mode:networkMode,killSwitch:enabled}))} networkBusy={busy||testing||securityResetting} autoUpdate={state.preferences.auto_update} updateCheck={updateCheck} updateError={updateError} checkingUpdate={checkingUpdate} installingUpdate={installingUpdate} onCheckUpdate={()=>void checkUpdate()} onInstallUpdate={version=>void installUpdate(version)} installBlocked={busy||testing||commerceBusy||supportBusy||benefitsBusy||securityBusy||securityResetting} onChanged={()=>void readStatus().catch(()=>{})}/><LoginNotice/></>}
     {(nodes===null||page!=="connection")&&(error || state.message) && <div role="alert" className="notice">{t(error || state.message || "")}</div>}
     {sessionError&&<div role="status" className="notice">{t(sessionError)}</div>}
+    {nodes===null&&state.session_invalid&&statusKnown&&(state.connected||state.holding||state.message)&&<div className="notice"><button type="button" disabled={busy||state.preparing_tun||state.installing_update} onClick={()=>void operation(()=>invoke("disconnect"))}>{t("清理连接")}</button></div>}
     {state.settings_warning&&state.settings_warning!==error&&<div role="status" className="notice">{t(state.settings_warning)}</div>}
     </div>
   </main>;

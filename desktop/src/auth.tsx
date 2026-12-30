@@ -5,7 +5,8 @@ type Guest={
   is_captcha:number;is_email_verify:number;is_invite_force:number;email_whitelist_suffix:number|string[];
   captcha_type:string;app_url:string|null;tos_url:string|null;
 };
-export type LoginResult={requires_two_factor:boolean;nodes:{id:number;name:string;protocol:string;tags?:string[]|null}[];node_error:string|null;session_error:string|null};
+export type PanelFeatures={shop:boolean;invite:boolean;wallet:boolean;orders:boolean;traffic:boolean;tickets:boolean;gift_card:boolean;online_devices:boolean;telegram:boolean};
+export type LoginResult={requires_two_factor:boolean;nodes:{id:number;name:string;protocol:string;tags?:string[]|null}[];node_error:string|null;session_error:string|null;features:PanelFeatures};
 type Mode="login"|"register"|"forgot-password";
 const titles={login:"登录",register:"注册", "forgot-password":"找回密码"};
 export function AuthPanel({onLogin,onRestore,restoreFailed}:{onLogin:(result:LoginResult)=>void;onRestore:()=>void;restoreFailed:boolean}){
