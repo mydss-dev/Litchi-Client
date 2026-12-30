@@ -6,7 +6,7 @@ if (Get-Service -Name LitchiTunService -ErrorAction SilentlyContinue) { throw 'E
 $test = Get-Item -LiteralPath $env:LITCHI_STANDARD_TEST_EXE
 $root = Join-Path $env:ProgramData ('LitchiWfpQa-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root | Out-Null
-$taskName = 'LitchiWfpQA-' + [Guid]::NewGuid().ToString('N')
+$process = $null
 $user = 'LitchiWfpQA' + (Get-Random -Minimum 10000 -Maximum 99999)
 $password = 'Q!' + [Guid]::NewGuid().ToString('N') + 'a7'
 $secure = ConvertTo-SecureString $password -AsPlainText -Force
@@ -36,24 +36,28 @@ $env:LITCHI_TEST_TUN_CORE='__CORE__'
 $env:LITCHI_STANDARD_TUN_PORT='__PORT__'
 $env:LITCHI_STANDARD_TUN_TOKEN='__TOKEN__'
 'Standard Windows user confirmed (not Administrator)' | Set-Content -LiteralPath '__ROOT__\result.log'
+$ErrorActionPreference='Continue'
 & '__ROOT__\fixture.exe' real_tun_and_wfp_traffic --ignored --nocapture --test-threads=1 *>> '__ROOT__\result.log'
 $LASTEXITCODE | Set-Content -LiteralPath '__ROOT__\exit.txt'
 '@
     $script.Replace('__ROOT__',$root).Replace('__CORE__',$exe).Replace('__PORT__',"$port").Replace('__TOKEN__',$token) | Set-Content -LiteralPath (Join-Path $root 'test.ps1')
-    $action=New-ScheduledTaskAction -Execute (Get-Command pwsh.exe).Source -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}"' -f (Join-Path $root 'test.ps1'))
-    Register-ScheduledTask -TaskName $taskName -Action $action -User $account -Password $password -RunLevel Limited | Out-Null
-    Start-ScheduledTask -TaskName $taskName
-    $deadline=(Get-Date).AddMinutes(3)
-    while (!(Test-Path -LiteralPath (Join-Path $root 'exit.txt')) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+    # Run directly under a newly created regular account, not via Task Scheduler
+    # (hosted runners may deny batch logon). Load its profile for DPAPI.
+    $credential = [PSCredential]::new($account, $secure)
+    $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}"' -f (Join-Path $root 'test.ps1')
+    $process = Start-Process -FilePath $shell -Credential $credential -LoadUserProfile -ArgumentList $arguments -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $root 'shell.stdout') -RedirectStandardError (Join-Path $root 'shell.stderr')
+    if (!$process.WaitForExit(180000)) { throw 'Standard user process timed out' }
+    Write-Output "Standard user process exit: $($process.ExitCode)"
+    foreach ($log in @('shell.stdout','shell.stderr')) {
+        if (Test-Path -LiteralPath (Join-Path $root $log)) { Get-Content -LiteralPath (Join-Path $root $log) }
+    }
     if (Test-Path -LiteralPath (Join-Path $root 'result.log')) { Get-Content -LiteralPath (Join-Path $root 'result.log') }
     if (!(Test-Path -LiteralPath (Join-Path $root 'exit.txt')) -or (Get-Content -LiteralPath (Join-Path $root 'exit.txt')) -ne '0') {
         throw 'Non-admin TUN/WFP acceptance failed'
     }
 } finally {
-    if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
-        Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-        Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
-    }
+    if ($null -ne $process -and !$process.HasExited) { $process.Kill(); $process.WaitForExit(5000) | Out-Null }
     if (Get-Service -Name LitchiTunService -ErrorAction SilentlyContinue) {
         & $exe tun-service uninstall
         if ($LASTEXITCODE -ne 0) { throw 'Fixture service uninstall failed' }
