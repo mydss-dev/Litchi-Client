@@ -1,0 +1,52 @@
+{
+  "source": "Ardot file 763245351516730; direct batch_read of node bounds, 2026-12-30",
+  "viewport": [
+    960,
+    680
+  ],
+  "purchase": {
+    "frame": "86:1",
+    "node": "88:2",
+    "width": 696,
+    "height": 508,
+    "radius": 20,
+    "summaryWidth": 328,
+    "summaryHeight": 354,
+    "buttonHeight": 44
+  },
+  "payment": {
+    "frame": "96:1",
+    "node": "98:2",
+    "width": 560,
+    "height": 380,
+    "radius": 20,
+    "methodHeight": 50,
+    "summaryHeight": 84,
+    "buttonHeight": 44
+  },
+  "order": {
+    "frame": "146:1",
+    "width": 560,
+    "height": 512,
+    "radius": 20
+  },
+  "ticketChat": {
+    "frame": "148:1",
+    "width": 648,
+    "height": 538,
+    "radius": 20
+  },
+  "gift": {
+    "frame": "85:1",
+    "width": 520,
+    "height": 301,
+    "radius": 20
+  },
+  "main": {
+    "planHeight": 348,
+    "nodeRowHeight": 56,
+    "accountCardHeight": 206,
+    "pageInset": 28,
+    "cardRadius": 16
+  }
+}

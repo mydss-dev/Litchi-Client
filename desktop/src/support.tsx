@@ -1,5 +1,5 @@
 import {Icon,Modal,PageHeader,ToolButton,Segmented} from "./ui";
-import {t,currentLocale,useLocale} from "./i18n";
+import {t,currentLocale} from "./i18n";
 import {createElement,useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import {date} from "./account";
@@ -8,7 +8,6 @@ type Message={id:number;is_me:boolean;message:string;images:string[];linked_imag
 type Ticket={id:number;subject:string;level:number;status:number;reply_status:number;message:Message[]|null;updated_at:number};
 type Notice={id:number;title:string;content:string;img_url:string|null;created_at:number;tags:string[]};
 type NoticePage={data:Notice[];total:number};
-type Knowledge={id:number;category:string;title:string;body:string|null;updated_at:number};
 const ticketPath=(s:string)=>/^\/uploads\/ticket\/[a-f0-9]{32}\.(?:png|jpe?g|gif|webp)$/i.test(s);
 function safeHttps(raw:string){try{const u=new URL(raw);return u.protocol==="https:"&&!u.username&&!u.password?u.href:null;}catch{return null;}}
 function ExternalLink({url,children}:{url:string;children:ReactNode}){
@@ -134,18 +133,18 @@ function Tickets({visible,onBusy}:{visible:boolean;onBusy:(v:boolean)=>void}){
 
       <div className="card order-list ticket-list">{filteredTickets?.length===0&&<p className="empty-state muted">{t(tickets?.length===0?"暂无工单":"暂无记录")}</p>}{filteredTickets?.map(t=><button className="order-row history-row ticket-history-row" aria-pressed={selected===t.id} disabled={busy} key={t.id} onClick={()=>{setSelected(t.id);setShowTicket(true);setCreating(false);setClosing(false);setReply("");setReplyImages([]);}}><span><strong>{t.subject}</strong><small>#{t.id} · {date(t.updated_at)}</small></span><span className={"status-chip "+(t.level===2?"warning":"neutral")}>{levelName(t.level)}</span><span className={"status-chip "+(t.status===1?"neutral":t.reply_status===1?"success":"warning")}>{ticketStatus(t)}</span><Icon name="chevron" size={15}/></button>)}</div>
     </section>
-    {visible&&(creating||showTicket)&&<Modal title={t(creating?"新建工单":"工单会话")} busy={busy} error={error} notice={notice} onClose={()=>{setCreating(false);setShowTicket(false);setClosing(false)}}><div className="support-column">
+    {visible&&(creating||showTicket)&&<Modal variant={creating?"ticket-create":"ticket-chat"} title={t(creating?"新建工单":"工单会话")} busy={busy} error={error} notice={notice} onClose={()=>{setCreating(false);setShowTicket(false);setClosing(false)}}><div className="support-column">
       {creating?<><label>{t("标题 *")}<input maxLength={255} required value={subject} disabled={busy} onChange={e=>setSubject(e.target.value)}/></label>
-        <label>{t("优先级")}<select value={priority} onChange={e=>setPriority(Number(e.target.value))} disabled={busy}>{[0,1,2].map(i=><option key={i} value={i}>{levelName(i)}</option>)}</select></label>
+        <div className="form-field"><span>{t("优先级")}</span><Segmented label={t("优先级")} options={[0,1,2].map(i=>({value:String(i),label:levelName(i)}))} value={String(priority)} onChange={v=>setPriority(Number(v))} disabled={busy}/></div>
         <label>{t("内容 *")}<textarea required rows={5} value={body} disabled={busy} onChange={e=>setBody(e.target.value)}/></label>
         <AttachmentsEditor enabled={enabled} images={images} setImages={setImages} busy={busy} upload={file=>upload(file,"new")}/>
-        <div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setCreating(false)}>{t("返回")}</button><button disabled={busy||!subject.trim()||!body.trim()||hasOpen||(images.length>0&&!enabled)} onClick={()=>void run(async()=>{try{await invoke("create_ticket",{subject,level:priority,message:body,images});setSubject("");setBody("");setImages([]);setCreating(false);setNotice(t("工单已创建"));const rows=await invoke<Ticket[]>("tickets");const newest=[...rows].filter(t=>t.status===0).sort((a,b)=>b.updated_at-a.updated_at)[0];if(newest){setShowTicket(true);setSelected(newest.id);setDetail(await invoke<Ticket>("ticket_detail",{id:newest.id}));}}finally{await load();}})}>{t("提交工单")}</button></div>
-      </>:active?<><div className="section-head"><h2>{active.subject}</h2><span>{ticketStatus(active)}</span></div><p className="muted">#{active.id} · {levelName(active.level)}</p>
+        <div className="ticket-submit"><button disabled={busy||!subject.trim()||!body.trim()||hasOpen||(images.length>0&&!enabled)} onClick={()=>void run(async()=>{try{await invoke("create_ticket",{subject,level:priority,message:body,images});setSubject("");setBody("");setImages([]);setCreating(false);setNotice(t("工单已创建"));const rows=await invoke<Ticket[]>("tickets");const newest=[...rows].filter(t=>t.status===0).sort((a,b)=>b.updated_at-a.updated_at)[0];if(newest){setShowTicket(true);setSelected(newest.id);setDetail(await invoke<Ticket>("ticket_detail",{id:newest.id}));}}finally{await load();}})}>{t("提交工单")}</button></div>
+      </>:active?<><div className="ticket-detail-head"><div><h2>{active.subject}</h2><p className="muted">#{active.id} · {levelName(active.level)}</p></div><div className="ticket-detail-actions"><span className={"status-chip "+(active.status===1?"neutral":"warning")}>{ticketStatus(active)}</span>{active.status===0&&(closing?<div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setClosing(false)}>{t("返回")}</button><button disabled={busy} onClick={()=>void run(async()=>{try{await invoke("close_ticket",{id:active.id});setClosing(false);setNotice(t("工单已关闭"));}finally{await refreshDetail(active.id);}})}>{t("确认关闭")}</button></div>:<button className="secondary" disabled={busy} onClick={()=>setClosing(true)}>{t("关闭工单")}</button>)}</div></div>
         <div className="ticket-thread">{active.message?.map(m=><article key={m.id} className={"ticket-message"+(m.is_me?" mine":"")}><small>{m.is_me?t("我"):t("客服")} · {new Date(m.created_at*1000).toLocaleString(currentLocale())}</small><div className="ticket-bubble"><div className="plain-content">{m.message}</div><div className="attachments">{Array.from(new Set([...m.images,...m.linked_images])).map(path=><Attachment key={path} path={path}/>)}</div></div></article>)}</div>
-        {active.status===0&&<><label>{t("回复内容")}<textarea rows={3} value={reply} disabled={busy} onChange={e=>setReply(e.target.value)}/></label>
-        <AttachmentsEditor enabled={enabled} images={replyImages} setImages={setReplyImages} busy={busy} upload={file=>upload(file,"reply")}/>
-        <button disabled={busy||!reply.trim()||(replyImages.length>0&&!enabled)} onClick={()=>void run(async()=>{try{await invoke("reply_ticket",{id:active.id,message:reply,images:replyImages});setReply("");setReplyImages([]);setNotice(t("回复已发送"));}finally{await refreshDetail(active.id);}})}>{t("发送回复")}</button>
-        {closing?<div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setClosing(false)}>{t("返回")}</button><button disabled={busy} onClick={()=>void run(async()=>{try{await invoke("close_ticket",{id:active.id});setClosing(false);setNotice(t("工单已关闭"));}finally{await refreshDetail(active.id);}})}>{t("确认关闭")}</button></div>:<button className="secondary" disabled={busy} onClick={()=>setClosing(true)}>{t("关闭工单")}</button>}</>}
+        {active.status===0&&<><div className="ticket-compose"><label className="form-field"><textarea aria-label={t("回复内容")} placeholder={t("回复内容")} rows={2} value={reply} disabled={busy} onChange={e=>setReply(e.target.value)}/></label>
+
+        <button disabled={busy||!reply.trim()||(replyImages.length>0&&!enabled)} onClick={()=>void run(async()=>{try{await invoke("reply_ticket",{id:active.id,message:reply,images:replyImages});setReply("");setReplyImages([]);setNotice(t("回复已发送"));}finally{await refreshDetail(active.id);}})}>{t("发送回复")}</button></div>        <AttachmentsEditor enabled={enabled} images={replyImages} setImages={setReplyImages} busy={busy} upload={file=>upload(file,"reply")}/>
+</>}
       </>:<div role="status">{selected===null?t("选择工单，或创建新工单"):t("正在读取会话…")}</div>}
     </div></Modal>}
   </section>;
@@ -158,20 +157,8 @@ function Notices({visible}:{visible:boolean}){
     {data?.data.map(n=><article className="notice-article" key={n.id}><NoticeContent notice={n}/></article>)}
     {data&&data.total>5&&<div className="button-row"><button className="secondary" disabled={page<=1||loading} onClick={()=>setPage(p=>p-1)}>{t("上一页")}</button><button className="secondary" disabled={page*5>=data.total||loading} onClick={()=>setPage(p=>p+1)}>{t("下一页")}</button></div>}</section>;
 }
-function KnowledgeBase({visible}:{visible:boolean}){
-  const language=useLocale();
-  const [query,setQuery]=useState(""),[keyword,setKeyword]=useState(""),[revision,setRevision]=useState(0),[data,setData]=useState<Record<string,Knowledge[]>|null>(null);
-  const [selected,setSelected]=useState<number|null>(null),[article,setArticle]=useState<Knowledge|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState("");
-  useEffect(()=>{if(!visible)return;let live=true;setLoading(true);setError("");invoke<Record<string,Knowledge[]>>("knowledge",{keyword,language}).then(r=>{if(live){setData(r);setSelected(old=>old&&Object.values(r).flat().some(k=>k.id===old)?old:Object.values(r).flat()[0]?.id??null);}}).catch(e=>{if(live)setError(String(e))}).finally(()=>{if(live)setLoading(false)});return()=>{live=false};},[visible,keyword,revision,language]);
-  useEffect(()=>{setSelected(null);setArticle(null);setData(null);},[language]);
-  useEffect(()=>{if(!visible||selected===null)return;let live=true;setArticle(null);invoke<Knowledge>("knowledge_detail",{id:selected}).then(r=>{if(live)setArticle(r)}).catch(e=>{if(live)setError(String(e))});return()=>{live=false};},[visible,selected,revision]);
-  return <section className="support-grid" hidden={!visible}><section className="card support-column"><h2>{t("使用帮助")}</h2><form onSubmit={e=>{e.preventDefault();setKeyword(query);setRevision(r=>r+1);}}><div className="auth-code-row"><input value={query} onChange={e=>setQuery(e.target.value)} aria-label={t("搜索文档")} placeholder={t("搜索文档")}/><button type="submit" className="secondary compact" disabled={loading}>{t("搜索")}</button></div></form>
-  {error&&<p role="alert" className="inline-error">{t(error)}</p>}{loading&&!data&&<p role="status">{t("正在读取…")}</p>}{data&&Object.keys(data).length===0&&<p>{t("暂无文档")}</p>}
-  {data&&Object.entries(data).map(([category,items])=><div className="support-column" key={category}><h3>{category}</h3>{items.map(k=><button key={k.id} className="secondary" aria-pressed={selected===k.id} onClick={()=>{setError("");setSelected(k.id);}}>{k.title}</button>)}</div>)}</section>
-  <section className="card support-column">{article?.id===selected?<><h2>{article.title}</h2><RichText content={article.body??""}/></>:<p>{selected===null?t("选择文档"):t("正在读取文档…")}</p>}</section></section>;
-}
 export function SupportPanel({visible,onBusy,onBack}:{visible:boolean;onBusy:(v:boolean)=>void;onBack:()=>void}){
-  const [tab,setTab]=useState<"tickets"|"notices"|"knowledge">("tickets");
-  return <section hidden={!visible} className="commerce-view"><PageHeader onBack={onBack} title={t("帮助与工单")}><Segmented label={t("支持导航")} options={[{value:"tickets",label:t("工单")},{value:"notices",label:t("公告")},{value:"knowledge",label:t("使用帮助")}]} value={tab} onChange={setTab}/></PageHeader>
-    <Tickets visible={visible&&tab==="tickets"} onBusy={onBusy}/><Notices visible={visible&&tab==="notices"}/><KnowledgeBase visible={visible&&tab==="knowledge"}/></section>;
+  const [tab,setTab]=useState<"tickets"|"notices">("tickets");
+  return <section hidden={!visible} className="commerce-view"><PageHeader onBack={onBack} title={t("工单")}><Segmented label={t("支持导航")} options={[{value:"tickets",label:t("工单")},{value:"notices",label:t("公告")}]} value={tab} onChange={setTab}/></PageHeader>
+    <Tickets visible={visible&&tab==="tickets"} onBusy={onBusy}/><Notices visible={visible&&tab==="notices"}/></section>;
 }

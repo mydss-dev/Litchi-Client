@@ -2038,5 +2038,49 @@
   "复制链接": [
     "Copy link",
     "複製連結"
+  ],
+  "购买套餐": [
+    "Purchase plan",
+    "購買套餐"
+  ],
+  "选择付款周期": [
+    "Choose billing period",
+    "選擇付款週期"
+  ],
+  "订单摘要": [
+    "Order summary",
+    "訂單摘要"
+  ],
+  "付款周期": [
+    "Billing period",
+    "付款週期"
+  ],
+  "原价": [
+    "Original price",
+    "原價"
+  ],
+  "完成支付": [
+    "Complete payment",
+    "完成付款"
+  ],
+  "需支付": [
+    "Amount due",
+    "需付款"
+  ],
+  "优惠": [
+    "Discount",
+    "優惠"
+  ],
+  "快捷金额": [
+    "Quick amount",
+    "快捷金額"
+  ],
+  "绑定命令": [
+    "Binding command",
+    "綁定命令"
+  ],
+  "提现工单已提交，请在工单查看": [
+    "Withdrawal ticket submitted; see Tickets",
+    "提現工單已提交，請在工單查看"
   ]
 }

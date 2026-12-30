@@ -4,6 +4,7 @@ using a disposable Windows Chromium browser with strictly synthetic IPC data.
 """
 import os
 import re
+import json
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -13,6 +14,7 @@ from playwright.sync_api import sync_playwright, expect
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "qa" / "visual-output"
 OUT.mkdir(exist_ok=True)
+ARTBOARD=json.loads((ROOT/"qa"/"ardot_layout_contract.json").read_text(encoding="utf-8"))
 SCRIPT = r"""
 (() => {
  let prefs={network_mode:"system",proxy_mode:"rule",dns_mode:"system",kill_switch:true,theme:"system",language:"zh_CN",silent_start:false,auto_update:true};
@@ -47,7 +49,7 @@ SCRIPT = r"""
     case "tickets":return [];
     case "ticket_image_enabled":return true;
     case "notices":return {data:[],total:0};
-    case "knowledge":return {};
+    case "knowledge":case "knowledge_detail":throw Error("Knowledge base must not be called from desktop UI");
     case "invite_info":return {codes:[],stat:[0,0,0,0,0]};
     case "invite_link":return "https://example.invalid/register?code="+encodeURIComponent(args.code);
     case "invite_config":return {currency:"CNY",currency_symbol:"¥",withdraw_close:1,withdraw_methods:[]};
@@ -128,7 +130,7 @@ def main():
                 expect(page.get_by_role("heading",name="节点",exact=True)).to_be_visible()
                 expect(page.get_by_role("combobox",name="筛选协议")).to_be_visible()
                 expect(page.get_by_role("combobox",name="延迟")).to_be_visible()
-                assert page.locator(".nodes-view .page-header").evaluate("(e)=>getComputedStyle(e).minHeight")=="44px"
+                assert page.locator(".nodes-view .page-header").evaluate("(e)=>getComputedStyle(e).minHeight")=="32px"
                 assert page.locator(".nodes-view .tool-button").first.evaluate("(e)=>getComputedStyle(e).height")=="32px"
                 page.get_by_role("button",name="批量测速",exact=True).click()
                 expect(page.get_by_role("checkbox",name="日本 01",exact=True)).to_be_visible()
@@ -139,9 +141,9 @@ def main():
                 page.get_by_role("dialog",name="礼品卡兑换").get_by_role("button",name="关闭",exact=True).click()
                 page.get_by_role("button",name="套餐",exact=True).click()
                 page.get_by_role("button",name="选择套餐",exact=True).click()
-                expect(page.get_by_role("dialog",name="确认订单")).to_be_visible()
-                page.get_by_role("dialog",name="确认订单").get_by_role("button",name="关闭").click()
-                expect(page.get_by_role("dialog",name="确认订单")).not_to_be_visible()
+                expect(page.get_by_role("dialog",name="购买套餐")).to_be_visible()
+                page.get_by_role("dialog",name="购买套餐").get_by_role("button",name="关闭").click()
+                expect(page.get_by_role("dialog",name="购买套餐")).not_to_be_visible()
                 page.get_by_role("button",name="连接",exact=True).click()
                 page.get_by_role("button",name="设置",exact=True).click()
                 page.get_by_text("核心版本",exact=True).wait_for()
@@ -182,8 +184,7 @@ def main():
                 page.get_by_role("dialog",name="新建工单").get_by_role("button",name="关闭",exact=True).click()
                 page.get_by_role("button",name="公告",exact=True).click()
                 geometry(page,f"notices {w}")
-                page.get_by_role("button",name="使用帮助",exact=True).click()
-                geometry(page,f"knowledge {w}")
+                expect(page.get_by_role("button",name="使用帮助",exact=True)).to_have_count(0)
                 page.get_by_role("button",name="设置",exact=True).click()
                 page.get_by_role("button",name="浅色",exact=True).click()
                 page.wait_for_function("document.documentElement.dataset.theme === 'light'")
@@ -257,6 +258,57 @@ def main():
                     expect(page.locator(".ticket-history-row")).to_have_count(3)
                 geometry(page,filename)
                 page.screenshot(path=str(OUT/f"artboard-{filename}.png"))
+            page.close()
+            # MCP design contract: purchase, payment and order detail are separate
+            # rendered dialogs. Synthetic IPC checks UI routing and exact amounts;
+            # real Rust-Xboard and Windows jobs separately validate the backend.
+            flow=SCRIPT.replace('const now=Math.floor(Date.now()/1000);','const now=Math.floor(Date.now()/1000);let created=null;window.__flowCalls=[];')
+            flow=flow.replace('case "orders":return [{trade_no:"QA-ORDER-001",plan_id:1,plan:{name:"标准套餐"},period:"month_price",status:3,total_amount:1500,handling_amount:0,balance_amount:0,discount_amount:0,surplus_amount:0,surplus_credit:0,created_at:now,paid_at:now}];','case "orders":return created?[created]:[];')
+            flow=flow.replace('case "order_detail":return {trade_no:args.tradeNo,plan_id:1,plan:{name:"标准套餐"},period:"month_price",status:3,total_amount:1500,handling_amount:0,balance_amount:0,discount_amount:0,surplus_amount:0,surplus_credit:0,created_at:now,paid_at:now};','case "order_detail":if(!created||created.trade_no!==args.tradeNo)throw Error("unknown order");return created;')
+            flow=flow.replace('case "payment_methods":return [];','''case "payment_methods":return [{id:7,name:"QA Pay",handling_fee_fixed:25,handling_fee_percent:0},{id:8,name:"QA Other",handling_fee_fixed:0,handling_fee_percent:0}];
+    case "check_coupon":window.__flowCalls.push({cmd,args});return {name:"QA discount",type:1,value:100};
+    case "create_order":window.__flowCalls.push({cmd,args});created={trade_no:"QA-FLOW",plan_id:args.planId,plan:{name:"标准套餐"},period:args.period,status:0,total_amount:args.expectedPrice-(args.couponCode?100:0),handling_amount:0,balance_amount:0,discount_amount:args.couponCode?100:0,surplus_amount:0,surplus_credit:0,created_at:now,paid_at:null};return created.trade_no;
+    case "checkout_order":window.__flowCalls.push({cmd,args});if(args.tradeNo!==created.trade_no||args.method!==7||args.expectedPayable!==created.total_amount+25)throw Error("wrong payment quote");return {kind:"qr",value:"QA-ONLY-NOT-REAL-PAYMENT"};
+    case "cancel_order":window.__flowCalls.push({cmd,args});created={...created,status:2};return true;''')
+            page=browser.new_page(viewport={"width":960,"height":680},color_scheme="light",locale="zh-CN")
+            page.add_init_script(flow)
+            page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
+            page.goto(url,wait_until="networkidle")
+            page.get_by_role("navigation",name="主导航").get_by_role("button",name="套餐",exact=True).click()
+            page.get_by_role("button",name="选择套餐",exact=True).click()
+            purchase=page.get_by_role("dialog",name="购买套餐")
+            expect(purchase).to_be_visible()
+            assert abs(purchase.bounding_box()["width"]-ARTBOARD["purchase"]["width"])<=1
+            cols=page.locator(".purchase-layout").evaluate("(el)=>getComputedStyle(el).gridTemplateColumns")
+            assert len(cols.split())==2, cols
+            expect(purchase.get_by_role("heading",name="订单摘要")).to_be_visible()
+            purchase.get_by_role("button",name="季付",exact=False).click()
+            purchase.get_by_label("优惠券（选填）").fill("QA123456")
+            purchase.get_by_role("button",name="验证",exact=True).click()
+            expect(purchase.get_by_text("已应用",exact=True)).to_be_visible()
+            expect(purchase.locator(".purchase-total")).to_contain_text("¥38.00")
+            page.screenshot(path=str(OUT/"mcp-purchase.png"))
+            purchase.get_by_role("button",name="确认创建订单",exact=True).click()
+            payment=page.get_by_role("dialog",name="完成支付")
+            expect(payment).to_be_visible()
+            assert abs(payment.bounding_box()["width"]-ARTBOARD["payment"]["width"])<=1
+            expect(payment.get_by_role("button",name="继续支付",exact=True)).to_be_disabled()
+            payment.get_by_role("button",name="QA Pay",exact=True).click()
+            expect(payment.locator(".payment-summary")).to_contain_text("¥38.25")
+            page.screenshot(path=str(OUT/"mcp-payment.png"))
+            payment.get_by_role("button",name="继续支付",exact=True).click()
+            expect(payment.get_by_alt_text("付款二维码")).to_be_visible()
+            assert page.evaluate("window.__flowCalls.some(x=>x.cmd==='checkout_order'&&x.args.expectedPayable===3825&&x.args.method===7)")
+            payment.get_by_role("button",name="关闭",exact=True).click()
+            page.locator(".order-card").get_by_role("button",name="取消订单",exact=True).click()
+            detail=page.get_by_role("dialog",name="订单详情")
+            expect(detail).to_be_visible()
+            assert abs(detail.bounding_box()["width"]-ARTBOARD["order"]["width"])<=1
+            expect(detail.get_by_role("button",name="确认取消订单",exact=True)).to_be_visible()
+            assert not page.evaluate("window.__flowCalls.some(x=>x.cmd==='cancel_order')")
+            detail.get_by_role("button",name="确认取消订单",exact=True).click()
+            expect(detail.get_by_text("已取消",exact=True)).to_be_visible()
+            assert page.evaluate("window.__flowCalls.filter(x=>x.cmd==='cancel_order').length===1")
             page.close()
             # The actual approved F artboard includes an unpaid-order bar.
             # This is a synthetic screenshot fixture, not a live payment.

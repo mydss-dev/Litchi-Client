@@ -26,10 +26,10 @@ export function ServiceRow({icon,label,onClick,disabled=false,exit=false}:{icon:
 export function Segmented<T extends string>({options,value,onChange,disabled=false,label}:{options:readonly {value:T;label:string;disabled?:boolean;title?:string}[];value:T;onChange:(v:T)=>void;disabled?:boolean;label:string}){
  return <div className="segmented" role="group" aria-label={label}>{options.map(o=><button type="button" key={o.value} aria-pressed={value===o.value} disabled={disabled||o.disabled} title={o.title} onClick={()=>onChange(o.value)}>{o.label}</button>)}</div>
 }
-export function Modal({title,children,busy=false,onClose,error,notice}:{title:string;children:ReactNode;busy?:boolean;onClose:()=>void;error?:string;notice?:string}){
+export function Modal({title,children,busy=false,onClose,error,notice,variant="standard"}:{title:string;children:ReactNode;busy?:boolean;onClose:()=>void;error?:string;notice?:string;variant?:"standard"|"purchase"|"payment"|"order"|"ticket-create"|"ticket-chat"|"gift"|"preferences"|"password"|"recharge"|"withdraw"|"transfer"}){
  const ref=useRef<HTMLDialogElement>(null);
  useEffect(()=>{const d=ref.current;if(d&&!d.open)d.showModal();return()=>{if(d?.open)d.close()}},[]);
- return <dialog ref={ref} className="ui-modal" aria-label={title} onCancel={e=>{e.preventDefault();if(!busy)onClose()}} onClick={e=>{if(e.target===e.currentTarget&&!busy)onClose()}}>
+ return <dialog ref={ref} className={"ui-modal modal-"+variant} aria-label={title} onCancel={e=>{e.preventDefault();if(!busy)onClose()}} onClick={e=>{if(e.target===e.currentTarget&&!busy)onClose()}}>
  <div className="modal-heading"><h2>{title}</h2><button type="button" className="icon-button" disabled={busy} onClick={onClose} aria-label={t("关闭")}><Icon name="close"/></button></div><div className="modal-body">{error&&<p role="alert" className="inline-error">{t(error)}</p>}{notice&&<p role="status" className="commerce-notice">{t(notice)}</p>}{children}</div>
  </dialog>
 }
