@@ -42,11 +42,14 @@ jobs:
         shell: pwsh
         working-directory: desktop/native
         run: |
-          cargo test --locked --lib real_tun_and_wfp_traffic -- --ignored --nocapture --test-threads=1
-          if ($LASTEXITCODE -ne 0) { throw 'Elevated regression failed' }
-          $test = @(Get-ChildItem target/debug/deps -Filter 'litchi_native-*.exe')
-          if ($test.Count -ne 1) { throw 'Fixture binary ambiguous' }
-          "LITCHI_STANDARD_TEST_EXE=$($test[0].FullName)" >> $env:GITHUB_ENV
+          # Resolve the actual executable from Cargo's compiler-artifact message.
+          $messages = @(cargo test --locked --lib real_tun_and_wfp_traffic --no-run --message-format=json)
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture compilation failed' }
+          $test = @($messages | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.reason -eq 'compiler-artifact' -and $_.profile.test -and $_.target.name -eq 'litchi_native' -and $_.executable } | ForEach-Object { $_.executable })
+          if ($test.Count -ne 1 -or !(Test-Path -LiteralPath $test[0])) { throw 'Fixture binary missing or ambiguous' }
+          & $test[0] real_tun_and_wfp_traffic --ignored --nocapture --test-threads=1
+          if ($LASTEXITCODE -ne 0) { throw 'Elevated WFP acceptance failed' }
+          "LITCHI_STANDARD_TEST_EXE=$($test[0])" >> $env:GITHUB_ENV
       - name: Actual standard-user regression
         shell: pwsh
         run: ./desktop/qa/wfp_standard_fixture.ps1

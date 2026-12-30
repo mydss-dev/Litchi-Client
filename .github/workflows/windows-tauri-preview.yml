@@ -185,13 +185,14 @@ jobs:
         run: |
           rustup toolchain install 1.101.0 --profile minimal
           rustup default 1.101.0
-          cargo test --locked --lib real_tun_and_wfp_traffic -- --ignored --nocapture --test-threads=1
+          # Resolve the actual executable from Cargo's compiler-artifact message.
+          $messages = @(cargo test --locked --lib real_tun_and_wfp_traffic --no-run --message-format=json)
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture compilation failed' }
+          $test = @($messages | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.reason -eq 'compiler-artifact' -and $_.profile.test -and $_.target.name -eq 'litchi_native' -and $_.executable } | ForEach-Object { $_.executable })
+          if ($test.Count -ne 1 -or !(Test-Path -LiteralPath $test[0])) { throw 'Fixture binary missing or ambiguous' }
+          & $test[0] real_tun_and_wfp_traffic --ignored --nocapture --test-threads=1
           if ($LASTEXITCODE -ne 0) { throw 'Elevated WFP acceptance failed' }
-          # Run exact same test binary as a standard user, with only the service
-          # installed by the elevated fixture setup.
-          $test = @(Get-ChildItem target/debug/deps -Filter 'litchi_native-*.exe')
-          if ($test.Count -ne 1) { throw 'Standard user fixture binary ambiguous' }
-          "LITCHI_STANDARD_TEST_EXE=$($test[0].FullName)" >> $env:GITHUB_ENV
+          "LITCHI_STANDARD_TEST_EXE=$($test[0])" >> $env:GITHUB_ENV
       - name: Real standard user TUN and WFP
         shell: pwsh
         timeout-minutes: 6

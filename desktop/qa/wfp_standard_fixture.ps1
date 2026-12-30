@@ -35,7 +35,8 @@ $env:GITHUB_ACTIONS='true'
 $env:LITCHI_TEST_TUN_CORE='__CORE__'
 $env:LITCHI_STANDARD_TUN_PORT='__PORT__'
 $env:LITCHI_STANDARD_TUN_TOKEN='__TOKEN__'
-& '__ROOT__\fixture.exe' real_tun_and_wfp_traffic --ignored --nocapture --test-threads=1 *> '__ROOT__\result.log'
+'Standard Windows user confirmed (not Administrator)' | Set-Content -LiteralPath '__ROOT__\result.log'
+& '__ROOT__\fixture.exe' real_tun_and_wfp_traffic --ignored --nocapture --test-threads=1 *>> '__ROOT__\result.log'
 $LASTEXITCODE | Set-Content -LiteralPath '__ROOT__\exit.txt'
 '@
     $script.Replace('__ROOT__',$root).Replace('__CORE__',$exe).Replace('__PORT__',"$port").Replace('__TOKEN__',$token) | Set-Content -LiteralPath (Join-Path $root 'test.ps1')
