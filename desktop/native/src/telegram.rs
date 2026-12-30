@@ -1,6 +1,6 @@
 //! Existing XBoard Telegram notification binding. Only a bound boolean
 //! and verified bot username cross IPC; the subscription credential does not.
-use crate::{panel::Panel, panel::https};
+use crate::panel::{Panel, classify_panel_auth_error, https};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -55,6 +55,7 @@ impl Panel {
         let bound = self.telegram_bound()?;
         let (bot_username, bot_error) = match self.telegram_bot_username() {
             Ok(name) => (Some(name), None),
+            Err(error) if classify_panel_auth_error(&error).is_some() => return Err(error),
             Err(error) => (None, Some(error)),
         };
         Ok(TelegramStatus {

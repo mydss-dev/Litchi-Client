@@ -24,7 +24,8 @@ DWORD AddFilter(HANDLE engine,
                 FWP_ACTION_TYPE action,
                 UINT8 weight,
                 FWPM_FILTER_CONDITION0* conditions,
-                UINT32 condition_count) {
+                UINT32 condition_count,
+                std::vector<UINT64>& ids) {
   FWPM_FILTER0 filter{};
   filter.displayData.name = const_cast<wchar_t*>(name);
   filter.layerKey = layer;
@@ -34,20 +35,24 @@ DWORD AddFilter(HANDLE engine,
   filter.weight.uint8 = weight;
   filter.filterCondition = conditions;
   filter.numFilterConditions = condition_count;
-  return FwpmFilterAdd0(engine, &filter, nullptr, nullptr);
+  UINT64 id = 0;
+  DWORD result = FwpmFilterAdd0(engine, &filter, nullptr, &id);
+  if (result == ERROR_SUCCESS) ids.push_back(id);
+  return result;
 }
 
 DWORD AddLayerFilters(HANDLE engine,
                       const GUID& layer,
                       FWP_BYTE_BLOB* core_app_id,
-                      UINT64 interface_luid) {
+                      UINT64 interface_luid,
+                      std::vector<UINT64>& ids) {
   FWPM_FILTER_CONDITION0 core_condition{};
   core_condition.fieldKey = FWPM_CONDITION_ALE_APP_ID;
   core_condition.matchType = FWP_MATCH_EQUAL;
   core_condition.conditionValue.type = FWP_BYTE_BLOB_TYPE;
   core_condition.conditionValue.byteBlob = core_app_id;
   DWORD result = AddFilter(engine, layer, L"Litchi permit isolated core",
-                           FWP_ACTION_PERMIT, 15, &core_condition, 1);
+                           FWP_ACTION_PERMIT, 15, &core_condition, 1, ids);
   if (result != ERROR_SUCCESS) {
     return result;
   }
@@ -58,7 +63,7 @@ DWORD AddLayerFilters(HANDLE engine,
   interface_condition.conditionValue.type = FWP_UINT64;
   interface_condition.conditionValue.uint64 = &interface_luid;
   result = AddFilter(engine, layer, L"Litchi permit TUN interface",
-                     FWP_ACTION_PERMIT, 14, &interface_condition, 1);
+                     FWP_ACTION_PERMIT, 14, &interface_condition, 1, ids);
   if (result != ERROR_SUCCESS) {
     return result;
   }
@@ -69,13 +74,13 @@ DWORD AddLayerFilters(HANDLE engine,
   loopback_condition.conditionValue.type = FWP_UINT32;
   loopback_condition.conditionValue.uint32 = FWP_CONDITION_FLAG_IS_LOOPBACK;
   result = AddFilter(engine, layer, L"Litchi permit loopback",
-                     FWP_ACTION_PERMIT, 13, &loopback_condition, 1);
+                     FWP_ACTION_PERMIT, 13, &loopback_condition, 1, ids);
   if (result != ERROR_SUCCESS) {
     return result;
   }
 
   return AddFilter(engine, layer, L"Litchi block non-TUN outbound",
-                   FWP_ACTION_BLOCK, 0, nullptr, 0);
+                   FWP_ACTION_BLOCK, 0, nullptr, 0, ids);
 }
 
 }  // namespace
@@ -90,7 +95,10 @@ bool WfpKillSwitch::Engage(const std::wstring& core_path,
   if (IsEngaged()) {
     // A recreated Wintun adapter receives a new LUID. Rebuild the dynamic
     // session so the permit rule always targets the current TUN instance.
-    Disengage();
+    if (!TryDisengage()) {
+      if (error) *error = "previous WFP session could not be closed";
+      return false;
+    }
   }
   if (core_path.empty() || interface_alias.empty()) {
     if (error) {
@@ -150,11 +158,11 @@ bool WfpKillSwitch::Engage(const std::wstring& core_path,
 
   if (result == ERROR_SUCCESS) {
     result = AddLayerFilters(engine_, FWPM_LAYER_ALE_AUTH_CONNECT_V4,
-                             core_app_id, interface_luid.Value);
+                             core_app_id, interface_luid.Value, filters_);
   }
   if (result == ERROR_SUCCESS) {
     result = AddLayerFilters(engine_, FWPM_LAYER_ALE_AUTH_CONNECT_V6,
-                             core_app_id, interface_luid.Value);
+                             core_app_id, interface_luid.Value, filters_);
   }
 
   if (result == ERROR_SUCCESS) {
@@ -177,9 +185,29 @@ bool WfpKillSwitch::Engage(const std::wstring& core_path,
   return true;
 }
 
+bool WfpKillSwitch::IsHealthy() const {
+  if (!engine_ || filters_.size() != 8) return false;
+  for (UINT64 id : filters_) {
+    FWPM_FILTER0* filter = nullptr;
+    DWORD result = FwpmFilterGetById0(engine_, id, &filter);
+    bool found = result == ERROR_SUCCESS && filter &&
+                 IsEqualGUID(filter->subLayerKey, kLitchiSublayer);
+    if (filter) FwpmFreeMemory0(reinterpret_cast<void**>(&filter));
+    if (!found) return false;
+  }
+  return true;
+}
+
 void WfpKillSwitch::Disengage() {
+  // Preserve the existing Flutter runner API; Rust uses the confirmed result.
+  (void)TryDisengage();
+}
+
+bool WfpKillSwitch::TryDisengage() {
   if (engine_ != nullptr) {
-    FwpmEngineClose0(engine_);
+    if (FwpmEngineClose0(engine_) != ERROR_SUCCESS) return false;
     engine_ = nullptr;
   }
+  filters_.clear();
+  return true;
 }

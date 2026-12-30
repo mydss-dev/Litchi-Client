@@ -2116,5 +2116,17 @@
   "意大利": ["Italy", "義大利"],
   "新西兰": ["New Zealand", "紐西蘭"],
   "南非": ["South Africa", "南非"],
-  "阿联酋": ["United Arab Emirates", "阿聯酋"]
+  "阿联酋": ["United Arab Emirates", "阿聯酋"],
+  "登录会话已失效，请重新登录": ["Your session has expired. Sign in again.", "登入工作階段已失效，請重新登入"],
+  "账号已被封禁，请联系管理员": ["Your account has been suspended. Contact the administrator.", "帳號已遭封禁，請聯絡管理員"],
+  "图片上传设置读取失败": ["Could not read image upload settings", "無法讀取圖片上傳設定"],
+  "订阅权益已变化，断开后刷新节点": ["Subscription changed. Nodes will refresh after disconnecting.", "訂閱權益已變更，中斷連線後重新整理節點"],
+  "节点同步失败，请重试": ["Node synchronization failed. Retry.", "節點同步失敗，請重試"],
+  "正在同步订阅节点…": ["Refreshing subscription nodes…", "正在同步訂閱節點…"],
+  "出口检测中": ["Checking exit connection…", "正在檢測出口…"],
+  "出口检测失败": ["Exit check failed", "出口檢測失敗"],
+  "断网保护未确认": ["Kill switch not verified", "網路保護未確認"],
+  "当前订阅不可用，请检查套餐及剩余流量": ["Subscription unavailable. Check your plan and remaining data.", "目前訂閱無法使用，請檢查方案與剩餘流量"],
+  "登录会话已结束，请重新登录": ["Session ended. Sign in again.", "登入工作階段已結束，請重新登入"],
+  "会话已切换，请重新核对操作结果": ["Session changed. Verify the result again.", "工作階段已切換，請重新確認操作結果"]
 }

@@ -5,7 +5,7 @@ use litchi_native::{
     core::{DelayResult, RunningCore},
     credentials,
     exit_info::{self, ExitInfo},
-    panel::{AccountSummary, Catalog, GuestConfig, Panel},
+    panel::{AccountSummary, Catalog, GuestConfig, Panel, PanelFeatures, PanelAuthFailure, classify_panel_auth_error},
     profile::{DnsMode, Node, ProxyMode},
     settings::{LanguagePreference, NetworkMode, Preferences, ThemeMode},
     startup::{self, StartupState},
@@ -25,7 +25,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
@@ -142,9 +142,15 @@ struct TrayPresentation {
 struct Session {
     _lease: TcpListener,
     closing: bool,
+    preparing_tun: bool,
+    preparation_cancelled: bool,
+    installing_update: bool,
+    panel_ops: usize,
     dir: PathBuf,
     exe: PathBuf,
     panel: Option<Panel>,
+    session_invalid: Option<String>,
+    entitlement_available: Option<bool>,
     guest_panel: Option<Panel>,
     nodes: Vec<Node>,
     pending_selection: Option<usize>,
@@ -166,9 +172,13 @@ struct Session {
     dns_tick: u8,
     issue: Option<String>,
     missed: u8,
+    protection_confirmed: bool,
+    exit_revision: u64,
+    exit_verification: Option<(ExitProbePath, Result<(), String>)>,
 }
 #[derive(Serialize)]
 struct LoginResult {
+    features: PanelFeatures,
     requires_two_factor: bool,
     nodes: Vec<Node>,
     node_error: Option<String>,
@@ -176,7 +186,13 @@ struct LoginResult {
 }
 #[derive(Serialize)]
 struct Status {
+    session_invalid: Option<String>,
     connected: bool,
+    preparing_tun: bool,
+    installing_update: bool,
+    protection_confirmed: bool,
+    exit_verified: Option<bool>,
+    exit_probe_error: Option<String>,
     selection: Option<usize>,
     auto_node: Option<usize>,
     preferences: Preferences,
@@ -192,12 +208,52 @@ struct Status {
     mixed_port: Option<u16>,
     message: Option<String>,
 }
+#[derive(Serialize)]
+struct NodeRefreshResult {
+    nodes: Vec<Node>,
+    node_error: Option<String>,
+}
+fn has_entitlement(account: &AccountSummary, now: i64) -> bool {
+    !account.banned
+        && account.plan_id.is_some()
+        && account.quota_bytes > 0
+        && account.uploaded_bytes.saturating_add(account.downloaded_bytes) < account.quota_bytes
+        && account.expired_at.is_none_or(|at| at > now)
+}
+fn now_seconds() -> Result<i64, String> {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64)
+        .map_err(|_| "设备时间无效".into())
+}
 impl Session {
+    fn matches_panel(&self, panel: &Panel) -> bool {
+        self.panel.as_ref().is_some_and(|current| current.same_session(panel))
+    }
+    fn invalidate_authenticated(&mut self, reason: PanelAuthFailure) {
+        // Detach credentials before any cleanup so no concurrent request or
+        // reconnection can reuse the invalidated account. Never hide cleanup
+        // failures: the signed-out UI retains a safe explicit cleanup action.
+        self.panel = None;
+        self.guest_panel = None;
+        self.entitlement_available = Some(false);
+        self.session_invalid = Some(reason.message().into());
+        let cleanup = self.disconnect();
+        self.replace_nodes(vec![]);
+        if let Err(error) = credentials::clear_session(&self.dir) {
+            self.session_invalid = Some(format!("{}；{error}", reason.message()));
+        }
+        if let Err(error) = cleanup {
+            self.issue = Some(format!("登录会话已结束，连接清理未完成：{error}"));
+        }
+    }
+    fn begin_authenticated(&mut self) {
+        self.session_invalid = None;
+        self.entitlement_available = None;
+    }
     fn connection_state(&self) -> TrayConnectionState {
         TrayConnectionState::from_flags(
             self.core.is_some(),
             self.mode.is_some(),
-            self.holding,
+            self.holding && self.protection_confirmed,
             self.issue.is_some(),
         )
     }
@@ -230,6 +286,16 @@ impl Session {
         }
         Ok(())
     }
+    fn invalidate_exit(&mut self) {
+        self.exit_revision = self.exit_revision.wrapping_add(1);
+        self.exit_verification = None;
+    }
+    fn mutation_ready(&self) -> Result<(), String> {
+        if self.closing { return Err("应用正在退出".into()); }
+        if self.installing_update { return Err("正在安装更新，请稍候".into()); }
+        if self.preparing_tun { return Err("正在等待 TUN 安装确认".into()); }
+        Ok(())
+    }
     fn stop_tun(&mut self) -> Result<(), String> {
         if self.tun_may_be_active {
             self.tun.as_ref().ok_or("TUN 控制状态丢失")?.stop()?;
@@ -237,10 +303,12 @@ impl Session {
         }
         Ok(())
     }
-    fn release_wfp(&mut self) {
-        if let Some(mut guard) = self.wfp.take() {
-            guard.release();
+    fn release_wfp(&mut self) -> Result<(), String> {
+        if let Some(guard) = self.wfp.as_mut() {
+            guard.release()?;
         }
+        self.wfp = None;
+        Ok(())
     }
     fn set_wfp(&mut self, enabled: bool) -> Result<(), String> {
         if enabled && self.wfp.is_none() {
@@ -248,11 +316,24 @@ impl Session {
             guard.engage(&self.exe)?;
             self.wfp = Some(guard);
         } else if !enabled {
-            self.release_wfp();
+            self.release_wfp()?;
+        }
+        if enabled && !self.wfp.as_ref().is_some_and(WfpGuard::healthy) {
+            return Err("Windows 防泄漏规则安装后未能确认".into());
         }
         Ok(())
     }
     fn disconnect(&mut self) -> Result<(), String> {
+        self.preparation_cancelled = true;
+        self.invalidate_exit();
+        let result = self.disconnect_inner();
+        if let Err(ref error) = result {
+            self.issue = Some(format!("断开连接未完成：{error}"));
+            self.protection_confirmed = self.holding && self.holding_protected();
+        }
+        result
+    }
+    fn disconnect_inner(&mut self) -> Result<(), String> {
         if let Some(probe) = &self.node_probe {
             probe.store(true, Ordering::Relaxed);
         }
@@ -260,7 +341,7 @@ impl Session {
         // are confirmed; do not close core or guard on an uncertain stop.
         self.stop_tun()?;
         self.proxy.recover()?;
-        self.release_wfp();
+        self.release_wfp()?;
         self.blocked_listener = None;
         if let Some(core) = self.core.as_mut() {
             core.stop()?;
@@ -268,6 +349,7 @@ impl Session {
         self.core = None;
         self.mode = None;
         self.holding = false;
+        self.protection_confirmed = false;
         self.issue = None;
         self.dns = None;
         self.dns_tick = 0;
@@ -278,6 +360,7 @@ impl Session {
         Ok(())
     }
     fn reconfigure_dns(&mut self, dns: DnsMode, physical: Option<&str>) -> Result<(), String> {
+        self.invalidate_exit();
         let core = self.core.as_ref().ok_or("主核心未启动")?;
         let counters = core.counters().ok();
         self.traffic.unavailable();
@@ -297,6 +380,7 @@ impl Session {
             self.kill_switch = kill_switch;
             return Ok(());
         }
+        self.invalidate_exit();
         match mode {
             NetworkMode::System => {
                 if self.tun_may_be_active {
@@ -305,19 +389,20 @@ impl Session {
                     self.dns = None;
                 }
                 self.proxy.enable(port)?;
-                self.release_wfp();
+                self.release_wfp()?;
             }
             NetworkMode::Tun => {
                 if self.tun.is_none() {
                     self.tun = Some(TunManager::new(self.exe.clone(), &self.dir)?);
                 }
                 // Preflight/approval occur before modifying current DNS/proxy.
-                self.tun.as_mut().unwrap().prepare()?;
+                // Production commands run prepare() without the session mutex;
+                // tests exercise activate() directly with a preinstalled bridge.
                 let dns = tun::physical_dns()?;
                 self.reconfigure_dns(self.preferences.dns_mode, Some(&dns.to_string()))?;
                 self.dns = Some(dns);
                 self.tun_may_be_active = true;
-                self.tun.as_mut().unwrap().start(port)?;
+                self.tun.as_mut().unwrap().start_prepared(port)?;
                 self.set_wfp(kill_switch)?;
                 self.proxy.recover()?;
             }
@@ -327,6 +412,7 @@ impl Session {
             self.started_at = Some(Instant::now());
         }
         self.kill_switch = kill_switch;
+        self.protection_confirmed = false;
         self.issue = None;
         self.missed = 0;
         Ok(())
@@ -334,6 +420,7 @@ impl Session {
     fn dns_failure(&mut self, error: String) -> String {
         if self.kill_switch && self.mode == Some(NetworkMode::Tun) && self.wfp.is_some() {
             self.holding = true;
+            self.protection_confirmed = self.holding_protected();
             let message = format!("{error}；TUN 断网保护保持中");
             self.issue = Some(message.clone());
             return message;
@@ -347,6 +434,7 @@ impl Session {
                             if self.proxy.hold(port, addr.port()).is_ok() {
                                 self.blocked_listener = Some(listener);
                                 self.holding = true;
+                                self.protection_confirmed = true;
                                 let message = format!(
                                     "{error}；系统代理断网保护保持中（仅保护使用系统代理的应用）"
                                 );
@@ -370,8 +458,25 @@ impl Session {
             }
         }
     }
+    fn holding_protected(&self) -> bool {
+        match self.mode {
+            Some(NetworkMode::System) => self.blocked_listener.as_ref()
+                .and_then(|l| l.local_addr().ok())
+                .is_some_and(|a| self.proxy.is_owned(a.port()).unwrap_or(false)),
+            Some(NetworkMode::Tun) => self.wfp.as_ref().is_some_and(WfpGuard::healthy),
+            None => false,
+        }
+    }
     fn check(&mut self) {
-        if self.closing || self.holding {
+        if self.closing {
+            return;
+        }
+        if self.holding {
+            let protected = self.holding_protected();
+            self.protection_confirmed = protected;
+            if !protected {
+                self.issue = Some("断网保护未确认；系统代理可能已被其他程序接管或防火墙规则已改变，请检查后断开连接".into());
+            }
             return;
         }
         let Some(core) = self.core.as_ref() else {
@@ -381,7 +486,8 @@ impl Session {
         let core_healthy = core.ready();
         let layer_healthy = match self.mode {
             Some(NetworkMode::System) => self.proxy.is_owned(port).unwrap_or(false),
-            Some(NetworkMode::Tun) => self.tun.as_ref().is_some_and(TunManager::ready),
+            Some(NetworkMode::Tun) => self.tun.as_ref().is_some_and(TunManager::ready)
+                && (!self.kill_switch || self.wfp.as_ref().is_some_and(WfpGuard::healthy)),
             None => false,
         };
         if core_healthy && layer_healthy {
@@ -418,6 +524,7 @@ impl Session {
         if self.kill_switch && self.mode == Some(NetworkMode::Tun) && self.wfp.is_some() {
             // WFP remains owned until an explicit disconnect is confirmed.
             self.holding = true;
+            self.protection_confirmed = self.holding_protected();
             self.issue = Some("连接异常，TUN 断网保护保持中".into());
             return;
         }
@@ -433,6 +540,7 @@ impl Session {
                     Ok(()) => {
                         self.blocked_listener = Some(listener);
                         self.holding = true;
+                        self.protection_confirmed = true;
                         self.issue = Some(
                             "连接异常，系统代理断网保护保持中（仅保护使用系统代理的应用）".into(),
                         );
@@ -456,13 +564,49 @@ async fn blocking<T: Send + 'static>(
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut s = state.lock().map_err(|_| "应用状态损坏，请重启")?;
-        if s.closing {
-            return Err("应用正在退出".into());
-        }
+        s.mutation_ready()?;
         action(&mut s)
     })
     .await
     .map_err(|_| "本地任务执行失败")?
+}
+// UAC consent is interactive and ShellExecuteEx itself can wait on the prompt.
+// Reserve network mutation under the mutex, then release it while preparing.
+// Status/watchdog/disconnect remain responsive; a cancelled preparation can
+// install an idle service, but can never activate TUN or change DNS/proxy.
+async fn network_action<T: Send + 'static>(
+    state: Shared,
+    needs_prepare: impl FnOnce(&Session) -> bool + Send + 'static,
+    action: impl FnOnce(&mut Session) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut s = state.lock().map_err(|_| "应用状态损坏，请重启")?;
+        s.mutation_ready()?;
+        s.settings_ready()?;
+        if needs_prepare(&s) {
+            if !tun::available_for_preview(&s.exe) {
+                return Err("TUN 需要安全安装后才可用".into());
+            }
+            let mut manager = match s.tun.take() {
+                Some(manager) => manager,
+                None => TunManager::new(s.exe.clone(), &s.dir)?,
+            };
+            s.preparing_tun = true;
+            s.preparation_cancelled = false;
+            drop(s);
+            let prepared = manager.prepare();
+            s = state.lock().map_err(|_| "应用状态损坏，请重启")?;
+            s.tun = Some(manager);
+            s.preparing_tun = false;
+            if s.closing || s.preparation_cancelled {
+                return Err("TUN 操作已取消".into());
+            }
+            prepared?;
+            s.mutation_ready()?;
+            s.settings_ready()?;
+        }
+        action(&mut s)
+    }).await.map_err(|_| "本地任务执行失败")?
 }
 fn signed_panel() -> Result<Panel, String> {
     let url = option_env!("LITCHI_CONFIG_URL").unwrap_or("");
@@ -484,17 +628,35 @@ async fn restore_session(state: State<'_, Shared>) -> Result<Option<LoginResult>
             return Ok(None);
         };
         let mut candidate = signed_panel()?;
-        if !candidate.restore_session(saved)? {
-            credentials::clear_session(&s.dir)?;
-            return Err("保存的会话已失效，请重新登录".into());
+        match candidate.restore_session(saved) {
+            Ok(true) => {},
+            Ok(false) => {
+                credentials::clear_session(&s.dir)?;
+                return Err("保存的会话已失效，请重新登录".into());
+            }
+            Err(e) => {
+                if let Some(reason) = classify_panel_auth_error(&e) {
+                    s.invalidate_authenticated(reason);
+                }
+                return Err(e);
+            }
         }
         let (nodes, node_error) = match candidate.nodes() {
             Ok(nodes) => (nodes, None),
-            Err(e) => (vec![], Some(e)),
+            Err(e) => {
+                if let Some(reason) = classify_panel_auth_error(&e) {
+                    s.invalidate_authenticated(reason);
+                    return Err(e);
+                }
+                (vec![], Some(e))
+            },
         };
+        let features = candidate.features();
+        s.begin_authenticated();
         s.replace_nodes(nodes.clone());
         s.panel = Some(candidate);
         Ok(Some(LoginResult {
+            features,
             requires_two_factor: false,
             nodes,
             node_error,
@@ -548,16 +710,25 @@ async fn register_account(
         )?;
         let (nodes, node_error) = match panel.nodes() {
             Ok(nodes) => (nodes, None),
-            Err(err) => (vec![], Some(err)),
+            Err(err) => {
+                if let Some(reason) = classify_panel_auth_error(&err) {
+                    s.invalidate_authenticated(reason);
+                    return Err(err);
+                }
+                (vec![], Some(err))
+            },
         };
+        let features = panel.features();
         let session_error = panel
             .saved_session()
             .and_then(|saved| credentials::save_session(&s.dir, &saved))
             .err();
         s.guest_panel = None;
+        s.begin_authenticated();
         s.panel = Some(panel);
         s.replace_nodes(nodes.clone());
         Ok(LoginResult {
+            features,
             requires_two_factor: false,
             nodes,
             node_error,
@@ -609,7 +780,13 @@ async fn login(
         } else {
             match candidate.nodes() {
                 Ok(nodes) => (nodes, None),
-                Err(e) => (vec![], Some(e)),
+                Err(e) => {
+                    if let Some(reason) = classify_panel_auth_error(&e) {
+                        s.invalidate_authenticated(reason);
+                        return Err(e);
+                    }
+                    (vec![], Some(e))
+                },
             }
         };
         let session_error = if requires_two_factor {
@@ -620,9 +797,14 @@ async fn login(
                 .and_then(|saved| credentials::save_session(&s.dir, &saved))
                 .err()
         };
+        let features = candidate.features();
+        if !requires_two_factor {
+            s.begin_authenticated();
+        }
         s.panel = Some(candidate);
         s.replace_nodes(nodes.clone());
         Ok(LoginResult {
+            features,
             requires_two_factor,
             nodes,
             node_error,
@@ -638,14 +820,23 @@ async fn login_two_factor(state: State<'_, Shared>, code: String) -> Result<Logi
         panel.login_two_factor(&code)?;
         let (nodes, node_error) = match panel.nodes() {
             Ok(nodes) => (nodes, None),
-            Err(e) => (vec![], Some(e)),
+            Err(e) => {
+                if let Some(reason) = classify_panel_auth_error(&e) {
+                    s.invalidate_authenticated(reason);
+                    return Err(e);
+                }
+                (vec![], Some(e))
+            },
         };
+        let features = panel.features();
         let session_error = panel
             .saved_session()
             .and_then(|saved| credentials::save_session(&s.dir, &saved))
             .err();
+        s.begin_authenticated();
         s.replace_nodes(nodes.clone());
         Ok(LoginResult {
+            features,
             requires_two_factor: false,
             nodes,
             node_error,
@@ -655,20 +846,38 @@ async fn login_two_factor(state: State<'_, Shared>, code: String) -> Result<Logi
     .await
 }
 #[tauri::command]
-async fn refresh_nodes(state: State<'_, Shared>) -> Result<Vec<Node>, String> {
-    blocking(state.inner().clone(), |s| {
-        if s.node_probe.is_some() {
-            return Err("测速尚未结束，请先停止测速".into());
+async fn refresh_nodes(state: State<'_, Shared>) -> Result<NodeRefreshResult, String> {
+    let shared = state.inner().clone();
+    // The old node IDs cannot be changed while a live core references them.
+    {
+        let s = shared.lock().map_err(|_| "应用状态损坏，请重启")?;
+        s.mutation_ready()?;
+        if s.node_probe.is_some() || s.core.is_some() || s.holding || s.issue.is_some() {
+            return Err("请先断开连接并停止测速".into());
         }
-        if s.core.is_some() {
-            return Err("请先断开连接".into());
+    }
+    let (identity, result, available) = read_panel(shared.clone(), |panel| {
+        let account = panel.account()?;
+        let available = has_entitlement(&account, now_seconds()?);
+        let result = if !available {
+            // Explicit verified entitlement absence, not a failed request.
+            NodeRefreshResult { nodes: vec![], node_error: Some("当前订阅不可用，请检查套餐及剩余流量".into()) }
+        } else {
+            NodeRefreshResult { nodes: panel.nodes()?, node_error: None }
+        };
+        Ok((panel, result, available))
+    }).await?;
+    blocking(shared, move |s| {
+        if !s.matches_panel(&identity) {
+            return Err("会话已切换，请重新核对操作结果".into());
         }
-        let panel = s.panel.as_ref().ok_or("请先登录")?;
-        let nodes = panel.nodes()?;
-        s.replace_nodes(nodes.clone());
-        Ok(nodes)
-    })
-    .await
+        if s.node_probe.is_some() || s.core.is_some() || s.holding || s.issue.is_some() {
+            return Err("请先断开连接并停止测速".into());
+        }
+        s.entitlement_available = Some(available);
+        s.replace_nodes(result.nodes.clone());
+        Ok(result)
+    }).await
 }
 // Clone the authenticated panel handle outside the network lifecycle lock.
 async fn read_panel<T: Send + 'static>(
@@ -677,20 +886,51 @@ async fn read_panel<T: Send + 'static>(
 ) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let panel = {
-            let s = state.lock().map_err(|_| "应用状态损坏，请重启")?;
-            if s.closing {
-                return Err("应用正在退出".into());
-            }
-            s.panel.clone().ok_or("请先登录")?
+            let mut s = state.lock().map_err(|_| "应用状态损坏，请重启")?;
+            s.mutation_ready()?;
+            let panel = s.panel.clone().ok_or("请先登录")?;
+            s.panel_ops += 1;
+            panel
         };
-        op(panel)
+        struct Done(Shared);
+        impl Drop for Done {
+            fn drop(&mut self) {
+                if let Ok(mut s) = self.0.lock() { s.panel_ops -= 1; }
+            }
+        }
+        let _done = Done(state.clone());
+        let result = op(panel.clone());
+        let mut s = state.lock().map_err(|_| "应用状态损坏，请重启")?;
+        if !s.matches_panel(&panel) {
+            return Err("会话已切换，请重新核对操作结果".into());
+        }
+        if let Err(error) = &result {
+            if let Some(reason) = classify_panel_auth_error(error) {
+                s.invalidate_authenticated(reason);
+            }
+        }
+        result
     })
     .await
     .map_err(|_| "本地任务执行失败")?
 }
 #[tauri::command]
+async fn check_session(state: State<'_, Shared>) -> Result<(), String> {
+    read_panel(state.inner().clone(), |panel| panel.check_session()).await
+}
+#[tauri::command]
 async fn account(state: State<'_, Shared>) -> Result<AccountSummary, String> {
-    read_panel(state.inner().clone(), |panel| panel.account()).await
+    let shared = state.inner().clone();
+    let (identity, account) = read_panel(shared.clone(), |panel| {
+        let account = panel.account()?;
+        Ok((panel, account))
+    }).await?;
+    let mut s = shared.lock().map_err(|_| "应用状态损坏，请重启")?;
+    if !s.matches_panel(&identity) {
+        return Err("会话已切换，请重新核对操作结果".into());
+    }
+    s.entitlement_available = Some(has_entitlement(&account, now_seconds()?));
+    Ok(account)
 }
 #[tauri::command]
 async fn catalog(state: State<'_, Shared>) -> Result<Catalog, String> {
@@ -778,6 +1018,10 @@ async fn reset_subscription(state: State<'_, Shared>) -> Result<SubscriptionRese
         // Even a failed/ambiguous rotation may have changed server credentials.
         // Discard old cached outbounds and only accept a fresh actual profile.
         let result = panel.reset_subscription();
+        if let Some(reason) = result.as_ref().err().and_then(|error| classify_panel_auth_error(error)) {
+            s.invalidate_authenticated(reason);
+            return Err(reason.message().into());
+        }
         let confirmed = result.is_ok();
         let reset_error = result.err();
         let node_error = match panel.nodes() {
@@ -785,7 +1029,13 @@ async fn reset_subscription(state: State<'_, Shared>) -> Result<SubscriptionRese
                 s.replace_nodes(nodes);
                 None
             }
-            Err(error) => Some(error),
+            Err(error) => {
+                if let Some(reason) = classify_panel_auth_error(&error) {
+                    s.invalidate_authenticated(reason);
+                    return Err(error);
+                }
+                Some(error)
+            },
         };
         Ok(SubscriptionResetResult {
             confirmed,
@@ -806,12 +1056,17 @@ async fn copy_telegram_bind(
     window: tauri::WebviewWindow,
 ) -> Result<(), String> {
     let owner = window.hwnd().map_err(|_| "无法取得窗口句柄")?.0 as usize;
-    blocking(state.inner().clone(), move |s| {
-        let panel = s.panel.as_ref().ok_or("请先登录")?;
+    let shared = state.inner().clone();
+    let (identity, command) = read_panel(shared.clone(), |panel| {
         let command = panel.telegram_bind_command()?;
+        Ok((panel, command))
+    }).await?;
+    blocking(shared, move |s| {
+        if !s.matches_panel(&identity) {
+            return Err("会话已切换，请重新核对操作结果".into());
+        }
         telegram::copy_bind_command(owner, &command)
-    })
-    .await
+    }).await
 }
 #[tauri::command]
 async fn open_telegram(state: State<'_, Shared>) -> Result<(), String> {
@@ -1023,6 +1278,7 @@ async fn select_node(state: State<'_, Shared>, id: usize) -> Result<(), String> 
         } else {
             None
         };
+        s.invalidate_exit();
         s.pending_selection = Some(id);
         s.preferences = next;
         s.save_preferences()?;
@@ -1056,9 +1312,7 @@ async fn test_node_delays(
     tauri::async_runtime::spawn_blocking(move || {
         let (exe, dir, nodes, existing, cancel) = {
             let mut s = state.lock().map_err(|_| "应用状态损坏，请重启")?;
-            if s.closing {
-                return Err("应用正在退出".into());
-            }
+            s.mutation_ready()?;
             if s.panel.is_none() || s.holding || s.issue.is_some() {
                 return Err("当前连接状态不可测速".into());
             }
@@ -1138,8 +1392,11 @@ async fn test_node_delays(
 }
 #[tauri::command]
 async fn connect(state: State<'_, Shared>) -> Result<(), String> {
-    blocking(state.inner().clone(), move |s| {
+    network_action(state.inner().clone(), |s| s.core.is_none() && s.preferences.network_mode == NetworkMode::Tun, move |s| {
         s.settings_ready()?;
+        if s.entitlement_available == Some(false) {
+            return Err("当前订阅不可用，请检查套餐及剩余流量".into());
+        }
         if s.core.is_some() {
             return Err("请先断开已有连接".into());
         }
@@ -1171,7 +1428,7 @@ async fn switch_network(
     mode: NetworkMode,
     kill_switch: bool,
 ) -> Result<(), String> {
-    blocking(state.inner().clone(), move |s| {
+    network_action(state.inner().clone(), move |s| s.core.is_some() && mode == NetworkMode::Tun && s.mode != Some(mode), move |s| {
         s.settings_ready()?;
         if mode == NetworkMode::Tun && !tun::available_for_preview(&s.exe) {
             return Err("TUN 需要安全安装后才可用".into());
@@ -1205,6 +1462,7 @@ async fn set_routing_mode(state: State<'_, Shared>, mode: ProxyMode) -> Result<(
         } else {
             None
         };
+        s.invalidate_exit();
         s.preferences.proxy_mode = mode;
         s.save_preferences()?;
         if let Some(e) = close_error {
@@ -1233,26 +1491,36 @@ async fn set_dns_mode(state: State<'_, Shared>, mode: DnsMode) -> Result<(), Str
 }
 #[tauri::command]
 async fn disconnect(state: State<'_, Shared>) -> Result<(), String> {
-    blocking(state.inner().clone(), |s| s.disconnect()).await
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut s = state.lock().map_err(|_| "应用状态损坏，请重启")?;
+        if s.closing || s.installing_update { return Err("应用正在退出或更新".into()); }
+        s.disconnect()
+    }).await.map_err(|_| "本地任务执行失败")?
 }
 #[tauri::command]
 async fn logout(state: State<'_, Shared>) -> Result<Option<String>, String> {
-    blocking(state.inner().clone(), |s| {
+    let panel = blocking(state.inner().clone(), |s| {
         if s.node_probe.is_some() {
             return Err("测速尚未结束，请先停止测速".into());
         }
+        if s.panel_ops > 0 {
+            return Err("账户请求尚未结束，请稍后退出".into());
+        }
         s.disconnect()?;
         credentials::clear_session(&s.dir)?;
-        let warning = s
-            .panel
-            .take()
-            .and_then(|panel| panel.revoke_current().err())
-            .map(|err| format!("已退出本机登录，但服务端会话撤销未确认：{err}"));
+        let panel = s.panel.take();
         s.replace_nodes(vec![]);
         s.guest_panel = None;
-        Ok(warning)
-    })
-    .await
+        s.session_invalid = None;
+        s.entitlement_available = None;
+        Ok(panel)
+    }).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok(panel.and_then(|p| p.revoke_current().err())
+            .filter(|error| classify_panel_auth_error(error).is_none())
+            .map(|err| format!("已退出本机登录，但服务端会话撤销未确认：{err}")))
+    }).await.map_err(|_| "退出会话确认任务失败".to_owned())?
 }
 #[derive(Serialize)]
 struct About {
@@ -1352,22 +1620,30 @@ async fn install_update(
     }
     let version = app.package_info().version.to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        struct Reset(Arc<AtomicBool>);
+        struct Reset(Arc<AtomicBool>, Shared, bool);
         impl Drop for Reset {
             fn drop(&mut self) {
                 self.0.store(false, Ordering::Release);
+                if self.2 {
+                    if let Ok(mut s) = self.1.lock() { s.installing_update = false; }
+                }
             }
         }
-        let _reset = Reset(install_guard);
+        let mut reset = Reset(install_guard, shared.clone(), false);
+        let dir = {
+            let mut s = shared.lock().map_err(|_| "应用状态损坏，请重启")?;
+            s.mutation_ready()?;
+            if s.panel_ops != 0 || s.node_probe.is_some() {
+                return Err("当前有业务请求或测速进行中，请完成后更新".into());
+            }
+            s.installing_update = true;
+            reset.2 = true;
+            s.dir.clone()
+        };
         let source = update_source()?.ok_or("预览更新渠道未配置")?;
         if !signed_updates_enabled()? {
             return Err("更新已关闭".into());
         }
-        let dir = shared
-            .lock()
-            .map_err(|_| "应用状态损坏，请重启")?
-            .dir
-            .clone();
         let mut installer = source.download(&version, &expected_version, &dir)?;
         if quit_guard.swap(true, Ordering::AcqRel) {
             return Err("应用正在退出".into());
@@ -1499,7 +1775,9 @@ async fn repair_owned_proxy(state: State<'_, Shared>) -> Result<String, String> 
 #[tauri::command]
 async fn status(state: State<'_, Shared>, app: AppHandle) -> Result<Status, String> {
     let tray_available = app.tray_by_id("litchi-preview-tray").is_some();
-    blocking(state.inner().clone(), move |s| {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = state.lock().map_err(|_| "应用状态损坏，请重启")?;
         let selection = match &s.core {
             Some(c) => c.current_selection().ok(),
             None => s.pending_selection,
@@ -1513,12 +1791,29 @@ async fn status(state: State<'_, Shared>, app: AppHandle) -> Result<Status, Stri
             None
         };
         let connected = s.connection_state().connected();
+        let routing_mode = s.core.as_ref().and_then(|c| c.current_mode().ok());
+        let path = if connected {
+            match (s.core.as_ref(), selection, s.mode, routing_mode) {
+                (Some(core), Some(selected), Some(mode), Some(routing)) => Some(ExitProbePath {
+                    pid: core.pid(), port: core.mixed_port(), selected, auto_node, mode,
+                    routing, started: s.started_at, revision: s.exit_revision,
+                }),
+                _ => None,
+            }
+        } else { None };
+        let verification = s.exit_verification.as_ref().filter(|(verified_path, _)| Some(verified_path) == path.as_ref());
         Ok(Status {
+            session_invalid: s.session_invalid.clone(),
             connected,
+            preparing_tun: s.preparing_tun,
+            installing_update: s.installing_update,
+            protection_confirmed: s.protection_confirmed,
+            exit_verified: verification.map(|(_, result)| result.is_ok()),
+            exit_probe_error: verification.and_then(|(_, result)| result.as_ref().err().cloned()),
             selection,
             auto_node,
             preferences: s.preferences.clone(),
-            routing_mode: s.core.as_ref().and_then(|c| c.current_mode().ok()),
+            routing_mode,
             settings_warning: s.settings_warning.clone(),
             traffic: if connected { s.traffic.latest() } else { None },
             connected_seconds: if connected {
@@ -1539,11 +1834,11 @@ async fn status(state: State<'_, Shared>, app: AppHandle) -> Result<Status, Stri
             message: s.issue.clone(),
         })
     })
-    .await
+    .await.map_err(|_| "本地任务执行失败")?
 }
 // Snapshot and re-check the actual network path. No session lock is kept
 // during third-party HTTP requests; a switch/disconnect invalidates results.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct ExitProbePath {
     pid: u32,
     port: u16,
@@ -1552,6 +1847,7 @@ struct ExitProbePath {
     mode: NetworkMode,
     routing: ProxyMode,
     started: Option<Instant>,
+    revision: u64,
 }
 fn exit_probe_path(s: &mut Session) -> Result<ExitProbePath, String> {
     if s.holding || s.issue.is_some() {
@@ -1563,7 +1859,7 @@ fn exit_probe_path(s: &mut Session) -> Result<ExitProbePath, String> {
     let auto_node = if selected == 0 { Some(core.auto_selection()?) } else { None };
     Ok(ExitProbePath {
         pid: core.pid(), port: core.mixed_port(), selected, auto_node, mode,
-        routing: core.current_mode()?, started: s.started_at,
+        routing: core.current_mode()?, started: s.started_at, revision: s.exit_revision,
     })
 }
 #[tauri::command]
@@ -1571,12 +1867,19 @@ async fn exit_information(state: State<'_, Shared>) -> Result<ExitInfo, String> 
     let snapshot = blocking(state.inner().clone(), exit_probe_path).await?;
     let port = snapshot.port;
     let value = tauri::async_runtime::spawn_blocking(move || exit_info::query(port))
-        .await.map_err(|_| "出口信息检测失败".to_string())??;
-    let latest = blocking(state.inner().clone(), exit_probe_path).await?;
-    if latest != snapshot {
-        return Err("连接已变化，请重新检测".into());
-    }
-    Ok(value)
+        .await.map_err(|_| "出口信息检测失败".to_string())?;
+    blocking(state.inner().clone(), move |s| {
+        if exit_probe_path(s)? != snapshot {
+            return Err("连接已变化，请重新检测".into());
+        }
+        let verification = match &value {
+            Ok(info) if info.ipv4.is_some() || info.ipv6.is_some() => Ok(()),
+            Ok(_) => Err("未能验证 IPv4 或 IPv6 出口".into()),
+            Err(e) => Err(e.clone()),
+        };
+        s.exit_verification = Some((snapshot, verification));
+        value
+    }).await
 }
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -1653,9 +1956,15 @@ fn main() {
             let state = Arc::new(Mutex::new(Session {
                 _lease: lease,
                 closing: false,
+                preparing_tun: false,
+                preparation_cancelled: false,
+                installing_update: false,
+                panel_ops: 0,
                 dir,
                 exe,
                 panel: None,
+                session_invalid: None,
+                entitlement_available: None,
                 guest_panel: None,
                 nodes: vec![],
                 pending_selection: None,
@@ -1677,6 +1986,9 @@ fn main() {
                 dns_tick: 0,
                 issue: None,
                 missed: 0,
+                protection_confirmed: false,
+                exit_revision: 0,
+                exit_verification: None,
             }));
             app.manage(state.clone());
             app.manage(QuitGuard(Arc::new(AtomicBool::new(false))));
@@ -1756,6 +2068,7 @@ fn main() {
             login,
             login_two_factor,
             refresh_nodes,
+            check_session,
             account,
             catalog,
             orders,
@@ -1832,6 +2145,10 @@ fn main() {
                 tauri::async_runtime::spawn_blocking(move || {
                     let success = match state.lock() {
                         Ok(mut s) => {
+                            if s.installing_update || s.panel_ops != 0 {
+                                guard.store(false, Ordering::Release);
+                                return;
+                            }
                             s.closing = true;
                             match s.disconnect() {
                                 Ok(()) => true,
@@ -1940,9 +2257,15 @@ mod tests {
         let mut s = Session {
             _lease: TcpListener::bind(("127.0.0.1", 0)).unwrap(),
             closing: false,
+            preparing_tun: false,
+            preparation_cancelled: false,
+            installing_update: false,
+            panel_ops: 0,
             dir: dir.path().to_path_buf(),
             exe,
             panel: None,
+            session_invalid: None,
+            entitlement_available: None,
             guest_panel: None,
             nodes,
             pending_selection: Some(1),
@@ -1964,6 +2287,9 @@ mod tests {
             dns_tick: 0,
             issue: None,
             missed: 0,
+            protection_confirmed: false,
+            exit_revision: 0,
+            exit_verification: None,
         };
         // Always restore registry even during assertion panic.
         struct Cleanup(PathBuf);
@@ -2007,6 +2333,23 @@ mod tests {
             .port();
         assert_ne!(port, blocked);
         assert!(s.proxy.is_owned(blocked).unwrap());
+        assert!(s.protection_confirmed);
+        // Inject a recovery-record failure into the real registry lifecycle.
+        // The blocked listener must remain owned and failure visible immediately.
+        let marker = s.dir.join("proxy_snapshot.json");
+        let snapshot = std::fs::read(&marker).unwrap();
+        std::fs::write(&marker, b"invalid snapshot").unwrap();
+        let failed = s.disconnect();
+        std::fs::write(&marker, snapshot).unwrap();
+        assert!(failed.is_err() && s.issue.is_some());
+        assert!(s.holding && s.protection_confirmed && s.proxy.is_owned(blocked).unwrap());
+        // Independent recovery changes the actual registry; the holding
+        // watchdog must neither claim protection nor reacquire ownership.
+        SystemProxy::new(&s.dir).recover().unwrap();
+        s.check();
+        assert!(s.holding && !s.protection_confirmed);
+        assert!(!s.proxy.is_owned(blocked).unwrap());
+        assert_eq!(s.connection_state(), TrayConnectionState::Error);
         s.disconnect().unwrap();
         assert!(!s.holding && s.core.is_none() && s.mode.is_none());
         assert!(!dir.path().join("proxy_snapshot.json").exists());
@@ -2063,9 +2406,15 @@ mod tests {
         let mut s = Session {
             _lease: TcpListener::bind(("127.0.0.1", 0)).unwrap(),
             closing: false,
+            preparing_tun: false,
+            preparation_cancelled: false,
+            installing_update: false,
+            panel_ops: 0,
             dir: dir.path().to_path_buf(),
             exe,
             panel: None,
+            session_invalid: None,
+            entitlement_available: None,
             guest_panel: None,
             nodes,
             pending_selection: Some(1),
@@ -2087,9 +2436,15 @@ mod tests {
             dns_tick: 0,
             issue: None,
             missed: 0,
+            protection_confirmed: false,
+            exit_revision: 0,
+            exit_verification: None,
         };
         s.activate(NetworkMode::System, false).unwrap();
         assert!(s.proxy.is_owned(port).unwrap());
+        let mut manager = TunManager::new(s.exe.clone(), &s.dir).unwrap();
+        manager.prepare().unwrap();
+        s.tun = Some(manager);
         s.activate(NetworkMode::Tun, true).unwrap();
         assert!(s.tun.as_ref().unwrap().ready() && s.wfp.is_some());
         assert!(!dir.path().join("proxy_snapshot.json").exists());

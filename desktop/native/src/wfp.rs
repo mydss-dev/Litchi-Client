@@ -13,7 +13,8 @@ unsafe extern "C" {
         error: *mut c_char,
         capacity: usize,
     ) -> i32;
-    fn litchi_wfp_disengage(handle: *mut c_void);
+    fn litchi_wfp_healthy(handle: *mut c_void) -> i32;
+    fn litchi_wfp_disengage(handle: *mut c_void) -> i32;
     fn litchi_wfp_destroy(handle: *mut c_void);
 }
 pub struct WfpGuard(NonNull<c_void>);
@@ -49,8 +50,15 @@ impl WfpGuard {
             Err(format!("Windows 防泄漏保护未启用：{detail}"))
         }
     }
-    pub fn release(&mut self) {
-        unsafe { litchi_wfp_disengage(self.0.as_ptr()) }
+    pub fn healthy(&self) -> bool {
+        unsafe { litchi_wfp_healthy(self.0.as_ptr()) == 1 }
+    }
+    pub fn release(&mut self) -> Result<(), String> {
+        if unsafe { litchi_wfp_disengage(self.0.as_ptr()) } == 1 {
+            Ok(())
+        } else {
+            Err("Windows 防泄漏保护解除未确认".into())
+        }
     }
 }
 impl Drop for WfpGuard {

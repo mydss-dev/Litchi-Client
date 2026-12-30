@@ -16,6 +16,12 @@ pub struct GiftTemplate {
 pub struct GiftCode {
     pub template: GiftTemplate,
     pub expires_at: Option<i64>,
+    pub plan_info: Option<GiftPlan>,
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct GiftPlan {
+    pub id: i64,
+    pub name: String,
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct GiftPreview {
@@ -29,6 +35,7 @@ pub struct GiftPreview {
 pub struct GiftReceipt {
     pub message: String,
     pub rewards: Value,
+    pub invite_rewards: Option<Value>,
     pub template_name: String,
 }
 #[derive(Debug, Serialize, Deserialize)]
@@ -61,6 +68,25 @@ pub struct InviteConfig {
     pub withdraw_close: u8,
     pub currency: String,
     pub currency_symbol: String,
+    pub invite_url_base: Option<String>,
+}
+fn configured_invite_link(base: &str, code: &str) -> Result<String, String> {
+    let encoded: String = code.bytes().map(|byte| {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            char::from(byte).to_string()
+        } else {
+            format!("%{byte:02X}")
+        }
+    }).collect();
+    let base = base.trim_end_matches('/');
+    let value = if base.contains("{code}") || base.contains("%7Bcode%7D") {
+        base.replace("{code}", &encoded).replace("%7Bcode%7D", &encoded)
+    } else if base.ends_with("/register") || base.ends_with("/#/register") {
+        format!("{base}?code={encoded}")
+    } else {
+        format!("{base}/#/register?code={encoded}")
+    };
+    Ok(crate::panel::https(&value)?.to_string())
 }
 fn code(raw: &str) -> Result<&str, String> {
     let trimmed = raw.trim();
@@ -76,6 +102,16 @@ impl Panel {
             .json(&body)
             .send()
             .map_err(|_| "操作结果未确认，请先核对账户状态")?;
+        let status = response.status();
+        if status.is_server_error() {
+            return Err("操作结果未确认，请先核对账户状态".into());
+        }
+        if status.is_success() {
+            // A committed mutation may still lose its response body. Do not
+            // label that as a definitive rejection that encourages retries.
+            return panel_response(response)
+                .map_err(|_| "操作结果未确认，请先核对账户状态".into());
+        }
         panel_response(response)
     }
     pub fn gift_check(&self, raw: &str) -> Result<GiftPreview, String> {
@@ -93,6 +129,12 @@ impl Panel {
     pub fn invite_link(&self, code: &str) -> Result<String, String> {
         if !self.invite_info()?.codes.iter().any(|c| c.code == code) {
             return Err("邀请码不存在或已失效".into());
+        }
+        let config = self.invite_config()?;
+        if let Some(base) = config.invite_url_base.as_deref().filter(|v| !v.trim().is_empty())
+            .or(self.invite_url_base.as_deref())
+        {
+            return configured_invite_link(base, code);
         }
         let config = self.current_guest_config()?;
         let mut url = crate::panel::https(config.app_url.as_deref().ok_or("后台未配置官网")?)?;
@@ -123,10 +165,7 @@ impl Panel {
             .send()
             .map_err(|_| "返佣明细读取失败")?;
         if !response.status().is_success() {
-            return Err(format!(
-                "返佣明细请求失败（HTTP {}）",
-                response.status().as_u16()
-            ));
+            return panel_response::<Value>(response).and_then(|_| Err("返佣明细响应异常".into()));
         }
         serde_json::from_slice(&limited_body(response)?).map_err(|_| "返佣明细响应异常".into())
     }
@@ -154,5 +193,37 @@ impl Panel {
             return Err("后端未确认提现申请".into());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn signed_invite_base_preserves_configured_route_and_encodes_code() {
+        assert_eq!(configured_invite_link("https://invite.example/", "Ab12").unwrap(),
+            "https://invite.example/#/register?code=Ab12");
+        assert_eq!(configured_invite_link("https://invite.example/register", "A&B").unwrap(),
+            "https://invite.example/register?code=A%26B");
+        assert_eq!(configured_invite_link("https://invite.example/join/{code}", "A/B").unwrap(),
+            "https://invite.example/join/A%2FB");
+        assert!(configured_invite_link("http://invite.example/", "Ab12").is_err());
+        assert!(configured_invite_link("https://a:b@invite.example/", "Ab12").is_err());
+    }
+    #[test]
+    fn gift_contract_retains_plan_and_inviter_rewards() {
+        let preview: GiftPreview = serde_json::from_value(json!({
+            "code_info": {"template": {"name":"fixture","description":null,"type":1,
+                "type_name":"fixture"}, "expires_at":null,"plan_info":{"id":5,"name":"Plan"}},
+            "reward_preview":{"plan_id":5,"reset_package":true}, "can_redeem":true,
+            "reason":null,"conditions":[]
+        })).unwrap();
+        assert_eq!(preview.code_info.plan_info.unwrap().name, "Plan");
+        assert_eq!(preview.reward_preview["reset_package"], true);
+        let receipt: GiftReceipt = serde_json::from_value(json!({
+            "message":"ok","template_name":"fixture","rewards":{"reset_package":true},
+            "invite_rewards":{"balance":125}
+        })).unwrap();
+        assert_eq!(receipt.invite_rewards.unwrap()["balance"], 125);
     }
 }

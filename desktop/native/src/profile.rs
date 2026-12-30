@@ -99,20 +99,26 @@ pub struct NodeMetadata {
 
 /// Rust-Xboard returns no host/port here, so duplicate name+protocol is ambiguous.
 pub fn apply_metadata(nodes: &mut [Node], metadata: &[NodeMetadata]) {
+    // The panel reports both Hysteria versions as "hysteria". It does not
+    // currently identify the version in server/fetch, so normalize only this
+    // known alias, including ambiguity checks across versions.
+    fn metadata_protocol(protocol: &str) -> &str {
+        if protocol == "hysteria2" { "hysteria" } else { protocol }
+    }
     let mut counts = HashMap::new();
     for node in nodes.iter() {
-        *counts.entry((node.name.trim().to_owned(), node.protocol.clone())).or_insert(0usize) += 1;
+        *counts.entry((node.name.trim().to_owned(), metadata_protocol(&node.protocol).to_owned())).or_insert(0usize) += 1;
     }
     let mut records = HashMap::new();
     for m in metadata {
-        records.entry((m.name.trim(), m.protocol.as_str())).or_insert_with(Vec::new).push(m);
+        records.entry((m.name.trim(), metadata_protocol(&m.protocol))).or_insert_with(Vec::new).push(m);
     }
     for node in nodes {
         node.tags = None;
-        if counts.get(&(node.name.trim().to_owned(), node.protocol.clone())) != Some(&1) {
+        if counts.get(&(node.name.trim().to_owned(), metadata_protocol(&node.protocol).to_owned())) != Some(&1) {
             continue;
         }
-        if let Some(matches) = records.get(&(node.name.trim(), node.protocol.as_str())) {
+        if let Some(matches) = records.get(&(node.name.trim(), metadata_protocol(&node.protocol))) {
             if matches.len() == 1 {
                 let mut seen = HashSet::new();
                 node.tags = Some(matches[0].tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty() && seen.insert(*t)).take(8).map(str::to_owned).collect());
@@ -263,6 +269,19 @@ mod tests {
         assert_eq!(nodes.iter().map(|n| n.outbound.clone()).collect::<Vec<_>>(), originals);
     }
 
+    #[test]
+    fn metadata_maps_hysteria_version_without_guessing_duplicate_names() {
+        let mut nodes = parse(br#"{"outbounds":[{"type":"hysteria2","tag":"HK","server":"host-a","server_port":443},{"type":"hysteria","tag":"Same","server":"host-b","server_port":443},{"type":"hysteria2","tag":"Same","server":"host-c","server_port":443}]}"#).unwrap();
+        let metadata: Vec<NodeMetadata> = serde_json::from_value(json!([
+            {"type":"hysteria","name":"HK","tags":["QUIC"]},
+            {"type":"hysteria","name":"Same","tags":["Ambiguous"]}
+        ])).unwrap();
+        let original = nodes[0].outbound.clone();
+        apply_metadata(&mut nodes, &metadata);
+        assert_eq!(nodes[0].tags, Some(vec!["QUIC".into()]));
+        assert!(nodes[1].tags.is_none() && nodes[2].tags.is_none());
+        assert_eq!(nodes[0].outbound, original);
+    }
     #[test]
     fn native_profile_preserves_real_fields_and_strips_panel_policy() {
         let nodes = parse(br#"{"outbounds":[{"type":"direct","tag":"direct"},{"type":"vless","tag":"Japan","server":"example.org","server_port":443,"uuid":"synthetic","flow":"xtls-rprx-vision","domain_resolver":"panel-dns","tls":{"enabled":true,"insecure":true,"reality":{"enabled":true,"public_key":"fixture"}}},{"type":"unknown","tag":"bad","server":"x","server_port":123}]}"#).unwrap();

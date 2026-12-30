@@ -28,18 +28,21 @@ export function SecurityPanel({view,visible,networkBusy,onBusy,onResetting,onRes
  const active=useRef(false),generation=useRef(0);
  const load=useCallback(async()=>{
    const g=++generation.current;setLoading(true);setReadErrors({});
-   const calls=[invoke<Account>("account").then(v=>{if(g===generation.current)setAccount(v)}).catch(e=>{if(g===generation.current){setAccount(null);setReadErrors(prev=>({...prev,account:String(e)}))}}),invoke<Reminders>("account_reminders").then(v=>{if(g===generation.current)setReminders(v)}).catch(e=>{if(g===generation.current)setReadErrors(prev=>({...prev,reminders:String(e)}))}),
-   invoke<Session[]>("account_sessions").then(v=>{if(g===generation.current)setSessions(v)}).catch(e=>{if(g===generation.current)setReadErrors(prev=>({...prev,sessions:String(e)}))}),
-   invoke<Telegram>("telegram_status").then(v=>{if(g===generation.current)setTelegram(v)}).catch(e=>{if(g===generation.current){setTelegram(null);setReadErrors(prev=>({...prev,telegram:String(e)}))}}),
-   invoke<Traffic[]>("traffic_records").then(v=>{if(g===generation.current)setTraffic(v)}).catch(e=>{if(g===generation.current)setReadErrors(prev=>({...prev,traffic:String(e)}))})];
+   const read=<T,>(name:string,command:string,update:(value:T|null)=>void)=>invoke<T>(command)
+     .then(v=>{if(g===generation.current)update(v)})
+     .catch(e=>{if(g===generation.current){update(null);setReadErrors(prev=>({...prev,[name]:String(e)}))}});
+   const calls:Promise<void>[]=[];
+   if(view==="preferences")calls.push(read<Reminders>("reminders","account_reminders",setReminders),read<Session[]>("sessions","account_sessions",setSessions));
+   if(view==="telegram")calls.push(read<Telegram>("telegram","telegram_status",setTelegram));
+   if(view==="traffic")calls.push(read<Account>("account","account",setAccount),read<Traffic[]>("traffic","traffic_records",setTraffic));
    await Promise.all(calls);if(g===generation.current)setLoading(false);
- },[]);
- useEffect(()=>{if(visible){void load()}else{setOld("");setPassword("");setRepeat("");setConfirm(null)}},[visible,load]);
+ },[view]);
+ useEffect(()=>{if(visible){setError("");void load()}else{setOld("");setPassword("");setRepeat("");setConfirm(null)}return()=>{generation.current++}},[visible,load]);
  async function run(fn:()=>Promise<void>){
    if(active.current)return;active.current=true;setBusy(true);onBusy(true);setError("");
    try{await fn()}catch(e){setError(String(e))}finally{active.current=false;setBusy(false);onBusy(false)}
  }
- const fieldError=(name:string)=>readErrors[name]&&<p role="alert" className="inline-error">{readErrors[name]}</p>;
+ const fieldError=(name:string)=>readErrors[name]&&<div role="alert" className="inline-error">{t(readErrors[name])} <button type="button" className="text-link" disabled={busy||loading} onClick={()=>void load()}>{t("重试")}</button></div>;
  const valid=old.length>0&&[...password].length>=8&&new TextEncoder().encode(password).length<=128&&password===repeat;
  const trafficTotal=traffic?.reduce((s,r)=>s+r.u+r.d,0);
  const daily=new Map<string,{timestamp:number;total:number}>();

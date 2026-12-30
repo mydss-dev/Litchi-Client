@@ -176,7 +176,7 @@ impl Panel {
             "reset_price" => plan.reset_price,
             _ => None,
         };
-        if price != Some(expected_price) || expected_price <= 0 {
+        if price != Some(expected_price) || expected_price < 0 {
             return Err("套餐价格或周期已变更，请刷新核对".into());
         }
         trade(self.commerce_post(
