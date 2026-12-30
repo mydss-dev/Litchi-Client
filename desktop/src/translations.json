@@ -2094,5 +2094,27 @@
   "显示上次成功数据": [
     "Showing last successful data",
     "顯示上次成功資料"
-  ]
+  ],
+  "台湾": ["Taiwan", "台灣"],
+  "韩国": ["South Korea", "韓國"],
+  "英国": ["United Kingdom", "英國"],
+  "德国": ["Germany", "德國"],
+  "法国": ["France", "法國"],
+  "荷兰": ["Netherlands", "荷蘭"],
+  "澳大利亚": ["Australia", "澳大利亞"],
+  "加拿大": ["Canada", "加拿大"],
+  "印度": ["India", "印度"],
+  "巴西": ["Brazil", "巴西"],
+  "俄罗斯": ["Russia", "俄羅斯"],
+  "土耳其": ["Türkiye", "土耳其"],
+  "越南": ["Vietnam", "越南"],
+  "泰国": ["Thailand", "泰國"],
+  "马来西亚": ["Malaysia", "馬來西亞"],
+  "印度尼西亚": ["Indonesia", "印尼"],
+  "墨西哥": ["Mexico", "墨西哥"],
+  "西班牙": ["Spain", "西班牙"],
+  "意大利": ["Italy", "義大利"],
+  "新西兰": ["New Zealand", "紐西蘭"],
+  "南非": ["South Africa", "南非"],
+  "阿联酋": ["United Arab Emirates", "阿聯酋"]
 }

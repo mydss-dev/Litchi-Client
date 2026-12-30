@@ -52,7 +52,9 @@ function App() {
   const locale=useLocale();
   const [page,setPage]=useState<Page>("connection");
   const [exitInfo,setExitInfo]=useState<ExitInfo|null>(null),[exitLoading,setExitLoading]=useState(false),[exitError,setExitError]=useState(""),[exitRevision,setExitRevision]=useState(0);
-  const [expanded,setExpanded]=useState(true),[pendingOrderCount,setPendingOrderCount]=useState<number|null>(null),[pendingOrderError,setPendingOrderError]=useState(""),[dismissedOrders,setDismissedOrders]=useState(false);
+  const [expanded,setExpanded]=useState(true),[pendingOrders,setPendingOrders]=useState<string[]|null>(null),[pendingOrderError,setPendingOrderError]=useState(""),[dismissedOrders,setDismissedOrders]=useState<Set<string>>(()=>new Set());
+  const pendingOrderCount=pendingOrders?.length??null;
+  const showPendingOrders=pendingOrders?.some(id=>!dismissedOrders.has(id))??false;
   const [commerceBusy,setCommerceBusy]=useState(false);
   const [supportBusy,setSupportBusy]=useState(false);
   const [benefitsBusy,setBenefitsBusy]=useState(false);
@@ -94,21 +96,28 @@ function App() {
     finally{updateAction.current=false;setInstallingUpdate(false);}
   }
   const [statusKnown,setStatusKnown]=useState(false);
-  const statusSequence=useRef(0), operationActive=useRef(false);
+  const statusSequence=useRef(0), operationActive=useRef(false),statusInFlight=useRef<Promise<void>|null>(null);
   const [error, setError] = useState("");
   const [nodeError,setNodeError]=useState<string|null>(null);
   const readStatus=useCallback(async()=>{
+    // An explicit post-action read waits for any older read, then obtains a
+    // fresh snapshot. Background timer ticks never queue or supersede a read.
+    while(statusInFlight.current)await statusInFlight.current.catch(()=>{});
     const sequence=++statusSequence.current;
-    try {
-      const next=await invoke<Status>("status");
-      if(sequence===statusSequence.current){setState(next);setStatusKnown(true);}
-    }catch(e){
-      if(sequence===statusSequence.current){setStatusKnown(false);setState(prev=>({...prev,message:t("无法读取本地连接状态")}));}
-      throw e;
-    }
+    const request=(async()=>{
+      try {
+        const next=await invoke<Status>("status");
+        if(sequence===statusSequence.current){setState(next);setStatusKnown(true);}
+      }catch(e){
+        if(sequence===statusSequence.current){setStatusKnown(false);setState(prev=>({...prev,message:t("无法读取本地连接状态")}));}
+        throw e;
+      }
+    })();
+    statusInFlight.current=request;
+    try{await request;}finally{if(statusInFlight.current===request)statusInFlight.current=null;}
   },[]);
   useEffect(()=>{
-    const read=()=>void readStatus().catch(()=>{});
+    const read=()=>{if(!statusInFlight.current&&!operationActive.current)void readStatus().catch(()=>{});};
     read();
     const timer=window.setInterval(read,1500);
     return ()=>{clearInterval(timer);statusSequence.current++;};
@@ -164,9 +173,22 @@ function App() {
   }
   useEffect(()=>{void restore()},[]);
   useEffect(()=>{
-    if(nodes===null){setPendingOrderCount(null);setDismissedOrders(false);return;}
+    if(nodes===null){setPendingOrders(null);setDismissedOrders(new Set());setPendingOrderError("");return;}
     if(page!=="connection")return;
-    let active=true;const read=()=>invoke<{status:number}[]>("orders").then(rows=>{if(active){setPendingOrderCount(rows.filter(r=>r.status===0).length);setPendingOrderError("")}}).catch(e=>{if(active)setPendingOrderError(String(e))});
+    let active=true,reading=false;
+    const read=async()=>{
+      if(reading)return;reading=true;
+      try{
+        const rows=await invoke<{status:number;trade_no:string}[]>("orders");
+        if(!active)return;
+        // Dismissal is limited to the exact unpaid orders visible at the time.
+        const ids=[...new Set(rows.filter(r=>r.status===0).map(r=>r.trade_no))];
+        setPendingOrders(ids);
+        setDismissedOrders(old=>new Set([...old].filter(id=>ids.includes(id))));
+        setPendingOrderError("");
+      }catch(e){if(active)setPendingOrderError(String(e));}
+      finally{reading=false;}
+    };
     void read();const timer=window.setInterval(read,30000);return()=>{active=false;clearInterval(timer)};
   },[nodes,page,accountRevision]);
   const lastConnected=useRef(false);
@@ -197,7 +219,7 @@ function App() {
     {restoring?<section className="login card" role="status">{t("正在恢复登录…")}</section>:nodes === null ? <div className="auth-layout"><div className="auth-brand"><Icon name="leaf" size={48}/><strong>Litchi</strong><span>Windows</span></div><AuthPanel onLogin={applyLogin} onRestore={()=>void restore()} restoreFailed={restoreFailed}/></div> : <>
     <section className="connection-home" hidden={page!=="connection"}>
       <div className="home-notices"><HomeNotice visible={page==="connection"} update={updateCheck?.status==="available"?{version:updateCheck.update.version,busy:installingUpdate,content:<AvailableUpdate check={updateCheck} error={updateError} busy={installingUpdate} disabled={checkingUpdate||busy||testing||commerceBusy||supportBusy||benefitsBusy||securityBusy||securityResetting} onInstall={version=>void installUpdate(version)} inline/>}:undefined}/>
-        {!dismissedOrders&&pendingOrderCount!==null&&pendingOrderCount>0&&<div className="home-banner"><Icon name="wallet"/><strong>{currentLocale()==="en-US"?pendingOrderCount+" unpaid "+(pendingOrderCount===1?"order":"orders"):currentLocale()==="zh-TW"?"有 "+pendingOrderCount+" 筆未付款訂單":"有 "+pendingOrderCount+" 笔未支付订单"}</strong><button className="text-link" onClick={()=>setPage("orders")}>{t("继续支付")} <Icon name="chevron" size={15}/></button><button className="icon-button" aria-label={t("关闭")} onClick={()=>setDismissedOrders(true)}><Icon name="close" size={16}/></button></div>}
+        {showPendingOrders&&pendingOrderCount!==null&&pendingOrderCount>0&&<div className="home-banner"><Icon name="wallet"/><strong>{currentLocale()==="en-US"?pendingOrderCount+" unpaid "+(pendingOrderCount===1?"order":"orders"):currentLocale()==="zh-TW"?"有 "+pendingOrderCount+" 筆未付款訂單":"有 "+pendingOrderCount+" 笔未支付订单"}</strong><button className="text-link" onClick={()=>setPage("orders")}>{t("继续支付")} <Icon name="chevron" size={15}/></button><button className="icon-button" aria-label={t("关闭")} onClick={()=>setDismissedOrders(old=>new Set([...old,...(pendingOrders??[])]))}><Icon name="close" size={16}/></button></div>}
         {pendingOrderError&&<div className="home-banner warning-note" role="status">{t("订单状态未能读取")}<button className="text-link" onClick={()=>setPage("orders")}>{t("订单记录")}</button></div>}
         {(error||state.message||nodeError)&&<div role="alert" className="home-banner error-banner">{t(error||state.message||nodeError||"")}</div>}
       </div>
@@ -212,7 +234,7 @@ function App() {
         {state.connected&&!exitLoading&&(!!exitError||!!exitInfo?.ipv4_error||!!exitInfo?.location_error)&&<button className="exit-retry text-link" onClick={()=>setExitRevision(v=>v+1)}>{t("刷新出口信息")}</button>}
       </div>
       <div className={"connection-dock "+(expanded?"expanded":"collapsed")}>{expanded&&<div className="dock-card card"><div className="dock-node"><h2>{t("当前节点")}</h2>
-        <button className="node-summary secondary" onClick={()=>setPage("nodes")} aria-label={t("节点选择")}><NodeIdentity name={currentNodeName} tags={currentNode?.tags}/><DelayBadge value={currentNode?delays[currentNode.id]:undefined} pending={currentNode?pending.has(currentNode.id):false}/><Icon name="chevron"/></button></div>
+        <button className="node-summary secondary" onClick={()=>setPage("nodes")} aria-label={t("节点选择")}><NodeIdentity name={currentNodeName} tags={currentNode?.tags}/><DelayBadge name={currentNode?.name??""} value={currentNode?delays[currentNode.id]:undefined} pending={currentNode?pending.has(currentNode.id):false}/><Icon name="chevron"/></button></div>
         <div className="connection-mode-grid">
         <Segmented label={t("连接模式")} options={[{value:"system",label:t("系统代理")},{value:"tun",label:"TUN "+t("模式"),disabled:!state.tun_available,title:!state.tun_available?t("TUN（需安装至 Program Files）"):undefined}]} value={networkMode} disabled={settingsDisabled} onChange={mode=>void operation(()=>invoke("switch_network",{mode,killSwitch}))}/>
         <Segmented label={t("代理模式")} options={[{value:"rule",label:t("规则")},{value:"global",label:t("全局")},{value:"direct",label:t("直连")}]} value={state.connected?state.routing_mode??"":state.preferences.proxy_mode} disabled={settingsDisabled||(state.connected&&state.routing_mode===null)} onChange={mode=>void operation(()=>invoke("set_routing_mode",{mode}))}/>

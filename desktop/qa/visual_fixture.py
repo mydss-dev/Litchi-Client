@@ -507,6 +507,82 @@ def main():
             expect(page.locator(".wallet-amount")).to_contain_text("62.00")
             expect(page.get_by_text("显示上次成功数据",exact=False)).to_have_count(0)
             page.close()
+            # A status request slower than the old polling interval must
+            # still resolve; consecutive timer ticks may not pile up.
+            page=browser.new_page(viewport={"width":960,"height":680},color_scheme="light",locale="zh-CN")
+            page.clock.install()
+            slow=SCRIPT.replace('case "status":return {connected:true,selection:1,','case "status":{window.__statusInFlight=(window.__statusInFlight||0)+1;window.__maxStatusInFlight=Math.max(window.__maxStatusInFlight||0,window.__statusInFlight);const selection=window.__lastSelected??1;await new Promise(r=>setTimeout(r,1900));window.__statusInFlight--;return {connected:true,selection,').replace('mixed_port:7890,message:null};','mixed_port:7890,message:null};}')
+            page.add_init_script(slow)
+            page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
+            page.goto(url,wait_until="networkidle")
+            page.clock.run_for(2200)
+            expect(page.locator(".connection-focus .status-chip")).to_have_text("已连接")
+            expect(page.locator(".connect-button")).to_be_enabled()
+            page.clock.run_for(2100)
+            assert page.evaluate("window.__maxStatusInFlight")==1
+            # Select during an in-flight poll; prior snapshot cannot win, and
+            # post-action read must return the actual new node.
+            page.locator(".desktop-nav button").nth(1).click()
+            page.locator(".node-row").nth(1).locator(".node-option").click()
+            page.clock.run_for(4500)
+            expect(page.locator(".node-row").nth(1).locator(".node-option")).to_have_attribute("aria-pressed","true")
+            assert page.evaluate("window.__maxStatusInFlight")==1
+            page.close()
+
+            # Real display aliases and flags beyond the original five:
+            # explicit country names beat conflicting short prefixes, while
+            # mixed country names are not guessed.
+            page=browser.new_page(viewport={"width":720,"height":560},color_scheme="light",locale="zh-CN")
+            node_fixture=SCRIPT.replace('case "restore_session":return {nodes,','case "restore_session":return {nodes:[...nodes,{id:4,name:"韩国01",protocol:"vless",tags:[]},{id:5,name:"德国01",protocol:"vless",tags:[]},{id:6,name:"HK-台湾01",protocol:"vless",tags:[]},{id:7,name:"印度尼西亚01",protocol:"vless",tags:[]},{id:8,name:"香港至日本",protocol:"vless",tags:[]},{id:9,name:"🇬🇧 01",protocol:"vless",tags:[]},{id:10,name:"FR02",protocol:"vless",tags:[]}],').replace('delay_ms:88,error:null','delay_ms:id===1?150:id===5?190:88,error:null')
+            page.add_init_script(node_fixture)
+            page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
+            page.goto(url,wait_until="networkidle")
+            page.locator(".desktop-nav button").nth(1).click()
+            expect(page.locator(".node-row")).to_have_count(10)
+            for name in ["韩国01","德国01","HK-台湾01","印度尼西亚01","🇬🇧 01","FR02"]:
+                row=page.locator(".node-row").filter(has_text=name)
+                expect(row.locator("img.node-flag")).to_be_visible()
+                assert row.locator("img.node-flag").evaluate("(e)=>e.complete&&e.naturalWidth>0")
+            expect(page.locator(".node-row").filter(has_text="香港至日本").locator(".flag-neutral")).to_be_visible()
+            expect(page.locator(".node-row").filter(has_text="HK-台湾01")).to_contain_text("Taiwan")
+            expect(page.locator(".node-row").filter(has_text="印度尼西亚01")).to_contain_text("Indonesia")
+            search=page.locator(".nodes-view .search-field input")
+            for query in ["Hong Kong","south korea","DE","Indonesia"]:
+                search.fill(query)
+                expect(page.locator(".node-row")).to_have_count(1)
+            search.fill("")
+            geometry(page,"expanded region list")
+            page.locator(".node-row").filter(has_text="德国01").locator(".node-delay").click()
+            expect(page.locator(".node-row").filter(has_text="德国01").locator(".node-probe-result")).to_have_attribute("class","node-probe-result fast")
+            page.locator(".node-row").first.locator(".node-delay").click()
+            expect(page.locator(".node-row").first.locator(".node-probe-result")).to_have_attribute("class","node-probe-result fair")
+            page.locator(".desktop-nav button").nth(0).click()
+            page.get_by_role("button",name="展开连接信息",exact=True).click()
+            expect(page.locator(".node-summary .delay-badge")).to_have_attribute("class","delay-badge fair")
+            assert page.locator(".node-summary .delay-badge svg rect").evaluate_all("(els)=>els.map(e=>e.getAttribute('opacity'))")==["1","1","0.25"]
+            page.close()
+
+            # Closing one set of unpaid orders must not silence a later
+            # order (including a replacement with the same pending count).
+            page=browser.new_page(viewport={"width":960,"height":680},color_scheme="light",locale="zh-CN")
+            page.clock.install()
+            order_fixture=SCRIPT.replace('case "orders":return [','case "orders":return window.__orders||[').replace('trade_no:"QA-ORDER-001",plan_id:1,plan:{name:"标准套餐"},period:"month_price",status:3','trade_no:"QA-ORDER-001",plan_id:1,plan:{name:"标准套餐"},period:"month_price",status:0',1)
+            page.add_init_script(order_fixture)
+            page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
+            page.goto(url,wait_until="networkidle")
+            pending=page.locator(".home-banner").filter(has_text="未支付订单")
+            expect(pending).to_contain_text("有 1 笔未支付订单")
+            pending.get_by_role("button",name="关闭",exact=True).click()
+            page.clock.run_for(30050)
+            expect(pending).to_have_count(0)
+            page.evaluate('window.__orders=[{status:0,trade_no:"QA-NEW"}]')
+            page.clock.run_for(30050)
+            expect(pending).to_contain_text("有 1 笔未支付订单")
+            pending.get_by_role("button",name="关闭",exact=True).click()
+            page.evaluate('window.__orders=[{status:0,trade_no:"QA-NEW"},{status:0,trade_no:"QA-NEWER"}]')
+            page.clock.run_for(30050)
+            expect(pending).to_contain_text("有 2 笔未支付订单")
+            page.close()
             browser.close()
     finally:
         server.shutdown()
