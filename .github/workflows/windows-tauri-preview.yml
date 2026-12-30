@@ -186,6 +186,16 @@ jobs:
           rustup toolchain install 1.101.0 --profile minimal
           rustup default 1.101.0
           cargo test --locked --lib real_tun_and_wfp_traffic -- --ignored --nocapture --test-threads=1
+          if ($LASTEXITCODE -ne 0) { throw 'Elevated WFP acceptance failed' }
+          # Run exact same test binary as a standard user, with only the service
+          # installed by the elevated fixture setup.
+          $test = @(Get-ChildItem target/debug/deps -Filter 'litchi_native-*.exe')
+          if ($test.Count -ne 1) { throw 'Standard user fixture binary ambiguous' }
+          "LITCHI_STANDARD_TEST_EXE=$($test[0].FullName)" >> $env:GITHUB_ENV
+      - name: Real standard user TUN and WFP
+        shell: pwsh
+        timeout-minutes: 6
+        run: ./desktop/qa/wfp_standard_fixture.ps1
       - name: Build renderer for native application session acceptance
         working-directory: desktop
         run: |
@@ -229,6 +239,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Visual test dependency unavailable' }
           python desktop/qa/visual_fixture.py
           if ($LASTEXITCODE -ne 0) { throw 'Visual fixture acceptance failed' }
+          python desktop/qa/batch_audit_fixture.py
+          if ($LASTEXITCODE -ne 0) { throw 'Batch business regression failed' }
           python desktop/qa/security_support_lifecycle_fixture.py
           if ($LASTEXITCODE -ne 0) { throw 'Security and support lifecycle fixture acceptance failed' }
           python desktop/qa/exit_lifecycle_fixture.py

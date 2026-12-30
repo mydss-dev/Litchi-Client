@@ -66,3 +66,30 @@ impl Drop for WfpGuard {
         unsafe { litchi_wfp_destroy(self.0.as_ptr()) }
     }
 }
+
+/// Fixed private protocol for the already elevated TUN service. Only the
+/// installed sibling core is eligible; no path or command comes over the pipe.
+/// EOF (including service exit) drops the dynamic filter session.
+pub fn run_service_helper() -> Result<(), String> {
+    use std::io::{self, BufRead, Write};
+    let exe = std::env::current_exe().map_err(|_| "WFP helper path unavailable")?;
+    let core = exe.parent().ok_or("WFP helper directory unavailable")?.join("litchi-core.exe");
+    let mut guard = WfpGuard::new()?;
+    let mut out = io::stdout().lock();
+    for line in io::stdin().lock().lines() {
+        let line = line.map_err(|_| "WFP helper pipe closed")?;
+        let result = match line.as_str() {
+            "engage" => if guard.healthy() { Ok(()) } else { guard.engage(&core) },
+            "health" => if guard.healthy() { Ok(()) } else { Err("WFP rules unavailable".into()) },
+            "release" => guard.release(),
+            _ => Err("Invalid WFP operation".into()),
+        };
+        let response = match result {
+            Ok(()) => "OK".to_string(),
+            Err(e) => format!("ERR {}", e.replace('\r', " ").replace('\n', " ")),
+        };
+        writeln!(out, "{response}").and_then(|_| out.flush()).map_err(|_| "WFP helper reply failed")?;
+        if line == "release" && response == "OK" { return Ok(()); }
+    }
+    Ok(())
+}

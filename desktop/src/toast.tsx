@@ -43,8 +43,11 @@ export function ToastHost(){
  useEffect(()=>{
   const node=element.current;
   if(!node||typeof node.showPopover!=="function")return;
+  // A dialog can unmount between portal render and this passive effect.
+  // Reparent to the live top layer instead of throwing and unmounting React.
+  if(!node.isConnected){setTarget(activeTarget());return;}
   if(!node.matches(":popover-open"))node.showPopover();
-  return()=>{if(node.matches(":popover-open"))node.hidePopover()};
+  return()=>{if(node.isConnected&&node.matches(":popover-open"))node.hidePopover()};
  },[target,toast]);
  if(!toast)return null;
  return createPortal(<div ref={element} popover="manual" className={"global-toast "+toast.type} role={toast.type==="error"?"alert":"status"} aria-atomic="true">

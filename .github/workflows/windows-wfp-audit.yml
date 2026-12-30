@@ -1,0 +1,64 @@
+name: Windows WFP permission audit
+on:
+  push:
+    branches: ['audit/windows-wfp-permissions']
+permissions:
+  contents: read
+jobs:
+  standard-wfp:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.24.7'
+          cache-dependency-path: core/singbox/go.sum
+      - name: Build core binary (no installer)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force desktop/src-tauri/binaries | Out-Null
+          ./tool/bundle_windows_singbox.ps1 -ReleaseDir desktop/src-tauri/binaries
+          if ($LASTEXITCODE -ne 0) { throw 'Core build failed' }
+      - name: Build Rust application and private WFP helper (no installer)
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal
+          rustup default 1.101.0
+          npm ci --prefix desktop
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+          npm run build --prefix desktop
+          if ($LASTEXITCODE -ne 0) { throw 'Renderer build failed' }
+          cargo build --locked --manifest-path desktop/src-tauri/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'App compile failed' }
+          $dir = Join-Path $env:ProgramFiles 'Litchi WFP Audit'
+          if (Test-Path -LiteralPath $dir) { throw 'Unexpected existing fixture' }
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item desktop/src-tauri/binaries/litchi-core.exe $dir
+          Copy-Item desktop/src-tauri/binaries/wintun.dll $dir
+          Copy-Item desktop/src-tauri/target/debug/litchi-desktop-preview.exe $dir
+          "LITCHI_TEST_TUN_CORE=$dir\litchi-core.exe" >> $env:GITHUB_ENV
+      - name: Real elevated transaction and actual egress regression
+        shell: pwsh
+        working-directory: desktop/native
+        run: |
+          cargo test --locked --lib real_tun_and_wfp_traffic -- --ignored --nocapture --test-threads=1
+          if ($LASTEXITCODE -ne 0) { throw 'Elevated regression failed' }
+          $test = @(Get-ChildItem target/debug/deps -Filter 'litchi_native-*.exe')
+          if ($test.Count -ne 1) { throw 'Fixture binary ambiguous' }
+          "LITCHI_STANDARD_TEST_EXE=$($test[0].FullName)" >> $env:GITHUB_ENV
+      - name: Actual standard-user regression
+        shell: pwsh
+        run: ./desktop/qa/wfp_standard_fixture.ps1
+      - name: Actual system TUN system switch
+        shell: pwsh
+        working-directory: desktop/src-tauri
+        run: cargo test --locked actual_session_switch_system_tun_system -- --ignored --nocapture --test-threads=1
+      - name: Clean isolated service
+        if: always()
+        shell: pwsh
+        run: |
+          if ($env:LITCHI_TEST_TUN_CORE -and (Get-Service -Name LitchiTunService -ErrorAction SilentlyContinue)) {
+            & $env:LITCHI_TEST_TUN_CORE tun-service uninstall
+            if ($LASTEXITCODE -ne 0) { throw 'Fixture service cleanup failed' }
+          }

@@ -41,6 +41,10 @@ struct Credentials {
 #[derive(Deserialize)]
 struct Status {
     state: String,
+    #[serde(default)]
+    protection_confirmed: bool,
+    #[serde(default)]
+    protection_owned: bool,
 }
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -445,11 +449,24 @@ impl TunManager {
             Err(e) => format!("TUN 启动失败且停止无法确认：{e}"),
         })
     }
-    pub fn ready(&self) -> bool {
+    pub fn set_protection(&self, enabled: bool) -> Result<(), String> {
+        if !self.owned_service()? { return Err("TUN 服务归属未确认".into()); }
+        let status = self.request("/protection", Some(json!({"enabled":enabled,"owner_pid":std::process::id()})))?;
+        if status.protection_owned != enabled || (enabled && !status.protection_confirmed) {
+            return Err("Windows 防泄漏保护状态未确认".into());
+        }
+        Ok(())
+    }
+    pub fn protection_healthy(&self) -> bool {
+        self.owned_service().is_ok_and(|v| v) && self.request("/status", None)
+            .is_ok_and(|s| s.protection_owned && s.protection_confirmed)
+    }
+    pub fn ready(&self) -> bool { self.ready_with_protection(false) }
+    pub fn ready_with_protection(&self, require_protection: bool) -> bool {
         self.owned_service().is_ok_and(|v| v)
             && self
                 .request("/status", None)
-                .is_ok_and(|s| s.state == "running")
+                .is_ok_and(|s| s.state == "running" && (!require_protection || s.protection_owned && s.protection_confirmed))
             && interface_ready().is_ok_and(|v| v)
     }
     pub fn stop(&self) -> Result<(), String> {
@@ -497,7 +514,7 @@ mod tests {
     #[test]
     #[ignore = "requires isolated elevated Windows runner and staged signed-path core"]
     fn real_tun_and_wfp_traffic() {
-        use crate::{core::RunningCore, profile, test_fixture::fixture, wfp::WfpGuard};
+        use crate::{core::RunningCore, profile, test_fixture::fixture};
         use std::{
             net::{TcpStream, ToSocketAddrs},
             process::Command,
@@ -510,48 +527,32 @@ mod tests {
         let exe =
             PathBuf::from(std::env::var("LITCHI_TEST_TUN_CORE").expect("staged Windows core"));
         verify_safe_install(&exe).unwrap();
-        assert!(
-            service_image().unwrap().is_none(),
-            "do not replace an existing service"
-        );
         let work = tempfile::tempdir().unwrap();
-        let mut manager = TunManager::new(exe.clone(), work.path()).unwrap();
-        let c = Credentials {
-            token: "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz0123456789fixture".into(),
-            port: TcpListener::bind(("127.0.0.1", 0))
-                .unwrap()
-                .local_addr()
-                .unwrap()
-                .port(),
+        let c = if let Ok(port) = std::env::var("LITCHI_STANDARD_TUN_PORT") {
+            let c = Credentials { token: std::env::var("LITCHI_STANDARD_TUN_TOKEN").unwrap(), port: port.parse().unwrap() };
+            assert!(service_image().unwrap().is_some(), "fixture must use preinstalled service");
+            c
+        } else {
+            assert!(service_image().unwrap().is_none(), "do not replace existing service");
+            Credentials {
+                token: "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz0123456789fixture".into(),
+                port: TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port(),
+            }
         };
-        fs::write(
-            &manager.marker,
-            dpapi(&serde_json::to_vec(&c).unwrap(), true).unwrap(),
-        )
-        .unwrap();
-        // Already-elevated disposable runner: execute the exact service installer
-        // directly; UI UAC consent remains a separate real-PC gate.
-        let result = Command::new(&exe)
-            .args([
-                "tun-service",
-                "install",
-                "--auth-hash",
-                &hex(&Sha256::digest(c.token.as_bytes())),
-                "--port",
-                &c.port.to_string(),
-            ])
-            .status()
-            .unwrap();
-        assert!(result.success());
-        struct ServiceCleanup(PathBuf);
+        let marker = work.path().join("tun_service.dpapi");
+        fs::write(&marker, dpapi(&serde_json::to_vec(&c).unwrap(), true).unwrap()).unwrap();
+        let mut manager = TunManager::new(exe.clone(), work.path()).unwrap();
+        let standard = std::env::var("LITCHI_STANDARD_TUN_PORT").is_ok();
+        if !standard {
+            assert!(Command::new(&exe).args(["tun-service","install","--auth-hash",&hex(&Sha256::digest(c.token.as_bytes())),"--port",&c.port.to_string()]).status().unwrap().success());
+        }
+        struct ServiceCleanup(Option<PathBuf>);
         impl Drop for ServiceCleanup {
             fn drop(&mut self) {
-                let _ = Command::new(&self.0)
-                    .args(["tun-service", "uninstall"])
-                    .status();
+                if let Some(exe) = &self.0 { let _ = Command::new(exe).args(["tun-service","uninstall"]).status(); }
             }
         }
-        let _cleanup = ServiceCleanup(exe.clone());
+        let _cleanup = ServiceCleanup(if standard { None } else { Some(exe.clone()) });
         manager.credentials = Some(c);
         let sock = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = sock.local_addr().unwrap().port();
@@ -599,8 +600,7 @@ mod tests {
             .unwrap();
         manager.start(core.mixed_port()).unwrap();
         assert!(manager.ready());
-        let mut wfp = WfpGuard::new().unwrap();
-        wfp.engage(&exe).unwrap();
+        manager.set_protection(true).unwrap();
         let client = Client::builder()
             .no_proxy()
             .timeout(Duration::from_secs(10))
@@ -617,12 +617,12 @@ mod tests {
         assert_eq!(reply, "litchi-real-core-ok!");
         assert!(delivered.load(Ordering::SeqCst));
         manager.stop().unwrap();
-        assert!(wfp.healthy());
+        assert!(manager.protection_healthy());
         let blocked = TcpStream::connect_timeout(&physical_peer, Duration::from_secs(5))
             .expect_err("WFP must block physical egress after TUN teardown");
         assert_eq!(blocked.raw_os_error(), Some(10013), "expected WSAEACCES from WFP, not an unrelated timeout: {blocked}");
-        wfp.release().unwrap();
-        assert!(!wfp.healthy());
+        manager.set_protection(false).unwrap();
+        assert!(!manager.protection_healthy());
         TcpStream::connect_timeout(&physical_peer, Duration::from_secs(5))
             .expect("physical egress restored after WFP release");
         core.reload_dns(&nodes, crate::profile::DnsMode::System, None)

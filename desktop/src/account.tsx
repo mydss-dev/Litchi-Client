@@ -126,7 +126,7 @@ export function AccountDashboard({visible,revision,account,onNavigate,canLogout,
  const valid=!!v?.plan_id&&!v.banned&&(v.expired_at===null||v.expired_at>Date.now()/1000);
  const active=valid&&v!.quota_bytes>used;
  const exhausted=valid&&!active;
- const navItems:readonly [Page,string,IconName][]=[["orders","订单记录","receipt"],["support","工单支持","message"],["benefits","邀请好友","gift"],["password","修改密码","lock"],["telegram","Telegram 通知","send"]];
+ const navItems:readonly [Page,string,IconName][]=[["orders","订单记录","receipt"],["gift","礼品卡兑换","gift"],["support","工单支持","message"],["benefits","邀请好友","gift"],["password","修改密码","lock"],["telegram","Telegram 通知","send"]];
  return <section className="account-view" hidden={!visible}>
  <PageHeader title={t("账户")}><ToolButton disabled={account.loading||invite.loading} onClick={()=>{account.refresh();invite.refresh()}}><Icon name="refresh" size={14}/>{account.loading||invite.loading?t("刷新中…"):t("刷新")}</ToolButton></PageHeader>
  {account.error&&<div className="inline-error section-head" role="alert"><span>{t(account.error)}{account.value&&<> · {t("显示上次成功数据")}</>}</span><ToolButton disabled={account.loading} onClick={account.refresh}>{account.loading?t("刷新中…"):t("重试")}</ToolButton></div>}
@@ -140,7 +140,7 @@ export function AccountDashboard({visible,revision,account,onNavigate,canLogout,
  {features?.invite!==false&&invite.error&&<div className="inline-error section-head" role="alert"><span>{t(invite.error)}{invite.value&&<> · {t("显示上次成功数据")}</>}</span><ToolButton disabled={invite.loading} onClick={invite.refresh}>{invite.loading?t("刷新中…"):t("重试")}</ToolButton></div>}
  {features?.invite!==false&&<><div className="wallet-stats muted"><span>{t("可用佣金")} {v&&invite.value?money(invite.value.stat[4],v.currency):"—"}</span><span>{t("累计返佣")} {v&&invite.value?money(invite.value.stat[1],v.currency):"—"}</span></div>
  <div className="wallet-actions"><button className="secondary" onClick={()=>onNavigate("withdraw")}>{t("提现")}</button><button className="secondary" onClick={()=>onNavigate("transfer")}>{t("划转")}</button></div></>}</section>}</div>
- <section className="card account-services"><h2>{t("账户服务")}</h2><div className="service-grid">{navItems.filter(([id])=>id==="orders"?features?.orders!==false:id==="support"?features?.tickets!==false:id==="benefits"?features?.invite!==false:id==="telegram"?features?.telegram!==false:true).map(([id,label,icon])=><ServiceRow key={id} icon={icon} label={t(label)} onClick={()=>onNavigate(id)}/>)}<ServiceRow exit icon="logout" label={t("退出登录")} disabled={!canLogout} onClick={()=>setConfirm(true)}/></div></section>
+ <section className="card account-services"><h2>{t("账户服务")}</h2><div className="service-grid">{navItems.filter(([id])=>id==="orders"?features?.orders!==false||features?.wallet===true:id==="gift"?features?.gift_card===true&&features?.shop===false:id==="support"?features?.tickets!==false:id==="benefits"?features?.invite!==false:id==="telegram"?features?.telegram!==false:true).map(([id,label,icon])=><ServiceRow key={id} icon={icon} label={t(label)} onClick={()=>onNavigate(id)}/>)}<ServiceRow exit icon="logout" label={t("退出登录")} disabled={!canLogout} onClick={()=>setConfirm(true)}/></div></section>
  {confirm&&visible&&<Modal title={t("退出登录")} onClose={()=>setConfirm(false)}><p>{t("确认退出登录？")}</p><div className="button-row"><button className="secondary" onClick={()=>setConfirm(false)}>{t("取消")}</button><button disabled={!canLogout} onClick={()=>{setConfirm(false);onLogout()}}>{t("退出登录")}</button></div></Modal>}
  </section>
 }

@@ -15,7 +15,6 @@ use litchi_native::{
     traffic::{TrafficMeter, TrafficView},
     tun::{self, TunManager},
     update::{UpdateCheck, UpdateSource},
-    wfp::WfpGuard,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -184,7 +183,7 @@ struct Session {
     mode: Option<NetworkMode>,
     tun: Option<TunManager>,
     tun_may_be_active: bool,
-    wfp: Option<WfpGuard>,
+    wfp: bool,
     blocked_listener: Option<TcpListener>,
     holding: bool,
     kill_switch: bool,
@@ -340,22 +339,20 @@ impl Session {
         Ok(())
     }
     fn release_wfp(&mut self) -> Result<(), String> {
-        if let Some(guard) = self.wfp.as_mut() {
-            guard.release()?;
+        if self.wfp {
+            self.tun.as_ref().ok_or("TUN 控制状态丢失")?.set_protection(false)?;
         }
-        self.wfp = None;
+        self.wfp = false;
         Ok(())
     }
     fn set_wfp(&mut self, enabled: bool) -> Result<(), String> {
-        if enabled && self.wfp.is_none() {
-            let mut guard = WfpGuard::new()?;
-            guard.engage(&self.exe)?;
-            self.wfp = Some(guard);
-        } else if !enabled {
+        if enabled {
+            // Retain the attempted ownership on ambiguous failures, so rollback
+            // explicitly requests release and never assumes protection is off.
+            self.wfp = true;
+            self.tun.as_ref().ok_or("TUN 控制状态丢失")?.set_protection(true)?;
+        } else {
             self.release_wfp()?;
-        }
-        if enabled && !self.wfp.as_ref().is_some_and(WfpGuard::healthy) {
-            return Err("Windows 防泄漏规则安装后未能确认".into());
         }
         Ok(())
     }
@@ -454,10 +451,10 @@ impl Session {
         Ok(())
     }
     fn dns_failure(&mut self, error: String) -> String {
-        if self.kill_switch && self.mode == Some(NetworkMode::Tun) && self.wfp.is_some() {
+        if self.kill_switch && self.mode == Some(NetworkMode::Tun) && self.wfp {
             self.holding = true;
             self.protection_confirmed = self.holding_protected();
-            let message = format!("{error}；TUN 断网保护保持中");
+            let message = if self.protection_confirmed { format!("{error}；TUN 断网保护保持中") } else { format!("{error}；TUN 断网保护未确认") };
             self.issue = Some(message.clone());
             return message;
         }
@@ -499,7 +496,7 @@ impl Session {
             Some(NetworkMode::System) => self.blocked_listener.as_ref()
                 .and_then(|l| l.local_addr().ok())
                 .is_some_and(|a| self.proxy.is_owned(a.port()).unwrap_or(false)),
-            Some(NetworkMode::Tun) => self.wfp.as_ref().is_some_and(WfpGuard::healthy),
+            Some(NetworkMode::Tun) => self.wfp && self.tun.as_ref().is_some_and(TunManager::protection_healthy),
             None => false,
         }
     }
@@ -522,8 +519,7 @@ impl Session {
         let core_healthy = core.ready();
         let layer_healthy = match self.mode {
             Some(NetworkMode::System) => self.proxy.is_owned(port).unwrap_or(false),
-            Some(NetworkMode::Tun) => self.tun.as_ref().is_some_and(TunManager::ready)
-                && (!self.kill_switch || self.wfp.as_ref().is_some_and(WfpGuard::healthy)),
+            Some(NetworkMode::Tun) => (!self.kill_switch || self.wfp) && self.tun.as_ref().is_some_and(|t| t.ready_with_protection(self.kill_switch)),
             None => false,
         };
         if core_healthy && layer_healthy {
@@ -557,11 +553,11 @@ impl Session {
         if self.missed < 3 {
             return;
         }
-        if self.kill_switch && self.mode == Some(NetworkMode::Tun) && self.wfp.is_some() {
+        if self.kill_switch && self.mode == Some(NetworkMode::Tun) && self.wfp {
             // WFP remains owned until an explicit disconnect is confirmed.
             self.holding = true;
             self.protection_confirmed = self.holding_protected();
-            self.issue = Some("连接异常，TUN 断网保护保持中".into());
+            self.issue = Some(if self.protection_confirmed { "连接异常，TUN 断网保护保持中".into() } else { "连接异常，TUN 断网保护未确认".into() });
             return;
         }
         if self.kill_switch
@@ -1982,6 +1978,9 @@ fn install_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 fn main() {
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--wfp-service-helper") {
+        std::process::exit(if litchi_native::wfp::run_service_helper().is_ok() { 0 } else { 1 });
+    }
     let application = tauri::Builder::default()
         .setup(|app| {
             // Reserve the existing default-brand instance port: old and preview
@@ -2026,7 +2025,7 @@ fn main() {
                 mode: None,
                 tun: None,
                 tun_may_be_active: false,
-                wfp: None,
+                wfp: false,
                 blocked_listener: None,
                 holding: false,
                 kill_switch: false,
@@ -2364,7 +2363,7 @@ mod tests {
             mode: None,
             tun: None,
             tun_may_be_active: false,
-            wfp: None,
+            wfp: false,
             blocked_listener: None,
             holding: false,
             kill_switch: false,
@@ -2525,7 +2524,7 @@ mod tests {
             mode: None,
             tun: None,
             tun_may_be_active: false,
-            wfp: None,
+            wfp: false,
             blocked_listener: None,
             holding: false,
             kill_switch: false,
@@ -2543,7 +2542,7 @@ mod tests {
         manager.prepare().unwrap();
         s.tun = Some(manager);
         s.activate(NetworkMode::Tun, true).unwrap();
-        assert!(s.tun.as_ref().unwrap().ready() && s.wfp.is_some());
+        assert!(s.tun.as_ref().unwrap().ready() && s.wfp);
         assert!(!dir.path().join("proxy_snapshot.json").exists());
         s.core.as_ref().unwrap().select_node(&s.nodes, 2).unwrap();
         assert_eq!(s.core.as_ref().unwrap().current_selection().unwrap(), 2);
@@ -2580,7 +2579,7 @@ mod tests {
             s.traffic.latest().unwrap().session_bytes.unwrap() >= observed.session_bytes.unwrap()
         );
         assert_eq!(s.core.as_ref().unwrap().current_selection().unwrap(), 2);
-        assert!(s.proxy.is_owned(port).unwrap() && s.wfp.is_none() && !s.tun_may_be_active);
+        assert!(s.proxy.is_owned(port).unwrap() && !s.wfp && !s.tun_may_be_active);
         assert_eq!(
             (
                 s.core.as_ref().unwrap().pid(),

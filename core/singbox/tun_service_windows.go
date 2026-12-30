@@ -46,9 +46,11 @@ type tunServiceStartRequest struct {
 }
 
 type tunServiceStatus struct {
-	State string `json:"state"`
-	Error string `json:"error,omitempty"`
-	PID   int    `json:"pid"`
+	State               string `json:"state"`
+	Error               string `json:"error,omitempty"`
+	PID                 int    `json:"pid"`
+	ProtectionOwned     bool   `json:"protection_owned"`
+	ProtectionConfirmed bool   `json:"protection_confirmed"`
 }
 
 type tunRuntime struct {
@@ -59,6 +61,7 @@ type tunRuntime struct {
 	mainProxyPort   int
 	mainCoreExePath string
 	generation      uint64
+	wfp             *serviceWFP
 }
 
 func newTunRuntime() *tunRuntime {
@@ -68,7 +71,7 @@ func newTunRuntime() *tunRuntime {
 func (r *tunRuntime) snapshot() tunServiceStatus {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return tunServiceStatus{State: r.state, Error: r.lastErr, PID: os.Getpid()}
+	return tunServiceStatus{State: r.state, Error: r.lastErr, PID: os.Getpid(), ProtectionOwned: r.wfp != nil, ProtectionConfirmed: r.wfp != nil && r.wfp.request("health") == nil}
 }
 
 func (r *tunRuntime) start(req tunServiceStartRequest) error {
@@ -96,7 +99,6 @@ func (r *tunRuntime) start(req tunServiceStartRequest) error {
 	}
 	// Remember the expected path so the monitor can re-check if the port
 	// disappears and reappears.
-	r.mainCoreExePath = executable
 
 	config, err := buildTunBridgeConfig(req.MainProxyPort, req.MTU, req.StrictRoute, req.Stack, executable)
 	if err != nil {
@@ -108,6 +110,10 @@ func (r *tunRuntime) start(req tunServiceStartRequest) error {
 	if r.state == "running" && r.mainProxyPort == req.MainProxyPort {
 		return nil
 	}
+	if r.wfp != nil {
+		return fmt.Errorf("release previous protected session first")
+	}
+	r.mainCoreExePath = executable
 	r.generation++
 	_ = r.core.stop()
 	r.state = "starting"
@@ -222,6 +228,9 @@ func (s *litchiTunWindowsService) Execute(_ []string, changes <-chan svc.ChangeR
 		case svc.Stop, svc.Shutdown:
 			statuses <- svc.Status{State: svc.StopPending}
 			_ = runtime.stop()
+			runtime.mu.Lock()
+			_ = runtime.releaseProtectionLocked()
+			runtime.mu.Unlock()
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			_ = server.Shutdown(ctx)
 			cancel()
@@ -296,6 +305,31 @@ func startTunControlServer(settings tunServiceSettings, runtime *tunRuntime) (*h
 		writeStatus(w, http.StatusOK)
 	})
 
+	mux.HandleFunc("/protection", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !authorized(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		defer r.Body.Close()
+		var req struct {
+			Enabled  bool   `json:"enabled"`
+			OwnerPID uint32 `json:"owner_pid"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil || req.OwnerPID == 0 {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		if err := runtime.protection(req.Enabled, req.OwnerPID); err != nil {
+			http.Error(w, "WFP operation failed", http.StatusInternalServerError)
+			return
+		}
+		writeStatus(w, http.StatusOK)
+	})
+
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(settings.Port)))
 	if err != nil {
 		return nil, err
@@ -304,7 +338,7 @@ func startTunControlServer(settings tunServiceSettings, runtime *tunRuntime) (*h
 		Handler:           mux,
 		ReadHeaderTimeout: 2 * time.Second,
 		ReadTimeout:       5 * time.Second,
-		WriteTimeout:      5 * time.Second,
+		WriteTimeout:      11 * time.Second,
 		IdleTimeout:       15 * time.Second,
 		MaxHeaderBytes:    8 * 1024,
 	}
