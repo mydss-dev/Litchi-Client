@@ -2,8 +2,8 @@ import {t} from "./i18n";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import QRCode from "qrcode";
-import {Icon,Modal,Segmented} from "./ui";
-import {type Account,type Currency,type Plan,money,date,limit,periods} from "./account";
+import {Icon,Modal,Segmented,PageHeader,ToolButton} from "./ui";
+import {type Account,type Currency,type Plan,money,date,limit,periods,displayTrafficGB,planTitle} from "./account";
 
 type Order={trade_no:string;plan_id:number;plan:{name:string}|null;period:string;status:number;total_amount:number;handling_amount:number|null;balance_amount:number|null;discount_amount:number|null;surplus_amount:number|null;surplus_credit:number|null;created_at:number;paid_at:number|null};
 type Method={id:number;name:string;handling_fee_fixed:number|null;handling_fee_percent:number|null};
@@ -105,18 +105,18 @@ export function CommercePanel({view,visible,onBusy,onAccountChanged,onGift,onOrd
   const eligible=(plan:Plan)=>periods.filter(([key])=>plan[key]!==null&&(key!=="reset_price"||!!data&&canReset(plan,data.account))&&(filter==="all"||(filter==="period"&&key!=="onetime_price"&&key!=="reset_price")||(filter==="onetime"&&key==="onetime_price")||(filter==="reset"&&key==="reset_price")));
   const shownPlans=data?.catalog.plans.filter(plan=>eligible(plan).length>0)??[];
   const body=<section className="commerce-view" hidden={!visible}>
-    <div className="section-head" hidden={view==="recharge"}><h1>{t(view==="orders"?"订单记录":"套餐")}</h1><button className="secondary compact" disabled={busy||loading} onClick={()=>{setError("");void load();}}>{loading?t("刷新中…"):t("刷新")}</button></div>
+    <PageHeader hidden={view==="recharge"} title={t(view==="orders"?"订单记录":"套餐")} subtitle={view==="plans"&&data?shownPlans.length+" "+t("个套餐"):undefined}><ToolButton disabled={busy||loading} onClick={()=>{setError("");void load();}}><Icon name="refresh" size={14}/>{loading?t("刷新中…"):t("刷新")}</ToolButton>{view==="plans"&&<ToolButton onClick={onGift}>{t("礼品卡兑换")} <Icon name="chevron" size={15}/></ToolButton>}</PageHeader>
     {error&&<p className="inline-error" role="alert">{t(error)}</p>}
     {notice&&<p role="status" className="commerce-notice">{t(notice)}</p>}
     {!data&&loading&&<section className="card" role="status">{t("正在读取商城…")}</section>}
     {data&&currency&&<>
       <div className="commerce-page-body">
         <section className="commerce-column" hidden={view!=="plans"}>
-          <div className="section-head catalog-filter"><Segmented label={t("套餐")} options={[{value:"all",label:t("全部")},{value:"period",label:t("周期")},{value:"onetime",label:t("一次性")},{value:"reset",label:t("流量重置")}]} value={filter} onChange={setFilter}/><button className="secondary compact" onClick={onGift}>{t("礼品卡兑换")} <Icon name="chevron" size={16}/></button></div>
+          <div className="section-head catalog-filter"><Segmented label={t("套餐")} options={[{value:"all",label:t("全部")},{value:"period",label:t("周期")},{value:"onetime",label:t("一次性")},{value:"reset",label:t("流量重置")}]} value={filter} onChange={setFilter}/></div>
           {data.catalog.plans.length===0&&<p>{t("暂无可购买套餐")}</p>}
           {blocked&&<p className="muted">{t("请先处理待支付或开通中的订单。")}</p>}
-          <div className="catalog-grid">{shownPlans.map(plan=><article className="card catalog-item plan-card" key={plan.id}>
-            <span className="node-tag plan-kind">{t(eligible(plan)[0][0]==="onetime_price"?"一次性":eligible(plan)[0][0]==="reset_price"?"流量重置":"周期套餐")}</span><h2>{plan.name}</h2><div className="plan-price"><strong>{money(plan[eligible(plan)[0][0]]!,currency)}</strong><small>{t(eligible(plan)[0][1])}</small></div><dl className="plan-details"><div><dt>{t("流量")}</dt><dd>{plan.transfer_enable} GB</dd></div><div><dt>{t("设备限制")}</dt><dd>{limit(plan.device_limit,"IP")}</dd></div><div><dt>{t("速度限制")}</dt><dd>{limit(plan.speed_limit,"Mbps")}</dd></div></dl>
+          <div className="catalog-grid">{shownPlans.map(plan=><article className={"card catalog-item plan-card"+(data.account.plan_id===plan.id?" current-plan":"")} key={plan.id}>
+            <div className="plan-heading"><h2>{planTitle(plan.name)}</h2><div className="plan-head-badges"><span className="node-tag plan-kind">{t(eligible(plan)[0][0]==="onetime_price"?"一次性":eligible(plan)[0][0]==="reset_price"?"流量重置":"周期套餐")}</span>{data.account.plan_id===plan.id&&<span className="status-chip success">{t("当前套餐")}</span>}</div></div><div className="plan-price"><strong>{money(plan[eligible(plan)[0][0]]!,currency)}</strong><small>{t(eligible(plan)[0][1])}</small></div><dl className="plan-details"><div><dt>{t("流量")}</dt><dd title={plan.transfer_enable+" GB"}>{displayTrafficGB(plan.transfer_enable)}</dd></div><div><dt>{t("设备限制")}</dt><dd>{limit(plan.device_limit,"IP")}</dd></div><div><dt>{t("速度限制")}</dt><dd>{limit(plan.speed_limit,"Mbps")}</dd></div></dl>
             <button disabled={busy||loading||blocked||!!error} onClick={()=>{const [key,label]=eligible(plan)[0];pick({plan,period:key,price:plan[key]!,label})}}>{t("选择套餐")}</button>
           </article>)}</div>{shownPlans.length===0&&<p className="card empty-state">{t("未匹配到套餐")}</p>}
           {purchase&&visible&&view==="plans"&&<Modal title={t("确认订单")} busy={busy} onClose={()=>setPurchase(null)} error={error}><div className="commerce-column"><div className="period-list">{eligible(purchase.plan).map(([key,label])=><button key={key} className="secondary period" disabled={busy} aria-pressed={purchase.period===key} onClick={()=>pick({plan:purchase.plan,period:key,price:purchase.plan[key]!,label})}><span>{t(label)}</span><strong>{money(purchase.plan[key]!,currency)}</strong></button>)}</div><div className="section-head"><span>{purchase.plan.name} · {t(purchase.label)}</span><strong>{money(purchase.price,currency)}</strong></div>

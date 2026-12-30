@@ -3,6 +3,7 @@ Runs the actual production renderer build and captures layout/keyboard/appearanc
 using a disposable Windows Chromium browser with strictly synthetic IPC data.
 """
 import os
+import re
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -77,6 +78,12 @@ def browser_path():
     return next((x for x in paths if x and Path(x).is_file()),None)
 
 def main():
+    # Styles must reference shared semantic theme tokens, not per-component values.
+    css=(ROOT/"src"/"style.css").read_text(encoding="utf-8")
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(",css)
+    assert all(v.startswith("var(") for v in re.findall(r"border-radius:([^;}]+)",css))
+    spacing=re.findall(r"(?<![\w-])(?:padding(?:-[\w-]+)?|margin(?:-[\w-]+)?|gap|row-gap|column-gap):([^;}]+)",css)
+    assert not any(re.search(r"(?<![\w-])-?\d+px\b",v) for v in spacing)
     executable=browser_path()
     assert executable, "Windows Chromium executable required for visual acceptance"
     server=ThreadingHTTPServer(("127.0.0.1",0),partial(QuietHandler,directory=ROOT/"dist"))
@@ -107,7 +114,7 @@ def main():
                 primary=page.get_by_role("button",name="断开连接",exact=True)
                 assert primary.bounding_box()["y"]+primary.bounding_box()["height"] <= h, "primary action below fold"
                 if (w,h)==(960,680):
-                    for selector,expected in [(".window-titlebar",(0,0,960,44)),(".app-sidebar",(0,44,72,636)),(".connect-button",(369,215,294,62)),(".dock-card",(96,500,840,144))]:
+                    for selector,expected in [(".window-titlebar",(0,0,960,44)),(".app-sidebar",(0,44,72,636)),(".connect-button",(369,211,294,62)),(".dock-card",(96,484,840,148))]:
                         box=page.locator(selector).bounding_box()
                         for key,x in zip(("x","y","width","height"),expected):
                             assert abs(box[key]-x)<=15,(selector,key,box[key],x)
@@ -118,6 +125,10 @@ def main():
                 expect(page.get_by_role("button",name="节点选择",exact=True)).to_be_visible()
                 page.get_by_role("button",name="节点选择",exact=True).click()
                 expect(page.get_by_role("heading",name="节点",exact=True)).to_be_visible()
+                expect(page.get_by_role("combobox",name="筛选协议")).to_be_visible()
+                expect(page.get_by_role("combobox",name="延迟")).to_be_visible()
+                assert page.locator(".nodes-view .page-header").evaluate("(e)=>getComputedStyle(e).minHeight")=="44px"
+                assert page.locator(".nodes-view .tool-button").first.evaluate("(e)=>getComputedStyle(e).height")=="32px"
                 page.get_by_role("button",name="批量测速",exact=True).click()
                 expect(page.get_by_role("checkbox",name="日本 01",exact=True)).to_be_visible()
                 page.get_by_role("button",name="取消",exact=True).click()
@@ -201,7 +212,7 @@ def main():
             expect(page.get_by_text("203.0.113.24",exact=True)).to_be_visible()
             page.get_by_role("button",name="展开连接信息",exact=True).click()
             geometry(page,"approved F expanded")
-            for selector,expected in [(".window-titlebar",(0,0,960,44)),(".home-banner",(88,52,856,44)),(".connect-button",(369,215,294,62)),(".dock-card",(96,500,840,144)),(".connection-info",(201,340,630,45))]:
+            for selector,expected in [(".window-titlebar",(0,0,960,44)),(".home-banner",(156,52,720,38)),(".connect-button",(369,211,294,62)),(".dock-card",(96,484,840,148)),(".connection-info",(201,332,630,46))]:
                 box=page.locator(selector).bounding_box()
                 for key,x in zip(("x","y","width","height"),expected):
                     assert abs(box[key]-x)<=15,(selector,key,box[key],x)
@@ -220,7 +231,10 @@ def main():
             assert page.locator(".app-sidebar button[aria-current=page]").evaluate("(e)=>getComputedStyle(e).backgroundColor")=="rgb(255, 232, 226)"
             rail=page.locator(".app-sidebar").bounding_box()
             settings=page.locator(".app-sidebar .desktop-nav > button:last-child").bounding_box()
-            assert 12<=rail["y"]+rail["height"]-(settings["y"]+settings["height"])<=20
+            first=page.locator(".app-sidebar .desktop-nav > button").first.bounding_box()
+            assert abs((first["y"]+settings["y"]+settings["height"])/2-(rail["y"]+rail["height"]/2))<=3
+            assert page.locator(".dock-handle").bounding_box()["y"]+page.locator(".dock-handle").bounding_box()["height"]<=660
+            assert page.locator(".connection-mode-grid").evaluate("(e)=>getComputedStyle(e).gap")=="12px"
             assert page.locator(".app-sidebar button svg").first.get_attribute("stroke-width")=="1.5"
             page.screenshot(path=str(OUT/"approved-f-expanded-light.png"))
             page.get_by_role("button",name="收起连接信息",exact=True).click()
@@ -233,8 +247,26 @@ def main():
             page.goto(url,wait_until="networkidle")
             expect(page.get_by_text("未连接",exact=True)).to_be_visible()
             assert page.evaluate("window.__exitCalls||0")==0
-            expect(page.locator(".connection-info dd")).to_have_text(["—","—","—"])
+            expect(page.locator(".connection-info")).to_have_count(0)
+            expect(page.locator(".connection-info-placeholder")).to_contain_text("连接后显示出口 IP")
+            expect(page.locator(".dock-stats")).to_contain_text("连接后显示实时流量")
+            expect(page.locator(".dock-stats")).to_contain_text("84 GB")
             page.screenshot(path=str(OUT/"approved-f-disconnected-dark.png"))
+            page.close()
+            # Extreme values are real data representations, not inferred unlimited quotas.
+            page=browser.new_page(viewport={"width":960,"height":680},color_scheme="light",locale="zh-CN")
+            extreme=SCRIPT.replace("balance_cents:5800","balance_cents:4487500").replace("quota_bytes:1024**3*100","quota_bytes:1024**3*999999").replace('name:"标准套餐",transfer_enable:100','name:"💎 标准套餐",transfer_enable:999999')
+            page.add_init_script(extreme)
+            page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
+            page.goto(url,wait_until="networkidle")
+            page.locator(".app-sidebar").get_by_role("button",name="账户",exact=True).click()
+            expect(page.locator(".wallet-amount")).to_contain_text("44,875.00")
+            expect(page.locator(".usage-label")).to_contain_text("976.56 TB")
+            geometry(page,"large actual account values")
+            page.locator(".app-sidebar").get_by_role("button",name="套餐",exact=True).click()
+            expect(page.locator(".plan-heading h2")).to_have_text("标准套餐")
+            expect(page.locator(".plan-details")).to_contain_text("976.56 TB")
+            geometry(page,"large actual plan values")
             page.close()
             # Signed-out layout: all three entry modes remain reachable.
             page=browser.new_page(viewport={"width":960,"height":680},color_scheme="light",locale="zh-CN")

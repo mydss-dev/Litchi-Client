@@ -1962,5 +1962,17 @@
   "读取失败": [
     "Unavailable",
     "讀取失敗"
+  ],
+  "连接后显示出口 IP 与归属地": [
+    "Connect to see exit IP and location",
+    "連線後顯示出口 IP 與歸屬地"
+  ],
+  "连接后显示实时流量": [
+    "Connect to see live traffic",
+    "連線後顯示即時流量"
+  ],
+  "个套餐": [
+    "plans",
+    "個方案"
   ]
 }

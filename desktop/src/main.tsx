@@ -208,11 +208,11 @@ function App() {
       <div className="connection-focus">
         <span className={"status-chip "+(state.connected?"success":state.holding||state.message?"warning":"neutral")} role="status">{state.holding?t("断网保护中"):state.connected?t("已连接"):state.message?t("连接异常"):statusKnown?t("未连接"):t("正在读取连接状态…")}</span>
         <div className={"connect-halo "+(state.connected?"connected":"")}><button className="connect-button" aria-label={connectLabel} disabled={(!statusKnown&&!state.connected&&!state.holding&&!state.message) || busy || securityResetting || (testing&&!state.connected&&!state.holding&&!state.message) || (state.selection===null&&!state.connected&&!state.holding&&!state.message)} onClick={()=>void operation(async()=> {if(state.connected || state.holding || state.message) await invoke("disconnect");else await invoke("connect");})}><Icon name="power" size={24}/><span>{busy?connectLabel:state.connected?durationLabel(state.connected_seconds):connectLabel}</span></button></div>
-        <dl className="connection-info" aria-label={t("连接信息")} title={exitError||undefined}>
+        {state.connected?<dl className="connection-info" aria-label={t("连接信息")} title={exitError||undefined}>
          <div><dt>IPv4</dt><dd title={exitInfo?.ipv4_error||exitInfo?.ipv4||exitError||undefined}>{infoValue(exitInfo?.ipv4)}</dd></div>
          <div><dt>IPv6</dt><dd title={exitInfo?.ipv6_error||exitInfo?.ipv6||exitError||undefined}>{infoValue(exitInfo?.ipv6)}</dd></div>
          <div><dt>{t("IP 归属地")}</dt><dd title={exitInfo?.location_error||locationLabel(exitInfo)||exitError||undefined}>{infoValue(locationLabel(exitInfo))}</dd></div>
-        </dl>
+        </dl>:<div className="connection-info-placeholder">{t("连接后显示出口 IP 与归属地")}</div>}
         {state.connected&&!exitLoading&&(!!exitError||!!exitInfo?.ipv4_error||!!exitInfo?.location_error)&&<button className="exit-retry text-link" onClick={()=>setExitRevision(v=>v+1)}>{t("刷新出口信息")}</button>}
       </div>
       <div className={"connection-dock "+(expanded?"expanded":"collapsed")}>{expanded&&<div className="dock-card card"><div className="dock-node"><h2>{t("当前节点")}</h2>
@@ -221,10 +221,10 @@ function App() {
         <Segmented label={t("连接模式")} options={[{value:"system",label:t("系统代理")},{value:"tun",label:"TUN "+t("模式"),disabled:!state.tun_available,title:!state.tun_available?t("TUN（需安装至 Program Files）"):undefined}]} value={networkMode} disabled={settingsDisabled} onChange={mode=>void operation(()=>invoke("switch_network",{mode,killSwitch}))}/>
         <Segmented label={t("代理模式")} options={[{value:"rule",label:t("规则")},{value:"global",label:t("全局")},{value:"direct",label:t("直连")}]} value={state.connected?state.routing_mode??"":state.preferences.proxy_mode} disabled={settingsDisabled||(state.connected&&state.routing_mode===null)} onChange={mode=>void operation(()=>invoke("set_routing_mode",{mode}))}/>
         </div>
-        <dl className="dock-stats">
-          <div><dt>{t("上行")}</dt><dd>{dataSize(state.connected?state.traffic?.upload_bps:null,true)}</dd></div>
+        <dl className={"dock-stats"+(state.connected?"":" offline")}>
+          {state.connected?<><div><dt>{t("上行")}</dt><dd>{dataSize(state.connected?state.traffic?.upload_bps:null,true)}</dd></div>
           <div><dt>{t("下行")}</dt><dd>{dataSize(state.connected?state.traffic?.download_bps:null,true)}</dd></div>
-          <div><dt>{t("本次流量")}</dt><dd title={t("本地已统计流量，不是套餐计费流量")}>{dataSize(state.connected?state.traffic?.session_bytes:null)}</dd></div>
+          <div><dt>{t("本次流量")}</dt><dd title={t("本地已统计流量，不是套餐计费流量")}>{dataSize(state.connected?state.traffic?.session_bytes:null)}</dd></div></>:<div className="offline-caption">{t("连接后显示实时流量")}</div>}
           <div><dt>{t("剩余流量")}</dt><dd title={homeAccountError||undefined} className={homeAccountError?"unavailable":undefined}>{homeAccount?dataSize(Math.max(0,homeAccount.quota_bytes-homeAccount.uploaded_bytes-homeAccount.downloaded_bytes)):homeAccountError?t("读取失败"):"—"}</dd></div>
         </dl></div>}
         <button className="dock-handle" aria-expanded={expanded} aria-label={expanded?t("收起连接信息"):t("展开连接信息")} onClick={()=>setExpanded(v=>!v)}><Icon name={expanded?"down":"up"}/></button>

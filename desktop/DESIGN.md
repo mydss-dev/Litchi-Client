@@ -13,7 +13,7 @@
 
 ## 2. 跨端共享主题
 
-2026-12-30 用户确认：采用手机端 `V3Palette` 与 `V3Radius` 的语义层级，Windows 保留 F 的布局，禁止新增动效。唯一实现来源为 `src/theme.css`；所有普通组件只引用语义变量，禁止写入色值或圆角数值。
+2026-12-30 用户确认：采用手机端 `V3Palette` 与 `V3Radius` 的语义层级，Windows 保留 F 的布局，禁止新增动效。唯一实现来源为 `src/theme.css`；所有普通组件引用共享颜色、圆角和间距变量，禁止写入色值、圆角或间距数值。
 
 |角色|Light|Dark|
 |---|---|---|
@@ -28,9 +28,9 @@
 |连接状态绿|#137E4B|#3FD68C|
 |细描边|#E9EAEF|#272C34|
 
-浅色连接按钮通过同色相加深保证白字对比度。浅色与深色继承同一组圆角层级（12/16/22/28px、pill、glyph、半圆拉手）。F 地图弱化为静态中性点阵，不添加定位动画；纯白圆角卡片、细描边与轻薄阴影。72px 侧栏同画布背景、细分隔线、1.5px 线性图标、设置沉底。
+浅色连接按钮通过同色相加深保证白字对比度。浅色与深色继承同一组圆角层级（12/16/22/28px、pill、glyph、半圆拉手）。F 地图弱化为静态中性点阵，不添加定位动画；纯白圆角卡片、细描边与轻薄阴影。72px 侧栏使用轻微底色差和极淡细分隔线、1.5px 线性图标，整组纵向居中，设置前一条短分隔线；选中态 12px 圆角。顶部通知 720px 宽/38px 高（内容长时自然增高）中性底，强调色限图标及必要操作。
 
-F 展开态：底部 840px 横向单卡，左列节点、中列两行分段控件、右列上行/下行/本次流量/剩余流量；窄窗口按内容自然换行，不挤压主按钮。折叠态仅保留底部半圆拉手。剩余套餐流量来自真实后端账户字段；速度和本次流量来自本地核心实测，非计费流量，错误保持可见，不用假值。
+F 展开态：底部 840px 横向单卡，左列节点、中列两行分段控件、右列上行/下行/本次流量/剩余流量；窄窗口按内容自然换行，不挤压主按钮。折叠态仅保留圆角拉手；拉手与窗口下边缘保持 20px 间距，展开态两组模式间 12px。断开时不渲染无意义 IP、实时速率或本次流量空占位，仅保留轻提示及有效剩余流量。剩余套餐流量来自真实后端账户字段；速度和本次流量来自本地核心实测，非计费流量，错误保持可见，不用假值。
 
 ## 3. 通用状态（同一组件统一实现）
 
@@ -104,3 +104,17 @@ F 展开态：底部 840px 横向单卡，左列节点、中列两行分段控�
 - Token values are exclusively in the CSS theme declaration (white/dark/default system). Static scanner may count these definitions as hardcoded colors; they are token definitions, not hardcoded component styling. Desktop shell deliberately keeps a fixed navigation rail and scrollable workspace; mobile browser viewport rules do not apply.
 
 Reference: [ipify API](https://www.ipify.org/) and [IPinfo legacy lookup](https://support.ipinfo.io/hc/en-us/articles/34121895556242-Legacy-Free-API-vs-IPinfo-Lite).
+
+## 7. 统一桌面页面骨架（11:58 用户校正）
+
+- `PageHeader`：24px 标题+13px 数量/副标，右侧最多两个 32px 轻描边 ToolButton，窄宽自然换行。
+
+- `ToolButton`：32px、12px 圆角，统一 1px 细描边，主操作按语义使用已有 action；普通按钮 44px，同一圆角体系。
+
+- `CompactSelect`：32px，统一按钮圆角与分割线，用于筛选/排序。工具栏最多两行（批量选择态独立出现）。
+
+- `ServiceRow` 与节点行：44px 或更高、细线图标 1.5px、淡分割线、选中时细描边而非整块高饱和填充。
+
+- 金额保留真实精度；大流量单位自然进位，准确原始值可查，不把 999999 假定为不限。无数据、失败、未测速分别表达；账户和节点数据不替换为样例。套餐名字仅显示层去 Emoji，购买 ID 与后端名称不改。不擅自编造推荐字段，当前套餐以实际账户 plan_id 识别。
+
+- 布局线框：节点=页头 / 搜索+协议+延迟 / 地区+排序+批量 / 列表；套餐=页头 / 分段筛选 / 等宽两列卡片；账户=页头 / 账号条 / 套餐与钱包双卡 / 带图标服务列表 / 低调退出。三页统一固定页边距、卡片间距与字号。
