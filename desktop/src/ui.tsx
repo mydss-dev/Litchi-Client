@@ -11,8 +11,8 @@ export function Icon({name,size=20}:{name:IconName,size?:number}){
  logout:<><path d="M10 4H5v16h5M9 12h12m-5-5 5 5-5 5"/></>};
  return <svg aria-hidden="true" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
 }
-export function PageHeader({title,subtitle,children,hidden=false}:{title:string;subtitle?:ReactNode;children?:ReactNode;hidden?:boolean}){
- return <header className="page-header" hidden={hidden}><div className="page-heading"><h1>{title}</h1>{subtitle!==undefined&&<span className="muted">{subtitle}</span>}</div><div className="page-actions">{children}</div></header>
+export function PageHeader({title,subtitle,children,hidden=false,onBack}:{title:string;subtitle?:ReactNode;children?:ReactNode;hidden?:boolean;onBack?:()=>void}){
+ return <header className="page-header" hidden={hidden}><div className="page-heading">{onBack&&<button type="button" className="page-back" onClick={onBack} aria-label={t("返回")}><Icon name="chevron" size={18}/></button>}<h1>{title}</h1>{subtitle!==undefined&&<span className="muted">{subtitle}</span>}</div><div className="page-actions">{children}</div></header>
 }
 export function ToolButton({className="",children,...props}:ButtonHTMLAttributes<HTMLButtonElement>){
  return <button type="button" className={"tool-button secondary "+className} {...props}>{children}</button>

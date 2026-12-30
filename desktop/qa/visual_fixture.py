@@ -49,6 +49,7 @@ SCRIPT = r"""
     case "notices":return {data:[],total:0};
     case "knowledge":return {};
     case "invite_info":return {codes:[],stat:[0,0,0,0,0]};
+    case "invite_link":return "https://example.invalid/register?code="+encodeURIComponent(args.code);
     case "invite_config":return {currency:"CNY",currency_symbol:"¥",withdraw_close:1,withdraw_methods:[]};
     case "commission_details":return {data:[],total:0};
     case "telegram_status":return {bound:false,bot_username:"Litchi_QA_bot",bot_error:null};
@@ -184,6 +185,29 @@ def main():
                 page.get_by_role("button",name="使用帮助",exact=True).click()
                 geometry(page,f"knowledge {w}")
                 page.get_by_role("button",name="设置",exact=True).click()
+                page.get_by_role("button",name="浅色",exact=True).click()
+                page.wait_for_function("document.documentElement.dataset.theme === 'light'")
+                for sub in ["订单记录","邀请好友","Telegram 通知","流量明细","工单支持"]:
+                    page.get_by_role("navigation",name="主导航").get_by_role("button",name="账户",exact=True).click()
+                    page.get_by_role("button",name=sub,exact=True).click()
+                    page.wait_for_timeout(180)
+                    geometry(page,f"light detail {sub} {w}")
+                    if sub=="流量明细":
+                        expect(page.locator(".traffic-overview .traffic-quota")).to_be_visible()
+                        expect(page.get_by_role("heading",name="流量趋势",exact=True)).to_be_visible()
+                        expect(page.locator(".traffic-day")).to_have_count(1)
+                        page.get_by_role("button",name="30天",exact=True).click()
+                        expect(page.locator(".traffic-day")).to_have_count(1)
+                    if sub=="邀请好友":
+                        expect(page.locator(".metric-grid.four .metric-tile")).to_have_count(4)
+                    if sub=="订单记录":
+                        query=page.get_by_role("textbox",name="搜索订单")
+                        query.fill("not-present")
+                        expect(page.locator(".history-row")).to_have_count(0)
+                        query.fill("")
+                        expect(page.locator(".history-row")).to_have_count(1)
+                    page.screenshot(path=str(OUT/f"light-detail-{w}-{sub}.png"))
+                page.get_by_role("navigation",name="主导航").get_by_role("button",name="设置",exact=True).click()
                 page.get_by_label("语言",exact=True).select_option("en")
                 page.wait_for_function("document.documentElement.lang === 'en-US'")
                 page.get_by_role("heading",name="Settings",exact=True).wait_for()
@@ -202,6 +226,38 @@ def main():
                 page.screenshot(path=str(OUT/f"traditional-settings-{w}.png"))
                 assert not errors, errors
                 page.close()
+            # Populated, synthetic records also exercise the artboard's hierarchy.
+            populated=SCRIPT.replace('case "traffic_records":return [{u:128000,d:550000,record_at:now,server_rate:1}];','case "traffic_records":return Array.from({length:7},(_,i)=>({u:(i+1)*1024**2,d:(8-i)*1024**2*(i%3+1),record_at:now-i*86400,server_rate:1}));')
+            populated=populated.replace('case "invite_info":return {codes:[],stat:[0,0,0,0,0]};','case "invite_info":return {codes:[{code:"DEMO2026",pv:12,created_at:now}],stat:[12,2600,800,20,1800]};').replace('case "commission_details":return {data:[],total:0};','case "commission_details":return {data:[{id:1,order_amount:4000,get_amount:800,trade_no:"QA-ORDER-001",created_at:now},{id:2,order_amount:9000,get_amount:1800,trade_no:"QA-ORDER-002",created_at:now-86400}],total:2};')
+            populated=populated.replace('case "tickets":return [];','case "tickets":return [{id:1,subject:"无法连接节点",level:1,status:0,reply_status:0,message:null,updated_at:now},{id:2,subject:"套餐续费咨询",level:0,status:1,reply_status:1,message:null,updated_at:now-86400},{id:3,subject:"支付问题",level:2,status:1,reply_status:1,message:null,updated_at:now-172800}];').replace('case "ticket_image_enabled":return true;','case "ticket_detail":return {id:args.id,subject:"无法连接节点",level:1,status:0,reply_status:0,message:[],updated_at:now};case "ticket_image_enabled":return true;')
+            populated=populated.replace('case "orders":return [{trade_no:"QA-ORDER-001",plan_id:1,plan:{name:"标准套餐"},period:"month_price",status:3,total_amount:1500,handling_amount:0,balance_amount:0,discount_amount:0,surplus_amount:0,surplus_credit:0,created_at:now,paid_at:now}];','case "orders":return [0,3,2].map((status,i)=>({trade_no:"QA-ORDER-00"+(i+1),plan_id:1,plan:{name:"标准套餐"},period:"month_price",status,total_amount:1500,handling_amount:0,balance_amount:0,discount_amount:0,surplus_amount:0,surplus_credit:0,created_at:now-i*86400,paid_at:status===3?now:null}));')
+            # Detail response agrees with the synthetic list status.
+            populated=populated.replace('trade_no:args.tradeNo,plan_id:1,plan:{name:"标准套餐"},period:"month_price",status:3','trade_no:args.tradeNo,plan_id:1,plan:{name:"标准套餐"},period:"month_price",status:({"QA-ORDER-001":0,"QA-ORDER-002":3,"QA-ORDER-003":2})[args.tradeNo]')
+            page=browser.new_page(viewport={"width":960,"height":680},color_scheme="light",locale="zh-CN")
+            page.add_init_script(populated)
+            page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
+            page.goto(url,wait_until="networkidle")
+            for sub,filename in [("流量明细","traffic"),("邀请好友","invite"),("订单记录","orders"),("工单支持","tickets"),("Telegram 通知","telegram")]:
+                page.get_by_role("navigation",name="主导航").get_by_role("button",name="账户",exact=True).click()
+                page.get_by_role("button",name=sub,exact=True).click()
+                page.wait_for_timeout(200)
+                if filename=="traffic":
+                    expect(page.locator(".traffic-day")).to_have_count(7)
+                elif filename=="invite":
+                    expect(page.locator(".metric-grid.four .metric-tile")).to_have_count(4)
+                    expect(page.get_by_text("DEMO2026",exact=True)).to_be_visible()
+                    expect(page.get_by_label("邀请链接",exact=True)).to_have_value("https://example.invalid/register?code=DEMO2026")
+                elif filename=="orders":
+                    expect(page.locator(".history-row")).to_have_count(3)
+                    page.get_by_role("button",name="已取消",exact=True).click()
+                    expect(page.locator(".history-row")).to_have_count(1)
+                    page.get_by_role("button",name="全部",exact=True).click()
+                elif filename=="tickets":
+                    page.get_by_role("button",name="工单",exact=True).click()
+                    expect(page.locator(".ticket-history-row")).to_have_count(3)
+                geometry(page,filename)
+                page.screenshot(path=str(OUT/f"artboard-{filename}.png"))
+            page.close()
             # The actual approved F artboard includes an unpaid-order bar.
             # This is a synthetic screenshot fixture, not a live payment.
             page=browser.new_page(viewport={"width":960,"height":680},color_scheme="light",locale="zh-CN")

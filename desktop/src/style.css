@@ -100,3 +100,82 @@ input[role=switch]{appearance:none;position:relative;flex:0 0 42px;width:42px;he
 @container(max-width:600px){.catalog-grid{grid-template-columns:minmax(0,1fr)}.service-grid{grid-template-columns:minmax(0,1fr)}.node-tools-top{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.node-tools-top .search-field{grid-column:1/-1}}
 
 .tool-button.secondary{background:var(--surface);border-color:var(--line)}.account-identity{padding:var(--g16)}.account-summary{padding:var(--g16)}.account-services{padding:var(--g16)}.plan-card{grid-template-rows:auto auto 1fr auto}
+
+/* The approved secondary-page artboards use the same full-width workspace. */
+.full-detail,.traffic-overview{display:grid;gap:var(--g12);min-width:0;width:100%}
+.settings-view>.page-header{grid-column:1/-1}
+.metric-grid{display:grid;gap:var(--g12);min-width:0}
+.metric-grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.metric-grid.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.metric-tile{display:grid;gap:var(--g8);align-content:center;padding:var(--g16);min-height:92px}
+.metric-tile>span{font-size:var(--small-text-size);color:var(--muted)}
+.metric-tile>strong,.metric-value{font-size:23px;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.traffic-quota{gap:var(--g8)}
+.traffic-quota .metric-value{font-size:30px}
+.traffic-chart{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(20px,1fr);gap:var(--g8);min-width:0;overflow-x:auto;align-items:end;padding:var(--g8) 0}
+.traffic-day{display:grid;gap:var(--g8);min-width:0;text-align:center}
+.traffic-day small{white-space:nowrap;font-size:11px}
+.traffic-bar-track{height:92px;display:flex;align-items:flex-end;justify-content:center}
+.traffic-bar{background:var(--success);width:min(34px,80%);border-radius:var(--glyph-radius) var(--glyph-radius) var(--flat-radius) var(--flat-radius)}
+.traffic-overview .section-head .segmented{min-height:var(--tool-height)}
+.traffic-overview .section-head .segmented button{min-height:24px}
+.telegram-card{padding:var(--g24)}
+.telegram-card .section-head strong{font-size:20px;overflow-wrap:anywhere}
+.invite-detail .catalog-item{background:var(--field);display:grid;grid-template-columns:1fr auto;align-items:center}
+.invite-detail .catalog-item>p{grid-column:1}
+.invite-detail .catalog-item>.tool-button{grid-column:2;grid-row:2}
+.invite-detail .catalog-item>.section-head{grid-column:1/-1}
+.history-tools{display:flex;align-items:center;gap:var(--g8);flex-wrap:wrap}
+.history-tools .search-field{flex:1;min-width:180px}
+.history-tools .segmented{min-height:var(--tool-height)}
+.history-tools .segmented button{min-height:24px}
+.history-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:var(--g12);width:100%;min-height:88px;text-align:left;color:var(--text);background:var(--surface);padding:var(--g16);border-radius:var(--radius);font-weight:400}
+.history-row>span:last-child{text-align:right}
+.history-row .status-chip{display:inline-flex;justify-content:center;white-space:nowrap}
+.history-row .history-action{display:flex;align-items:center;gap:var(--s4);font-size:var(--small-text-size);white-space:nowrap;color:var(--muted)}
+.history-row[aria-pressed=true]{background:var(--surface);border-color:var(--selected-line)}
+.ticket-history-row{grid-template-columns:minmax(0,1fr) auto auto}
+.ticket-view .segmented{width:max-content;max-width:100%;min-height:var(--tool-height)}
+.ticket-view .segmented button{min-height:24px}
+@container(min-width:750px){.catalog-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container(max-width:600px){.metric-grid.four,.metric-grid.three{grid-template-columns:repeat(2,minmax(0,1fr))}.history-row{grid-template-columns:minmax(0,1fr) auto}.ticket-history-row{grid-template-columns:minmax(0,1fr) auto auto}.traffic-chart{grid-auto-columns:minmax(38px,1fr)}}
+
+.page-back{width:28px;height:32px;min-height:32px;padding:0;color:var(--muted);background:transparent;border:0;border-radius:var(--chip-radius);flex:none;align-self:center}
+.page-back svg{transform:rotate(180deg)}
+.page-heading:has(.page-back){align-items:center;gap:var(--s4)}
+.history-tools .segmented,.traffic-overview .section-head .segmented,.page-actions .segmented{width:auto;flex:0 0 auto}
+.history-tools .segmented button,.traffic-overview .section-head .segmented button,.page-actions .segmented button{white-space:nowrap;min-width:50px;flex:1 0 auto}
+.history-tools .search-field input:focus-visible{outline:0}
+.history-tools .search-field{min-height:var(--control)}
+.history-tools .history-action,.history-row .history-action{min-width:82px}
+.history-row{min-height:106px}
+.history-row .pay-action{background:var(--action);color:var(--on-action);padding:var(--s10) var(--g12);border-radius:var(--control-radius)}
+.ticket-list{gap:0;padding:0 var(--g16)}
+.ticket-history-row{grid-template-columns:minmax(0,1fr) auto auto auto;border:0;border-bottom:1px solid var(--line);border-radius:var(--flat-radius);padding:var(--g16) var(--s4);min-height:94px;box-shadow:none}
+.ticket-history-row:last-child{border-bottom:0}
+.ticket-history-row[aria-pressed=true]{border-bottom-color:var(--line)}
+.traffic-quota{min-height:138px}
+.quota-value{display:flex;align-items:baseline;gap:var(--g16)}
+.traffic-chart{grid-auto-columns:minmax(36px,1fr);border-bottom:1px solid var(--line)}
+.traffic-bar{background:var(--chart-bar)}
+.traffic-bar-track{height:104px}
+.traffic-day small{font-size:var(--small-text-size)}
+@container(max-width:600px){.ticket-history-row{grid-template-columns:minmax(0,1fr) auto auto auto}.history-tools .segmented{max-width:100%;flex-wrap:wrap}.history-tools .segmented button{min-width:0}.page-actions .segmented{flex-wrap:wrap}}
+
+.ticket-view .segmented button{white-space:nowrap;flex:1 0 auto;min-width:74px}
+.history-row>span:first-child strong{font-size:17px;font-weight:600}
+.order-history .history-row>span:nth-child(2) strong{font-size:20px;font-variant-numeric:tabular-nums}
+.ticket-list .ticket-history-row .status-chip{min-width:72px}
+@container(max-width:600px){.ticket-list .ticket-history-row .status-chip{min-width:0}.ticket-view .segmented button{min-width:0}}
+
+.invite-detail .catalog-item{background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:var(--flat-radius);padding:var(--s6) 0}
+.invite-detail .catalog-item .section-head strong{font-size:24px;font-weight:600}
+.invite-link-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--g12);align-items:center}
+.invite-detail .traffic-table td:nth-child(2),.invite-detail .traffic-table th:nth-child(2){text-align:left}
+
+/* Reserve the same two-line heading for plan badges; price and facts align across the row. */
+.plan-heading{display:grid;grid-template-rows:auto minmax(28px,auto);align-items:start;justify-content:stretch;gap:var(--s4)}
+.plan-head-badges{align-self:start}
+.plan-card{grid-template-rows:minmax(58px,auto) auto 1fr auto}
+.plan-details{grid-template-rows:repeat(3,minmax(24px,auto));align-content:start}
+.account-view,.commerce-view,.nodes-view,.settings-view{gap:var(--g12)}

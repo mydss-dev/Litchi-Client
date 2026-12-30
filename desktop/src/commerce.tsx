@@ -41,6 +41,7 @@ function estimate(coupon:Coupon,price:number,member:number){
 export function CommercePanel({view,visible,onBusy,onAccountChanged,onGift,onOrders,onClose}:{view:"plans"|"orders"|"recharge";visible:boolean;onBusy:(v:boolean)=>void;onAccountChanged:()=>void;onGift:()=>void;onOrders:()=>void;onClose:()=>void}){
   const [data,setData]=useState<State|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
   const [filter,setFilter]=useState<"all"|"period"|"onetime"|"reset">("all"),[showOrder,setShowOrder]=useState(false);
+  const [orderQuery,setOrderQuery]=useState(""),[orderStatus,setOrderStatus]=useState("all");
   const [selected,setSelected]=useState<string|null>(null),[detail,setDetail]=useState<Order|null>(null),[detailError,setDetailError]=useState("");
   const [busy,setBusy]=useState(false),[purchase,setPurchase]=useState<Purchase|null>(null);
   const [code,setCode]=useState(""),[applied,setApplied]=useState<{code:string;coupon:Coupon}|null>(null),[recharge,setRecharge]=useState("");
@@ -104,8 +105,9 @@ export function CommercePanel({view,visible,onBusy,onAccountChanged,onGift,onOrd
   const currency=data?.catalog.currency;
   const eligible=(plan:Plan)=>periods.filter(([key])=>plan[key]!==null&&(key!=="reset_price"||!!data&&canReset(plan,data.account))&&(filter==="all"||(filter==="period"&&key!=="onetime_price"&&key!=="reset_price")||(filter==="onetime"&&key==="onetime_price")||(filter==="reset"&&key==="reset_price")));
   const shownPlans=data?.catalog.plans.filter(plan=>eligible(plan).length>0)??[];
+  const shownOrders=data?.orders.filter(o=>(orderStatus==="all"||orderStatus==="pending"&&o.status===0||orderStatus==="complete"&&o.status===3||orderStatus==="cancelled"&&o.status===2)&&[orderName(o),o.trade_no].some(v=>v.toLowerCase().includes(orderQuery.trim().toLowerCase())))??[];
   const body=<section className="commerce-view" hidden={!visible}>
-    <PageHeader hidden={view==="recharge"} title={t(view==="orders"?"订单记录":"套餐")} subtitle={view==="plans"&&data?shownPlans.length+" "+t("个套餐"):undefined}><ToolButton disabled={busy||loading} onClick={()=>{setError("");void load();}}><Icon name="refresh" size={14}/>{loading?t("刷新中…"):t("刷新")}</ToolButton>{view==="plans"&&<ToolButton onClick={onGift}>{t("礼品卡兑换")} <Icon name="chevron" size={15}/></ToolButton>}</PageHeader>
+    <PageHeader onBack={view==="orders"?onClose:undefined} hidden={view==="recharge"} title={t(view==="orders"?"订单记录":"套餐")} subtitle={view==="plans"&&data?shownPlans.length+" "+t("个套餐"):undefined}><ToolButton disabled={busy||loading} onClick={()=>{setError("");void load();}}><Icon name="refresh" size={14}/>{loading?t("刷新中…"):t("刷新")}</ToolButton>{view==="plans"&&<ToolButton onClick={onGift}>{t("礼品卡兑换")} <Icon name="chevron" size={15}/></ToolButton>}</PageHeader>
     {error&&<p className="inline-error" role="alert">{t(error)}</p>}
     {notice&&<p role="status" className="commerce-notice">{t(notice)}</p>}
     {!data&&loading&&<section className="card" role="status">{t("正在读取商城…")}</section>}
@@ -141,10 +143,11 @@ export function CommercePanel({view,visible,onBusy,onAccountChanged,onGift,onOrd
             })}>{t("创建充值订单")}</button>
             {data.methods.length===0&&<p className="muted">{t("暂无可用支付渠道。")}</p>}
           </section>
-        <section hidden={view!=="orders"} className="card commerce-column">
-          {data.orders.length===0&&<p>{t("暂无订单")}</p>}
-          <div className="order-list">{data.orders.map(o=><button className="secondary order-row" aria-pressed={o.trade_no===selected} key={o.trade_no} disabled={busy} onClick={()=>{setQr(null);setCancel(false);setDetailError("");setSelected(o.trade_no);setShowOrder(true);}}>
-            <span><strong>{orderName(o)}</strong><small>{date(o.created_at)} · {periodLabel(o.period)}</small></span><span><strong>{money(o.total_amount+(o.handling_amount??0),currency)}</strong><small>{statusLabel(o.status)}</small></span>
+        <section hidden={view!=="orders"} className="commerce-column order-history">
+          <div className="history-tools"><label className="search-field"><Icon name="search" size={16}/><input aria-label={t("搜索订单")} placeholder={t("搜索订单")} value={orderQuery} onChange={e=>setOrderQuery(e.target.value)}/></label><Segmented label={t("订单状态")} options={[{value:"all",label:t("全部")},{value:"pending",label:t("待支付")},{value:"complete",label:t("已完成")},{value:"cancelled",label:t("已取消")}]} value={orderStatus} onChange={setOrderStatus}/></div>
+          {shownOrders.length===0&&<p className="card empty-state">{t(data.orders.length===0?"暂无订单":"暂无记录")}</p>}
+          <small className="muted">{shownOrders.length} {t("笔订单")}</small><div className="order-list">{shownOrders.map(o=><button className="card order-row history-row" aria-pressed={o.trade_no===selected} key={o.trade_no} disabled={busy} onClick={()=>{setQr(null);setCancel(false);setDetailError("");setSelected(o.trade_no);setShowOrder(true);}}>
+            <span><strong>{orderName(o)}</strong><small>{date(o.created_at)} · {periodLabel(o.period)}</small><small title={o.trade_no}>{o.trade_no}</small></span><span><strong>{money(o.total_amount+(o.handling_amount??0),currency)}</strong></span><span className={"status-chip "+(o.status===3?"success":o.status===0?"warning":"neutral")}>{statusLabel(o.status)}</span><span className={"history-action "+(o.status===0?"pay-action":"")}>{o.status===0?t("继续支付"):t("查看详情")} <Icon name="chevron" size={15}/></span>
           </button>)}</div>
           {detailError&&<p className="inline-error" role="alert">{t(detailError)}</p>}
           {showOrder&&selected&&!chosen&&!detailError&&<p role="status">{t("正在读取订单详情…")}</p>}

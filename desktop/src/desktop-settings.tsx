@@ -1,7 +1,7 @@
 import {t,type LanguagePreference} from "./i18n";
 import {useEffect,useRef,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
-import {Segmented} from "./ui";
+import {Segmented,PageHeader,CompactSelect} from "./ui";
 export type ThemeMode="system"|"light"|"dark";
 type Startup={enabled:boolean;silent:boolean};
 export type UpdateCheck={status:"unconfigured"|"disabled"|"current"}|{status:"available";update:{version:string;changelog:string}};
@@ -50,7 +50,7 @@ export function DesktopSettings(p:Props) {
     });
   }
   return <section className="settings-view" hidden={!p.visible}>
-    <h1>{t("设置")}</h1>
+    <PageHeader title={t("设置")}/>
     <section className="card settings-card settings-system"><h2>{t("系统设置")}</h2>
       <label className="setting-row"><span>{t("开机启动")}</span><input type="checkbox" role="switch" checked={startup?.enabled===true} disabled={!startup||pending.has("startup")} onChange={e=>changeStartup(e.target.checked,silent)}/></label>
       <label className="setting-row"><span>{t("静默启动")}</span><input type="checkbox" role="switch" checked={silent} disabled={!startup||pending.has("startup")||(!p.trayAvailable&&!silent)} onChange={e=>changeStartup(startup?.enabled===true,e.target.checked)}/></label>
@@ -59,10 +59,10 @@ export function DesktopSettings(p:Props) {
       {!p.trayAvailable&&<span className="muted">{t("系统托盘不可用，静默启动不会隐藏窗口。")}</span>}
     </section>
     <section className="card settings-card settings-appearance"><h2>{t("外观")}</h2>
-      <div className="theme-row"><label>{t("主题")}</label><Segmented label={t("主题")} options={[{value:"system",label:t("跟随系统")},{value:"light",label:t("浅色")},{value:"dark",label:t("深色")}]} value={p.theme} disabled={pending.has("theme")} onChange={theme=>void run("theme",async()=>{await invoke("set_theme",{theme});setResult({text:t("主题已保存"),error:false});})}/></div><label className="setting-row"><span>{t("语言")}</span><select aria-label={t("语言")} value={p.language} disabled={pending.has("language")} onChange={e=>{const language=e.target.value as LanguagePreference;void run("language",async()=>{await invoke("set_language",{language});setResult({text:"语言已保存",error:false});});}}><option value="system">{t("跟随系统")}</option><option value="zh_CN">简体中文</option><option value="zh_TW">繁體中文</option><option value="en">English</option></select></label>
+      <div className="theme-row"><label>{t("主题")}</label><Segmented label={t("主题")} options={[{value:"system",label:t("跟随系统")},{value:"light",label:t("浅色")},{value:"dark",label:t("深色")}]} value={p.theme} disabled={pending.has("theme")} onChange={theme=>void run("theme",async()=>{await invoke("set_theme",{theme});setResult({text:t("主题已保存"),error:false});})}/></div><label className="setting-row"><span>{t("语言")}</span><CompactSelect aria-label={t("语言")} value={p.language} disabled={pending.has("language")} onChange={e=>{const language=e.target.value as LanguagePreference;void run("language",async()=>{await invoke("set_language",{language});setResult({text:"语言已保存",error:false});});}}><option value="system">{t("跟随系统")}</option><option value="zh_CN">简体中文</option><option value="zh_TW">繁體中文</option><option value="en">English</option></CompactSelect></label>
     </section>
     <section className="card settings-card settings-network"><h2>{t("网络")}</h2>
- <label className="setting-row"><span>DNS</span><select aria-label="DNS" value={p.dnsMode} disabled={p.connectionDisabled} onChange={e=>p.onDnsChange(e.target.value as Props["dnsMode"])}><option value="system">{t("系统")}</option><option value="google">Google</option><option value="cloudflare">Cloudflare</option></select></label>
+ <label className="setting-row"><span>DNS</span><CompactSelect aria-label="DNS" value={p.dnsMode} disabled={p.connectionDisabled} onChange={e=>p.onDnsChange(e.target.value as Props["dnsMode"])}><option value="system">{t("系统")}</option><option value="google">Google</option><option value="cloudflare">Cloudflare</option></CompactSelect></label>
  <label className="setting-row"><span>{t("断网保护")}</span><input role="switch" type="checkbox" checked={p.killSwitch} disabled={p.connectionDisabled} onChange={e=>p.onKillSwitchChange(e.target.checked)}/></label>
       <div className="setting-row"><span>{t("连接模式")}</span><span className="muted">{p.networkMode==="tun"?"TUN":t("系统代理")}{p.mixedPort!==null?" · "+p.mixedPort:""}</span></div>
       </section><div className="settings-side"><section className="card settings-card"><h2>{t("网络修复")}</h2>
