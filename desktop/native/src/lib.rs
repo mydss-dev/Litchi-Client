@@ -3,6 +3,7 @@
 pub mod benefits;
 pub mod commerce;
 pub mod core;
+pub mod exit_info;
 #[cfg(windows)]
 pub mod credentials;
 pub mod panel;

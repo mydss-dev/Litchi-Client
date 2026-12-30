@@ -26,6 +26,7 @@ SCRIPT = r"""
     case "status":return {connected:true,selection:1,auto_node:null,preferences:prefs,routing_mode:"rule",settings_warning:null,traffic:{upload_bps:1024*58,download_bps:1024*1024*4.3,session_bytes:1024*1024*143,connections:17},connected_seconds:3604,mode:"system",holding:false,kill_switch:true,tun_available:true,tray_available:true,mixed_port:7890,message:null};
     case "restore_session":return {nodes,node_error:null,session_error:null,requires_two_factor:false};
     case "account":return acc;
+    case "exit_information":window.__exitCalls=(window.__exitCalls||0)+1;return {ipv4:"203.0.113.24",ipv6:"2001:db8::24",country:"HK",region:"Hong Kong",city:"Hong Kong",ipv4_error:null,ipv6_error:null,location_error:null};
     case "auth_config":return {is_captcha:0,is_email_verify:1,is_invite_force:0,email_whitelist_suffix:0,captcha_type:"",app_url:null,tos_url:null};
     case "popup_notice":return null;
     case "get_startup":return start;
@@ -94,10 +95,22 @@ def main():
                 # response is synthetic and the built assets stay loopback.
                 page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
                 page.goto(url,wait_until="networkidle")
+                page.get_by_text("203.0.113.24",exact=True).wait_for(timeout=5000)
+                expect(page.get_by_role("button",name="展开连接信息",exact=True)).to_be_visible()
+                page.screenshot(path=str(OUT/f"connect-collapsed-light-{w}.png"))
+                page.get_by_role("button",name="展开连接信息",exact=True).click()
                 page.get_by_text("香港 02 · 高速线路",exact=True).first.wait_for(timeout=5000)
+                page.get_by_text("203.0.113.24",exact=True).wait_for()
+                expect(page.get_by_text("2001:db8::24",exact=True)).to_be_visible()
+                expect(page.get_by_text("中国香港",exact=True)).to_be_visible()
                 geometry(page,f"connect {w}")
                 primary=page.get_by_role("button",name="断开连接",exact=True)
                 assert primary.bounding_box()["y"]+primary.bounding_box()["height"] <= h, "primary action below fold"
+                if (w,h)==(960,680):
+                    for selector,expected in [(".window-titlebar",(0,0,960,44)),(".app-sidebar",(0,44,88,636)),(".connect-button",(377,215,294,62)),(".dock-card",(209,432,630,210))]:
+                        box=page.locator(selector).bounding_box()
+                        for key,x in zip(("x","y","width","height"),expected):
+                            assert abs(box[key]-x)<=15,(selector,key,box[key],x)
                 page.screenshot(path=str(OUT/f"connect-light-{w}.png"))
                 page.get_by_role("button",name="收起连接信息",exact=True).click()
                 expect(page.get_by_role("button",name="节点选择",exact=True)).not_to_be_visible()
@@ -108,6 +121,10 @@ def main():
                 page.get_by_role("button",name="批量测速",exact=True).click()
                 expect(page.get_by_role("checkbox",name="日本 01",exact=True)).to_be_visible()
                 page.get_by_role("button",name="取消",exact=True).click()
+                page.get_by_role("button",name="套餐",exact=True).click()
+                page.get_by_role("button",name="礼品卡兑换",exact=True).click()
+                expect(page.get_by_role("dialog",name="礼品卡兑换")).to_be_visible()
+                page.get_by_role("dialog",name="礼品卡兑换").get_by_role("button",name="关闭",exact=True).click()
                 page.get_by_role("button",name="套餐",exact=True).click()
                 page.get_by_role("button",name="选择套餐",exact=True).click()
                 expect(page.get_by_role("dialog",name="确认订单")).to_be_visible()
@@ -129,9 +146,14 @@ def main():
                 for title in ["连接","节点","套餐","账户"]:
                     nav.get_by_role("button",name=title,exact=True).click()
                     page.wait_for_timeout(250)
+                    if title=="连接":
+                        if page.get_by_role("button",name="收起连接信息",exact=True).is_visible():
+                            page.get_by_role("button",name="收起连接信息",exact=True).click()
+                        page.screenshot(path=str(OUT/f"connect-collapsed-dark-{w}.png"))
+                        page.get_by_role("button",name="展开连接信息",exact=True).click()
                     geometry(page,f"{title} {w}")
                     page.screenshot(path=str(OUT/f"dark-{w}-{title}.png"))
-                for sub in ["账户偏好","订单记录","邀请好友","修改密码","Telegram 通知","流量明细","充值","提现","划转","礼品卡兑换","工单支持"]:
+                for sub in ["账户偏好","订单记录","邀请好友","修改密码","Telegram 通知","流量明细","充值","提现","划转","工单支持"]:
                     nav.get_by_role("button",name="账户",exact=True).click()
                     page.get_by_role("button",name=sub,exact=True).click()
                     page.wait_for_timeout(200)
@@ -169,6 +191,34 @@ def main():
                 page.screenshot(path=str(OUT/f"traditional-settings-{w}.png"))
                 assert not errors, errors
                 page.close()
+            # The actual approved F artboard includes an unpaid-order bar.
+            # This is a synthetic screenshot fixture, not a live payment.
+            page=browser.new_page(viewport={"width":960,"height":680},color_scheme="light",locale="zh-CN")
+            page.add_init_script(SCRIPT.replace('period:"month_price",status:3,total_amount:1500','period:"month_price",status:0,total_amount:1500'))
+            page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
+            page.goto(url,wait_until="networkidle")
+            expect(page.get_by_text("有 1 笔未支付订单",exact=True)).to_be_visible()
+            expect(page.get_by_text("203.0.113.24",exact=True)).to_be_visible()
+            page.get_by_role("button",name="展开连接信息",exact=True).click()
+            geometry(page,"approved F expanded")
+            for selector,expected in [(".window-titlebar",(0,0,960,44)),(".home-banner",(104,52,840,44)),(".connect-button",(377,215,294,62)),(".dock-card",(209,432,630,210)),(".connection-info",(209,340,630,45))]:
+                box=page.locator(selector).bounding_box()
+                for key,x in zip(("x","y","width","height"),expected):
+                    assert abs(box[key]-x)<=15,(selector,key,box[key],x)
+            page.screenshot(path=str(OUT/"approved-f-expanded-light.png"))
+            page.get_by_role("button",name="收起连接信息",exact=True).click()
+            page.screenshot(path=str(OUT/"approved-f-collapsed-light.png"))
+            page.close()
+            # A disconnected fixture must not run an external IP lookup.
+            page=browser.new_page(viewport={"width":960,"height":680},color_scheme="dark",locale="zh-CN")
+            page.add_init_script(SCRIPT.replace("connected:true,selection:1","connected:false,selection:1"))
+            page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
+            page.goto(url,wait_until="networkidle")
+            expect(page.get_by_text("未连接",exact=True)).to_be_visible()
+            assert page.evaluate("window.__exitCalls||0")==0
+            expect(page.locator(".connection-info dd")).to_have_text(["—","—","—"])
+            page.screenshot(path=str(OUT/"approved-f-disconnected-dark.png"))
+            page.close()
             # Signed-out layout: all three entry modes remain reachable.
             page=browser.new_page(viewport={"width":960,"height":680},color_scheme="light",locale="zh-CN")
             page.add_init_script(SCRIPT.replace('case "restore_session":return {nodes,node_error:null,session_error:null,requires_two_factor:false};','case "restore_session":return null;'))
@@ -177,7 +227,7 @@ def main():
             expect(page.get_by_role("heading",name="登录",exact=True)).to_be_visible()
             geometry(page,"login")
             page.screenshot(path=str(OUT/"login-light.png"))
-            page.get_by_role("button",name="注册",exact=True).click()
+            page.get_by_role("button",name="没有账户？ 注册",exact=True).click()
             expect(page.get_by_role("heading",name="注册",exact=True)).to_be_visible()
             geometry(page,"register")
             page.screenshot(path=str(OUT/"register-light.png"))

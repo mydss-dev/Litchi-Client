@@ -81,8 +81,9 @@ export function AuthPanel({onLogin,onRestore,restoreFailed}:{onLogin:(result:Log
         {guest.tos_url&&<button className="secondary" type="button" disabled={busy} onClick={()=>void run(()=>invoke("open_auth_page",{page:"terms"}))}>{t("服务条款")}</button>}</>}
       {requiresCaptcha&&<div className="auth-captcha-notice"><p role="alert">{t("后端已开启人机验证。此预览暂不能在桌面完成该验证。")}</p>
         {guest.app_url&&<button type="button" className="secondary" disabled={busy} onClick={()=>void run(()=>invoke("open_auth_page",{page:mode}))}>{t("前往官网")}{t(titles[mode])}</button>}</div>}
+      {mode==="login"&&<button className="text-link auth-forgot" type="button" disabled={busy} onClick={()=>choose("forgot-password")}>{t("找回密码")}?</button>}
       <button type="submit" disabled={!guest||busy||loading||nativeBlocked}>{busy?t("处理中…"):mode==="login"?t("登录"):mode==="register"?t("创建账户"):t("重置密码")}</button>
-      <div className="auth-actions">{mode!=="login"&&<button className="secondary" type="button" disabled={busy} onClick={()=>choose("login")}>{t("返回登录")}</button>}{mode!=="register"&&<button className="secondary" type="button" disabled={busy} onClick={()=>choose("register")}>{t("注册")}</button>}{mode!=="forgot-password"&&<button className="secondary" type="button" disabled={busy} onClick={()=>choose("forgot-password")}>{t("找回密码")}</button>}</div>
+      <div className="auth-actions">{mode==="login"?<button className="text-link" type="button" disabled={busy} onClick={()=>choose("register")}>{t("没有账户？")} {t("注册")}</button>:<><button className="secondary" type="button" disabled={busy} onClick={()=>choose("login")}>{t("返回登录")}</button>{mode!=="register"&&<button className="secondary" type="button" disabled={busy} onClick={()=>choose("register")}>{t("注册")}</button>}{mode!=="forgot-password"&&<button className="secondary" type="button" disabled={busy} onClick={()=>choose("forgot-password")}>{t("找回密码")}</button>}</>}</div>
     </form>}
     {error&&<p className="inline-error" role="alert">{t(error)}</p>}{message&&<p role="status" className="commerce-notice">{t(message)}</p>}
   </section>;

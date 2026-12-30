@@ -99,7 +99,9 @@
 本轮原有 19 个主要画板调色，新增 7 个业务弹窗和 1 个深色设置示例，共 27 个本轮覆盖画板。深色其它页面按上表颜色语义实现；共享状态不重复画成独立业务页面，按第 3 节统一实现和验收。
 
 ## Implementation trial (2026-12-30)
-- Windows native window chrome retained to preserve minimize/maximize/close and system DPI behavior; content default 960×680, minimum 720×560.
-- The connection overview uses actual local core traffic counters and connection duration. Current native status has no verified exit IPv4/IPv6/geolocation fields. Do not present example addresses or infer physical egress from node names. Region filters/flags reflect node naming only. Exit IP detection is a separate real-data integration pending validation.
+- Windows titlebar is 44px and included in the approved 960×680 frame; minimum 720×560. Native minimize/maximize/close and drag remain routed through Tauri window commands. The 88px rail and connection controls use the Ardot coordinates.
+- The connection overview restores IPv4/IPv6/location as approved. Native probes use the active core loopback HTTP proxy only, not a direct or system-proxy fallback: ipify IPv4/IPv6 endpoints and IPinfo lookup for the validated response address. Disconnected state makes no probe; changes to the selected node, auto choice, routing or connection invalidate the result. Timeout/no IPv6 is represented explicitly, not as made-up data. Region filters/flags reflect node naming only. The visual fixture uses synthetic document addresses; real live egress needs device verification. Map derives from the same original 96×48 grid and dot spacing used in Ardot.
 - Existing native commands and backend contracts are kept; payment/withdrawal/gift/other actions must go through existing confirmation and validation. The design fixture uses synthetic data only.
 - Token values are exclusively in the CSS theme declaration (white/dark/default system). Static scanner may count these definitions as hardcoded colors; they are token definitions, not hardcoded component styling. Desktop shell deliberately keeps a fixed navigation rail and scrollable workspace; mobile browser viewport rules do not apply.
+
+Reference: [ipify API](https://www.ipify.org/) and [IPinfo legacy lookup](https://support.ipinfo.io/hc/en-us/articles/34121895556242-Legacy-Free-API-vs-IPinfo-Lite).

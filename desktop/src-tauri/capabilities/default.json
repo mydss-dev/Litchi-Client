@@ -1,1 +1,15 @@
-{"$schema":"../gen/schemas/desktop-schema.json","identifier":"main","description":"Local Litchi preview window only","windows":["main"],"permissions":["core:default"]}
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Local Litchi preview window only",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging"
+  ]
+}

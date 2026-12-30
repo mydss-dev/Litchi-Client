@@ -1874,5 +1874,77 @@
   "未匹配到套餐": [
     "No matching plans",
     "沒有符合的套餐"
+  ],
+  "最小化": [
+    "Minimize",
+    "最小化"
+  ],
+  "最大化或还原": [
+    "Maximize or restore",
+    "最大化或還原"
+  ],
+  "IP 归属地": [
+    "IP location",
+    "IP 歸屬地"
+  ],
+  "检测中": [
+    "Detecting",
+    "檢測中"
+  ],
+  "未检测到": [
+    "Unavailable",
+    "未檢測到"
+  ],
+  "刷新出口信息": [
+    "Refresh exit information",
+    "重新檢測出口資訊"
+  ],
+  "连接信息": [
+    "Connection information",
+    "連線資訊"
+  ],
+  "出口信息检测失败": [
+    "Exit information lookup failed",
+    "出口資訊檢測失敗"
+  ],
+  "TUN（需安装至 Program Files）": [
+    "TUN requires installation in Program Files",
+    "TUN（需安裝至 Program Files）"
+  ],
+  "关闭窗口": [
+    "Close window",
+    "關閉視窗"
+  ],
+  "模式": [
+    "mode",
+    "模式"
+  ],
+  "周期套餐": [
+    "Recurring plan",
+    "週期套餐"
+  ],
+  "没有账户？": [
+    "No account?",
+    "沒有帳戶？"
+  ],
+  "系统设置": [
+    "System settings",
+    "系統設定"
+  ],
+  "网络修复": [
+    "Network repair",
+    "網路修復"
+  ],
+  "公告读取失败": [
+    "Could not read announcements",
+    "公告讀取失敗"
+  ],
+  "关闭公告": [
+    "Dismiss announcement",
+    "關閉公告"
+  ],
+  "查看详情": [
+    "Details",
+    "查看詳情"
   ]
 }

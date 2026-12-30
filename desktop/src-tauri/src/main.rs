@@ -4,6 +4,7 @@ use litchi_native::{
     commerce::{self, Checkout, Coupon, Order, PaymentMethod},
     core::{DelayResult, RunningCore},
     credentials,
+    exit_info::{self, ExitInfo},
     panel::{AccountSummary, Catalog, GuestConfig, Panel},
     profile::{DnsMode, Node, ProxyMode},
     settings::{LanguagePreference, NetworkMode, Preferences, ThemeMode},
@@ -1474,6 +1475,43 @@ async fn status(state: State<'_, Shared>, app: AppHandle) -> Result<Status, Stri
     })
     .await
 }
+// Snapshot and re-check the actual network path. No session lock is kept
+// during third-party HTTP requests; a switch/disconnect invalidates results.
+#[derive(Debug, PartialEq, Eq)]
+struct ExitProbePath {
+    pid: u32,
+    port: u16,
+    selected: usize,
+    auto_node: Option<usize>,
+    mode: NetworkMode,
+    routing: ProxyMode,
+    started: Option<Instant>,
+}
+fn exit_probe_path(s: &mut Session) -> Result<ExitProbePath, String> {
+    if s.holding || s.issue.is_some() {
+        return Err("当前连接状态异常".into());
+    }
+    let core = s.core.as_ref().ok_or("尚未连接")?;
+    let mode = s.mode.ok_or("尚未连接")?;
+    let selected = core.current_selection()?;
+    let auto_node = if selected == 0 { Some(core.auto_selection()?) } else { None };
+    Ok(ExitProbePath {
+        pid: core.pid(), port: core.mixed_port(), selected, auto_node, mode,
+        routing: core.current_mode()?, started: s.started_at,
+    })
+}
+#[tauri::command]
+async fn exit_information(state: State<'_, Shared>) -> Result<ExitInfo, String> {
+    let snapshot = blocking(state.inner().clone(), exit_probe_path).await?;
+    let port = snapshot.port;
+    let value = tauri::async_runtime::spawn_blocking(move || exit_info::query(port))
+        .await.map_err(|_| "出口信息检测失败".to_string())??;
+    let latest = blocking(state.inner().clone(), exit_probe_path).await?;
+    if latest != snapshot {
+        return Err("连接已变化，请重新检测".into());
+    }
+    Ok(value)
+}
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -1686,6 +1724,7 @@ fn main() {
             disconnect,
             logout,
             status,
+            exit_information,
             about,
             check_updates,
             set_auto_update,

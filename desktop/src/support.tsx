@@ -49,6 +49,14 @@ function NoticeContent({notice}:{notice:Notice}){
   return <><h3>{notice.title}</h3><time className="muted">{date(notice.created_at)}</time><RichText content={notice.content}/>
     {notice.img_url&&<ExternalLink url={notice.img_url}>{t("查看公告图片")}</ExternalLink>}</>;
 }
+export function HomeNotice({visible}:{visible:boolean}){
+ const [notice,setNotice]=useState<Notice|null>(null),[dismiss,setDismiss]=useState<number|null>(null),[open,setOpen]=useState(false),[error,setError]=useState("");
+ useEffect(()=>{if(!visible)return;let active=true;invoke<NoticePage>("notices",{page:1}).then(data=>{if(active){setNotice(data.data[0]??null);setError("")}}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[visible]);
+ if(!visible)return null;
+ if(error)return <div className="home-banner warning-note" role="status">{t("公告读取失败")}<span title={error} className="muted">{t("请稍后重试")}</span></div>;
+ if(!notice||notice.id===dismiss)return null;
+ return <><div className="home-banner home-announcement"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M4 10h5l9-5v14l-9-5H4zM9 14l2 6"/></svg><strong title={notice.title}>{notice.title}</strong><button className="text-link" onClick={()=>setOpen(true)}>{t("查看详情")} ›</button><button className="icon-button" aria-label={t("关闭公告")} onClick={()=>setDismiss(notice.id)}>×</button></div>{open&&<Modal title={t("公告")} onClose={()=>setOpen(false)}><NoticeContent notice={notice}/></Modal>}</>;
+}
 export function LoginNotice(){
   const [notice,setNotice]=useState<Notice|null>(null),[error,setError]=useState("");
   const dialog=useRef<HTMLDialogElement>(null);

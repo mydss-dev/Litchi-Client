@@ -46,16 +46,16 @@ export function AccountDashboard({visible,revision,onNavigate,canLogout,onLogout
  const v=account.value,used=v?v.uploaded_bytes+v.downloaded_bytes:0;
  const [confirm,setConfirm]=useState(false);
  const active=!!v?.plan_name&&!v.banned&&(v.expired_at===null||v.expired_at>Date.now()/1000);
- const navItems:readonly [Page,string][]=[["orders","订单记录"],["support","工单支持"],["benefits","邀请好友"],["password","修改密码"],["telegram","Telegram 通知"],["gift","礼品卡兑换"]];
+ const navItems:readonly [Page,string][]=[["orders","订单记录"],["support","工单支持"],["benefits","邀请好友"],["password","修改密码"],["telegram","Telegram 通知"]];
  return <section className="account-view" hidden={!visible}>
  <div className="section-head"><h1>{t("账户")}</h1><button className="secondary compact" disabled={account.loading||invite.loading} onClick={()=>{account.refresh();invite.refresh()}}>{t("刷新")}</button></div>
  {account.error&&<p className="inline-error" role="alert">{t(account.error)}</p>}
  <div className="card account-identity"><span className="avatar">{v?.email.charAt(0).toUpperCase()||"L"}</span><strong title={v?.email}>{v?.email??(account.loading?t("加载中…"):"—")}</strong><button className="secondary compact" onClick={()=>onNavigate("security")}>{t("账户偏好")} <Icon name="chevron" size={15}/></button></div>
  <div className="account-card-grid">
- <section className="card account-summary"><div className="section-head"><h2>{t("当前套餐")}</h2><span className={"status-chip "+(active?"success":"neutral")}>{active?t("生效中"):v?.banned?t("账号已封禁"):v?.plan_name?t("已到期"):v?t("未订阅"):"—"}</span></div><strong className="plan-name">{v?.plan_name??"—"}</strong>
+ <section className="card account-summary"><div className="section-head"><h2>{t("当前套餐")}</h2><span className={"status-chip "+(active?"success":"neutral")}>{active?t("生效中"):v?.banned?t("账号已封禁"):v?.plan_name?t("已到期"):v?t("未订阅"):"—"}</span></div><strong className="plan-name" title={v?t("设备限制")+": "+limit(v.device_limit,"IP")+" | "+t("速度限制")+": "+limit(v.speed_limit,"Mbps")+" | "+t("下次重置")+": "+(v.next_reset_at===null?"—":date(v.next_reset_at)):undefined}>{v?.plan_name??"—"}</strong>
  <div className="usage"><span className="muted">{t("已用流量")} {v?traffic(used)+" / "+traffic(v.quota_bytes):"—"}</span>{v&&v.quota_bytes>0&&<progress max={v.quota_bytes} value={Math.min(used,v.quota_bytes)} aria-label={t("已用流量")}/>}</div>
  <div className="muted">{t("到期时间")} {v?.plan_name?(v.expired_at===null?t("长期有效"):date(v.expired_at)):"—"}</div>
- <details className="plan-extra"><summary>{t("套餐详情")}</summary>{v&&<dl className="data-grid"><div><dt>{t("设备限制")}</dt><dd>{limit(v.device_limit,"IP")}</dd></div><div><dt>{t("速度限制")}</dt><dd>{limit(v.speed_limit,"Mbps")}</dd></div><div><dt>{t("下次重置")}</dt><dd>{v.next_reset_at===null?"—":date(v.next_reset_at)}</dd></div></dl>}</details><div className="button-row"><button onClick={()=>onNavigate("commerce")}>{t("续费")}</button><button className="secondary" onClick={()=>onNavigate("traffic")}>{t("流量明细")} <Icon name="chevron" size={15}/></button></div></section>
+ <div className="button-row"><button onClick={()=>onNavigate("commerce")}>{t("续费")}</button><button className="secondary" onClick={()=>onNavigate("traffic")}>{t("流量明细")} <Icon name="chevron" size={15}/></button></div></section>
  <section className="card account-summary"><h2>{t("我的钱包")}</h2><div><strong className="wallet-amount">{v?money(v.balance_cents,v.currency):"—"}</strong><div className="muted">{t("账户余额")}</div></div>
  {invite.error&&<p className="inline-error" role="alert">{t(invite.error)}</p>}
  <div className="wallet-stats muted"><span>{t("可用佣金")} {v&&invite.value?money(invite.value.stat[4],v.currency):"—"}</span><span>{t("累计返佣")} {v&&invite.value?money(invite.value.stat[1],v.currency):"—"}</span></div>
