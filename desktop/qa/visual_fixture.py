@@ -24,10 +24,22 @@ SCRIPT = r"""
  const currency={currency:"CNY",currency_symbol:"¥"};
  const acc={email:"preview@example.invalid",balance_cents:5800,banned:false,plan_name:"标准套餐",plan_id:1,discount_percent:0,expired_at:now+86400*30,uploaded_bytes:1024**3*3,downloaded_bytes:1024**3*13,quota_bytes:1024**3*100,device_limit:3,speed_limit:100,next_reset_at:now+86400*18,currency};
  const plan={id:1,name:"标准套餐",transfer_enable:100,device_limit:3,speed_limit:100,month_price:1500,quarter_price:3900,half_year_price:null,year_price:12000,two_year_price:null,onetime_price:null,reset_price:300};
- window.__TAURI_INTERNALS__={invoke:async(cmd,args={})=>{
+ let callbackId=0;const callbacks=new Map(),listeners=new Map();
+ window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
+ window.__TAURI_INTERNALS__={transformCallback:callback=>{const id=++callbackId;callbacks.set(id,callback);return id},invoke:async(cmd,args={})=>{
    switch(cmd){
     case "status":return {connected:true,selection:1,auto_node:null,preferences:prefs,routing_mode:"rule",settings_warning:null,traffic:{upload_bps:1024*58,download_bps:1024*1024*4.3,session_bytes:1024*1024*143,connections:17},connected_seconds:3604,mode:"system",holding:false,kill_switch:true,tun_available:true,tray_available:true,mixed_port:7890,message:null};
     case "restore_session":return {nodes,node_error:null,session_error:null,requires_two_factor:false};
+    case "plugin:event|listen":listeners.set(args.event,args.handler);return args.handler;
+    case "plugin:event|unlisten":listeners.delete(args.event);callbacks.delete(args.eventId);return;
+    case "test_node_delays":{
+      window.__lastProbe=[...args.ids];
+      const cb=callbacks.get(listeners.get("node-delays"));
+      if(!cb)throw Error("missing probe listener");
+      cb({event:"node-delays",id:listeners.get("node-delays"),payload:args.ids.map(id=>({id,delay_ms:88,error:null}))});
+      return true;
+    }
+    case "select_node":window.__lastSelected=args.id;return;
     case "account":return acc;
     case "exit_information":window.__exitCalls=(window.__exitCalls||0)+1;return {ipv4:"203.0.113.24",ipv6:"2001:db8::24",country:"HK",region:"Hong Kong",city:"Hong Kong",ipv4_error:null,ipv6_error:null,location_error:null};
     case "auth_config":return {is_captcha:0,is_email_verify:1,is_invite_force:0,email_whitelist_suffix:0,captcha_type:"",app_url:null,tos_url:null};
@@ -139,9 +151,24 @@ def main():
                 page.get_by_role("textbox",name="搜索节点").fill("")
                 assert page.locator(".nodes-view .page-header").evaluate("(e)=>getComputedStyle(e).minHeight")=="32px"
                 assert page.locator(".nodes-view .tool-button").first.evaluate("(e)=>getComputedStyle(e).height")=="32px"
-                page.get_by_role("button",name="批量测速",exact=True).click()
-                expect(page.get_by_role("checkbox",name="日本 01",exact=True)).to_be_visible()
-                page.get_by_role("button",name="取消",exact=True).click()
+                expect(page.get_by_role("button",name="批量测速",exact=True)).to_have_count(0)
+                expect(page.locator(".node-list input[type=checkbox]")).to_have_count(0)
+                rows=page.locator(".node-list .node-row")
+                assert rows.count()==3
+                if w>=900:
+                    first,second,third=(rows.nth(i).bounding_box() for i in range(3))
+                    assert abs(first["y"]-second["y"])<1 and abs(first["width"]-second["width"])<1 and third["y"]>first["y"], (w,first,second,third)
+                geometry(page,f"nodes {w}")
+                page.screenshot(path=str(OUT/f"nodes-light-{w}.png"))
+                probe=page.get_by_role("button",name="测试该节点端到端延迟 日本 01",exact=True)
+                expect(probe.locator("svg")).to_be_visible()
+                probe.click()
+                expect(probe).to_contain_text("88 ms")
+                assert page.evaluate("window.__lastProbe")==[2]
+                assert page.evaluate("window.__lastSelected ?? null") is None
+                page.get_by_role("button",name="全部测速",exact=True).click()
+                assert page.evaluate("window.__lastProbe")==[1,2,3]
+                expect(rows.first.locator(".node-delay")).to_contain_text("88 ms")
                 page.get_by_role("button",name="套餐",exact=True).click()
                 page.get_by_role("button",name="礼品卡兑换",exact=True).click()
                 expect(page.get_by_role("dialog",name="礼品卡兑换")).to_be_visible()
