@@ -51,7 +51,8 @@ function durationLabel(seconds:number|null){
 function App() {
   const locale=useLocale();
   const [page,setPage]=useState<Page>("connection");
-  const [exitInfo,setExitInfo]=useState<ExitInfo|null>(null),[exitLoading,setExitLoading]=useState(false),[exitError,setExitError]=useState(""),[exitRevision,setExitRevision]=useState(0);
+  const [exitSnapshot,setExitSnapshot]=useState<{key:string;info:ExitInfo|null;error:string}|null>(null),[exitRevision,setExitRevision]=useState(0);
+  const exitInFlight=useRef<Promise<ExitInfo>|null>(null);
   const [expanded,setExpanded]=useState(true),[pendingOrders,setPendingOrders]=useState<string[]|null>(null),[pendingOrderError,setPendingOrderError]=useState(""),[dismissedOrders,setDismissedOrders]=useState<Set<string>>(()=>new Set());
   const pendingOrderCount=pendingOrders?.length??null;
   const showPendingOrders=pendingOrders?.some(id=>!dismissedOrders.has(id))??false;
@@ -260,18 +261,47 @@ function App() {
   },[nodes,page,accountRevision,features]);
   const lastConnected=useRef(false);
   useEffect(()=>{if(lastConnected.current!==state.connected){lastConnected.current=state.connected;setExpanded(!state.connected)}},[state.connected]);
-  const exitKey=nodes!==null&&statusKnown&&state.connected&&!state.holding&&state.mixed_port!==null?[state.mixed_port,state.selection,state.auto_node,state.routing_mode,state.mode,state.exit_revision??0].join(":"):"";
+  const exitKey=nodes!==null&&statusKnown&&state.connected&&!state.holding&&!state.message&&state.mixed_port!==null?[state.mixed_port,state.selection,state.auto_node,state.routing_mode,state.mode,state.exit_revision??0,exitRevision].join(":"):"";
   useEffect(()=>{
-    let active=true;setExitInfo(null);setExitError("");
-    if(!exitKey){setExitLoading(false);return;}
-    setExitLoading(true);
-    invoke<ExitInfo>("exit_information").then(info=>{if(active)setExitInfo(info)}).catch(e=>{if(active)setExitError(String(e))}).finally(()=>{if(active)setExitLoading(false)});
-    return()=>{active=false};
-  },[exitKey,exitRevision]);
+    setExitSnapshot(null);
+    if(!exitKey)return;
+    // Refresh the actual egress while the core is still running: local
+    // readiness alone does not prove that the remote node is reachable.
+    // A changed connection or manual retry is a new key; an obsolete
+    // request may finish but cannot publish into the new path.
+    let active=true,timer:number|undefined;
+    const check=async()=>{
+      while(exitInFlight.current){
+        await exitInFlight.current.catch(()=>{});
+        if(!active)return;
+      }
+      if(!active)return;
+      const request=invoke<ExitInfo>("exit_information");
+      exitInFlight.current=request;
+      let verified=false;
+      try{
+        const info=await request;
+        verified=!!(info.ipv4||info.ipv6);
+        if(active)setExitSnapshot({key:exitKey,info,error:""});
+      }catch(e){
+        if(active)setExitSnapshot({key:exitKey,info:null,error:String(e)});
+      }finally{
+        if(exitInFlight.current===request)exitInFlight.current=null;
+        // A slow probe never overlaps itself. Failed paths retry sooner,
+        // but no probe changes proxy settings or automatically disconnects.
+        if(active)timer=window.setTimeout(()=>void check(),verified?120000:30000);
+      }
+    };
+    void check();
+    return()=>{active=false;if(timer!==undefined)window.clearTimeout(timer)};
+  },[exitKey]);
+  // Never render an old node's successful IP in the frame after a switch.
+  const exitCurrent=exitKey!==""&&exitSnapshot?.key===exitKey?exitSnapshot:null;
+  const exitInfo=exitCurrent?.info??null,exitError=exitCurrent?.error??"";
+  const exitLoading=!!exitKey&&!exitCurrent;
   const infoValue=(value:string|null|undefined)=>!state.connected?"—":exitLoading?t("检测中"):value||t("未检测到");
-  const exitHasAddress=!!(exitInfo?.ipv4||exitInfo?.ipv6);
-  const verifiedExit=state.connected&&statusKnown&&!exitLoading&&!exitError&&(exitHasAddress||state.exit_verified===true);
-  const failedExit=state.connected&&!exitLoading&&!verifiedExit&&(state.exit_verified===false||!!exitError||exitInfo!==null);
+  const verifiedExit=!!exitCurrent&&!exitError&&!!(exitInfo?.ipv4||exitInfo?.ipv6);
+  const failedExit=!!exitCurrent&&!verifiedExit;
   const connectionStatusLabel=!statusKnown?t("正在读取连接状态…"):state.holding?(state.protection_confirmed===false?t("断网保护未确认"):t("断网保护中")):state.message?t("连接异常"):state.connected?(verifiedExit?t("已连接"):failedExit?t("出口检测失败"):t("出口检测中")):t("未连接");
   const networkMode=state.connected&&state.mode?state.mode:state.preferences.network_mode;
   const killSwitch=state.connected?state.kill_switch:state.preferences.kill_switch;
@@ -304,7 +334,7 @@ function App() {
          <div><dt>IPv6</dt><dd title={exitInfo?.ipv6_error||exitInfo?.ipv6||exitError||undefined}>{infoValue(exitInfo?.ipv6)}</dd></div>
          <div><dt>{t("IP 归属地")}</dt><dd title={exitInfo?.location_error||locationLabel(exitInfo)||exitError||undefined}>{infoValue(locationLabel(exitInfo))}</dd></div>
         </dl>:<div className="connection-info-placeholder">{t("连接后显示出口 IP 与归属地")}</div>}
-        {state.connected&&!exitLoading&&(!!exitError||!!exitInfo?.ipv4_error||!!exitInfo?.location_error)&&<button className="exit-retry text-link" onClick={()=>setExitRevision(v=>v+1)}>{t("刷新出口信息")}</button>}
+        {state.connected&&!exitLoading&&(failedExit||!!exitInfo?.ipv4_error||!!exitInfo?.ipv6_error||!!exitInfo?.location_error)&&<button className="exit-retry text-link" onClick={()=>setExitRevision(v=>v+1)}>{t("刷新出口信息")}</button>}
       </div>
       <div className={"connection-dock "+(expanded?"expanded":"collapsed")}>{expanded&&<div className="dock-card card"><div className="dock-node"><h2>{t("当前节点")}</h2>
         <button className="node-summary secondary" onClick={()=>setPage("nodes")} aria-label={t("节点选择")}><NodeIdentity name={currentNodeName} tags={currentNode?.tags}/><DelayBadge name={currentNode?.name??""} value={currentNode?delays[currentNode.id]:undefined} pending={currentNode?pending.has(currentNode.id):false}/><Icon name="chevron"/></button></div>
