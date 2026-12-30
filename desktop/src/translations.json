@@ -1686,5 +1686,193 @@
   "；节点刷新失败，请到连接页重新刷新": [
     "; node refresh failed. Retry from the Connect page.",
     "；節點重新整理失敗，請到連線頁重新重新整理"
+  ],
+  "节点": [
+    "Nodes",
+    "節點"
+  ],
+  "套餐": [
+    "Plans",
+    "套餐"
+  ],
+  "账户": [
+    "Account",
+    "帳戶"
+  ],
+  "账户偏好": [
+    "Account preferences",
+    "帳戶偏好"
+  ],
+  "当前套餐": [
+    "Current plan",
+    "目前套餐"
+  ],
+  "生效中": [
+    "Active",
+    "生效中"
+  ],
+  "已到期": [
+    "Expired",
+    "已到期"
+  ],
+  "我的钱包": [
+    "My wallet",
+    "我的錢包"
+  ],
+  "提现": [
+    "Withdraw",
+    "提現"
+  ],
+  "划转": [
+    "Transfer",
+    "劃轉"
+  ],
+  "账户服务": [
+    "Account services",
+    "帳戶服務"
+  ],
+  "工单支持": [
+    "Support tickets",
+    "工單支援"
+  ],
+  "邀请好友": [
+    "Invite friends",
+    "邀請好友"
+  ],
+  "流量明细": [
+    "Traffic details",
+    "流量明細"
+  ],
+  "续费": [
+    "Renew",
+    "續費"
+  ],
+  "确认退出登录？": [
+    "Sign out?",
+    "確認登出？"
+  ],
+  "待支付订单": [
+    "Unpaid orders",
+    "待付款訂單"
+  ],
+  "继续支付": [
+    "Continue payment",
+    "繼續付款"
+  ],
+  "订单状态未能读取": [
+    "Could not read order status",
+    "無法讀取訂單狀態"
+  ],
+  "正在读取连接状态…": [
+    "Reading connection status…",
+    "正在讀取連線狀態…"
+  ],
+  "收起连接信息": [
+    "Collapse connection details",
+    "收合連線資訊"
+  ],
+  "展开连接信息": [
+    "Expand connection details",
+    "展開連線資訊"
+  ],
+  "TUN（安全安装后可用）": [
+    "TUN (available after secure installation)",
+    "TUN（安全安裝後可用）"
+  ],
+  "批量测速": [
+    "Batch test",
+    "批次測速"
+  ],
+  "全部地区": [
+    "All regions",
+    "所有地區"
+  ],
+  "地区": [
+    "Region",
+    "地區"
+  ],
+  "香港": [
+    "Hong Kong",
+    "香港"
+  ],
+  "日本": [
+    "Japan",
+    "日本"
+  ],
+  "美国": [
+    "United States",
+    "美國"
+  ],
+  "新加坡": [
+    "Singapore",
+    "新加坡"
+  ],
+  "菲律宾": [
+    "Philippines",
+    "菲律賓"
+  ],
+  "其他": [
+    "Other",
+    "其他"
+  ],
+  "全部延迟": [
+    "All latency",
+    "所有延遲"
+  ],
+  "延迟": [
+    "Latency",
+    "延遲"
+  ],
+  "快": [
+    "Fast",
+    "快"
+  ],
+  "良": [
+    "Fair",
+    "良"
+  ],
+  "慢": [
+    "Slow",
+    "慢"
+  ],
+  "全选": [
+    "Select all",
+    "全選"
+  ],
+  "开始测速": [
+    "Start test",
+    "開始測速"
+  ],
+  "全部": [
+    "All",
+    "全部"
+  ],
+  "选择套餐": [
+    "Choose plan",
+    "選擇套餐"
+  ],
+  "订单详情": [
+    "Order details",
+    "訂單詳情"
+  ],
+  "当前未开放提现": [
+    "Withdrawals are not available",
+    "目前未開放提現"
+  ],
+  "网络": [
+    "Network",
+    "網路"
+  ],
+  "显示密码": [
+    "Show password",
+    "顯示密碼"
+  ],
+  "隐藏密码": [
+    "Hide password",
+    "隱藏密碼"
+  ],
+  "未匹配到套餐": [
+    "No matching plans",
+    "沒有符合的套餐"
   ]
 }

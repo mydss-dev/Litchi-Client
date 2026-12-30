@@ -2,3 +2,5 @@ node_modules/
 dist/
 target/
 src-tauri/binaries/
+.venv-visual/
+qa/visual-output/

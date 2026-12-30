@@ -5,7 +5,7 @@
   "identifier": "com.litchi.client.preview",
   "build": {"beforeDevCommand":"npm run dev -- --port 1420","devUrl":"http://127.0.0.1:1420","beforeBuildCommand":"npm run build","frontendDist":"../dist"},
   "app": {
-    "windows":[{"label":"main","title":"Litchi Preview","width":1000,"height":740,"minWidth":900,"minHeight":700}],
+    "windows":[{"label":"main","title":"Litchi Preview","width":960,"height":680,"minWidth":720,"minHeight":560}],
     "security":{"csp":"default-src 'self'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; object-src 'none'; frame-src 'none'"}
   },
   "bundle":{"active":true,"targets":["nsis"],"icon":["icons/icon.ico"],"windows":{"nsis":{"installMode":"perMachine","installerHooks":"installer-hooks.nsh"}},"resources":{"binaries/litchi-core.exe":"litchi-core.exe","binaries/wintun.dll":"wintun.dll"}}

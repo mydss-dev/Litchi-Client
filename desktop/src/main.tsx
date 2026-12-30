@@ -4,16 +4,18 @@ import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "./style.css";
-import { AccountPanel } from "./account";
 import { CommercePanel } from "./commerce";
 import {AuthPanel,type LoginResult} from "./auth";
 import {SupportPanel,LoginNotice} from "./support";
 import {BenefitsPanel} from "./benefits";
 import {SecurityPanel,type ResetResult} from "./security";
 
-import {NodePicker,type Node,type DelayResult} from "./nodes";
+import {NodePicker,DelayBadge,protocolLabel,type Node,type DelayResult} from "./nodes";
 import {AvailableUpdate,DesktopSettings,type ThemeMode,type UpdateCheck} from "./desktop-settings";
 import {NavIcon,type Page} from "./nav-icons";
+import {Icon,Segmented} from "./ui";
+import {NodeIdentity} from "./region";
+import {AccountDashboard} from "./account";
 type NetworkMode = "system" | "tun";
 type ProxyMode = "rule" | "global" | "direct";
 type DnsMode = "system" | "google" | "cloudflare";
@@ -35,6 +37,7 @@ function durationLabel(seconds:number|null){
 function App() {
   const locale=useLocale();
   const [page,setPage]=useState<Page>("connection");
+  const [expanded,setExpanded]=useState(true),[pendingOrderCount,setPendingOrderCount]=useState<number|null>(null),[pendingOrderError,setPendingOrderError]=useState(""),[dismissedOrders,setDismissedOrders]=useState(false);
   const [commerceBusy,setCommerceBusy]=useState(false);
   const [supportBusy,setSupportBusy]=useState(false);
   const [benefitsBusy,setBenefitsBusy]=useState(false);
@@ -140,53 +143,54 @@ function App() {
     finally{setRestoring(false);}
   }
   useEffect(()=>{void restore()},[]);
+  useEffect(()=>{
+    if(nodes===null){setPendingOrderCount(null);setDismissedOrders(false);return;}
+    if(page!=="connection")return;
+    let active=true;const read=()=>invoke<{status:number}[]>("orders").then(rows=>{if(active){setPendingOrderCount(rows.filter(r=>r.status===0).length);setPendingOrderError("")}}).catch(e=>{if(active)setPendingOrderError(String(e))});
+    void read();const timer=window.setInterval(read,30000);return()=>{active=false;clearInterval(timer)};
+  },[nodes,page,accountRevision]);
   const networkMode=state.connected&&state.mode?state.mode:state.preferences.network_mode;
   const killSwitch=state.connected?state.kill_switch:state.preferences.kill_switch;
   const settingsDisabled=!statusKnown||busy||testing||securityResetting||state.holding||!!state.message;
-  const nav:readonly [Page,string][]=[["connection",t("连接")],["commerce",t("套餐与订单")],["benefits",t("权益与邀请")],["security",t("账户与安全")],["support",t("帮助与工单")],["settings",t("设置")]];
+  const nav:readonly [Page,string][]=[["connection",t("连接")],["nodes",t("节点")],["commerce",t("套餐")],["account",t("账户")],["settings",t("设置")]];
+  const accountModals:Page[]=["recharge","gift","withdraw","transfer","security","password"];
+  const accountPages:Page[]=["account","orders","recharge","gift","benefits","withdraw","transfer","security","password","telegram","traffic","support"];
+  const currentNode=nodes?.find(n=>n.id===(state.selection===0?state.auto_node:state.selection));
+  const currentNodeName=state.selection===0?t("自动选择")+(currentNode?" · "+currentNode.name:""):currentNode?.name??(state.connected?t("节点状态未确认"):t("未选择"));
+  const connectLabel=busy?t("处理中…"):state.connected?t("断开连接"):state.holding?t("解除断网保护"):state.message?t("清理连接"):t("连接");
+  const canLogout=!busy&&!testing&&!securityBusy&&!commerceBusy&&!supportBusy&&!benefitsBusy&&!state.connected&&!state.holding&&!state.message;
   return <main className={"app-shell "+(nodes===null?"signed-out":"")}>
-    <header className="app-sidebar"><div className="brand-lockup"><span className="brand">Litchi</span><span className="preview">{t("Windows 预览")}</span></div>{nodes!==null&&<nav className="desktop-nav" aria-label={t("主导航")}>{nav.map(([id,title])=><button type="button" key={id} aria-current={page===id?"page":undefined} onClick={()=>setPage(id)}><NavIcon page={id}/><span>{title}</span></button>)}</nav>}</header>
-    <div className="page-content">
+    {nodes!==null&&<header className="app-sidebar"><nav className="desktop-nav" aria-label={t("主导航")}>{nav.map(([id,title])=><button type="button" key={id} aria-current={(id==="account"?accountPages.includes(page):page===id)?"page":undefined} onClick={()=>setPage(id)}><NavIcon page={id}/><span>{title}</span></button>)}</nav></header>}
+    <div className={"page-content "+(nodes!==null&&page==="connection"?"home-content":"")}>
     {updateCheck?.status==="available"&&(nodes===null||page!=="settings")&&<AvailableUpdate check={updateCheck} error={updateError} busy={installingUpdate} disabled={checkingUpdate||busy||testing||commerceBusy||supportBusy||benefitsBusy||securityBusy||securityResetting} onInstall={version=>void installUpdate(version)}/>}
-    {restoring?<section className="login card" role="status">{t("正在恢复登录…")}</section>:nodes === null ? <AuthPanel onLogin={applyLogin} onRestore={()=>void restore()} restoreFailed={restoreFailed}/> : <><section className="workspace" hidden={page!=="connection"}>
-      <div className="card connection">
-        <p className="eyebrow">{networkMode==="tun"?"TUN":t("系统代理")}</p>
-        <h1>{state.holding?t("断网保护中"):state.connected?t("已连接"):state.message?t("连接异常"):t("未连接")}</h1>
-        <div className="current-node"><span className="muted">{t("当前节点")}</span><strong>{state.connected&&state.selection===null?t("节点状态未确认"):state.selection===0?(t("自动选择")+(state.connected&&state.auto_node!==null&&nodes.some(n=>n.id===state.auto_node)?" · "+nodes.find(n=>n.id===state.auto_node)?.name:"")):nodes.find(n=>n.id===state.selection)?.name??t("未选择")}</strong></div>
-        <button disabled={(!statusKnown&&!state.connected&&!state.holding&&!state.message) || busy || securityResetting || (testing&&!state.connected&&!state.holding&&!state.message) || (state.selection===null&&!state.connected&&!state.holding&&!state.message)} onClick={()=>void operation(async()=> {
-          if(state.connected || state.holding || state.message) await invoke("disconnect");
-          else await invoke("connect");
-        })}>{busy?t("处理中…"):state.connected?t("断开连接"):state.holding?t("解除断网保护"):state.message?t("清理连接"):t("连接")}</button>
-        <dl className="data-grid local-traffic" aria-label={t("本地连接统计")}>
-          <div><dt>{t("下载")}</dt><dd>{byteLabel(state.traffic?.download_bps,true)}</dd></div>
-          <div><dt>{t("上传")}</dt><dd>{byteLabel(state.traffic?.upload_bps,true)}</dd></div>
-          <div><dt title={t("本地已统计流量，不是套餐计费流量")}>{t("本次流量")}</dt><dd>{byteLabel(state.traffic?.session_bytes)}</dd></div>
-          <div><dt>{t("活动连接")}</dt><dd>{state.traffic?.connections??"—"}</dd></div>
-        </dl>
-        {state.connected&&<span className="muted connection-duration">{t("连接时长 ")}{durationLabel(state.connected_seconds)}</span>}
-        <div className="connection-mode-grid">
-        <label>{t("连接模式")}<select aria-label={t("连接模式")} value={networkMode} disabled={settingsDisabled} onChange={e=>void operation(()=>invoke("switch_network",{mode:e.target.value as NetworkMode,killSwitch}))}>
-          <option value="system">{t("系统代理")}</option>
-          <option value="tun" disabled={!state.tun_available}>TUN{state.tun_available?"":t("（安全安装后可用）")}</option>
-        </select></label>
-        <label>{t("代理模式")}<select aria-label={t("代理模式")} value={state.connected?state.routing_mode??"":state.preferences.proxy_mode} disabled={settingsDisabled||(state.connected&&state.routing_mode===null)} onChange={e=>void operation(()=>invoke("set_routing_mode",{mode:e.target.value as ProxyMode}))}>
-          {state.connected&&state.routing_mode===null&&<option value="">{t("未确认")}</option>}
-          <option value="rule">{t("规则")}</option><option value="global">{t("全局")}</option><option value="direct">{t("直连")}</option>
-        </select></label>
-        </div>
-        <label>DNS<select aria-label="DNS" value={state.preferences.dns_mode} disabled={settingsDisabled} onChange={e=>void operation(()=>invoke("set_dns_mode",{mode:e.target.value as DnsMode}))}>
-          <option value="system">{t("系统")}</option><option value="google">Google</option><option value="cloudflare">Cloudflare</option>
-        </select></label>
-        <label className="toggle-row" title={networkMode==="system"?t("仅保护使用系统代理的应用"):t("TUN 防泄漏保护")}><span>{t("断网保护")}</span><input role="switch" type="checkbox" checked={killSwitch} disabled={settingsDisabled} onChange={e=>void operation(()=>invoke("switch_network",{mode:networkMode,killSwitch:e.target.checked}))}/></label>
-        {nodeError&&<div role="status">{t(nodeError)}</div>}
-        <div className="button-row">
-        <button className="secondary" disabled={busy||testing||securityResetting||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const updated=await invoke<Node[]>("refresh_nodes");setNodes(updated);setNodeError(null);})}>{t("刷新节点")}</button>
-        <button className="secondary" disabled={busy||testing||securityBusy||commerceBusy||supportBusy||benefitsBusy||state.connected||state.holding||!!state.message} onClick={()=>void operation(async()=>{const warning=await invoke<string|null>("logout");setNodes(null);setSessionError(warning);})}>{t("退出登录")}</button>
-        </div>
+    {restoring?<section className="login card" role="status">{t("正在恢复登录…")}</section>:nodes === null ? <div className="auth-layout"><div className="auth-brand"><Icon name="leaf" size={48}/><strong>Litchi</strong><span>Windows</span></div><AuthPanel onLogin={applyLogin} onRestore={()=>void restore()} restoreFailed={restoreFailed}/></div> : <>
+    <section className="connection-home" hidden={page!=="connection"}>
+      <div className="home-notices">
+        {!dismissedOrders&&pendingOrderCount!==null&&pendingOrderCount>0&&<div className="home-banner"><Icon name="wallet"/><strong>{t("待支付订单")} · {pendingOrderCount}</strong><button className="text-link" onClick={()=>setPage("orders")}>{t("继续支付")} <Icon name="chevron" size={15}/></button><button className="icon-button" aria-label={t("关闭")} onClick={()=>setDismissedOrders(true)}><Icon name="close" size={16}/></button></div>}
+        {pendingOrderError&&<div className="home-banner warning-note" role="status">{t("订单状态未能读取")}<button className="text-link" onClick={()=>setPage("orders")}>{t("订单记录")}</button></div>}
+        {(error||state.message||nodeError)&&<div role="alert" className="home-banner error-banner">{t(error||state.message||nodeError||"")}</div>}
       </div>
-      <div className="account-stack"><NodePicker nodes={nodes} selected={state.selection} disabled={settingsDisabled} testing={testing} results={delays} pending={pending} onChoose={id=>void operation(()=>invoke("select_node",{id}))} onTest={ids=>void testNodes(ids)} onCancel={()=>{testCancelled.current=true;void invoke("cancel_node_probe").catch(e=>setError(String(e)))}}/><AccountPanel revision={accountRevision}/></div>
-    </section><CommercePanel visible={page==="commerce"} onBusy={setCommerceBusy} onAccountChanged={onAccountChanged}/><SupportPanel visible={page==="support"} onBusy={setSupportBusy}/><BenefitsPanel visible={page==="benefits"} onBusy={setBenefitsBusy} onAccountChanged={onAccountChanged}/><SecurityPanel visible={page==="security"} networkBusy={busy||testing} onBusy={setSecurityBusy} onResetting={setSecurityResetting} onReset={applyReset}/><DesktopSettings visible={page==="settings"} theme={state.preferences.theme} language={state.preferences.language} silentStart={state.preferences.silent_start} trayAvailable={state.tray_available} mixedPort={state.mixed_port} networkMode={networkMode} networkBusy={busy||testing||securityResetting} autoUpdate={state.preferences.auto_update} updateCheck={updateCheck} updateError={updateError} checkingUpdate={checkingUpdate} installingUpdate={installingUpdate} onCheckUpdate={()=>void checkUpdate()} onInstallUpdate={version=>void installUpdate(version)} installBlocked={busy||testing||commerceBusy||supportBusy||benefitsBusy||securityBusy||securityResetting} onChanged={()=>void readStatus().catch(()=>{})}/><LoginNotice/></>}
-    {(error || state.message) && <div role="alert" className="notice">{t(error || state.message || "")}</div>}
+      <div className="connection-focus">
+        <span className={"status-chip "+(state.connected?"success":state.holding||state.message?"warning":"neutral")} role="status">{state.holding?t("断网保护中"):state.connected?t("已连接"):state.message?t("连接异常"):statusKnown?t("未连接"):t("正在读取连接状态…")}</span>
+        <div className={"connect-halo "+(state.connected?"connected":"")}><button className="connect-button" aria-label={connectLabel} disabled={(!statusKnown&&!state.connected&&!state.holding&&!state.message) || busy || securityResetting || (testing&&!state.connected&&!state.holding&&!state.message) || (state.selection===null&&!state.connected&&!state.holding&&!state.message)} onClick={()=>void operation(async()=> {if(state.connected || state.holding || state.message) await invoke("disconnect");else await invoke("connect");})}><Icon name="power" size={24}/><span>{busy?connectLabel:state.connected?durationLabel(state.connected_seconds):connectLabel}</span></button></div>
+        <dl className="connection-info" aria-label={t("本地连接统计")}>
+         <div><dt>{t("下载")}</dt><dd>{byteLabel(state.traffic?.download_bps,true)}</dd></div><div><dt>{t("上传")}</dt><dd>{byteLabel(state.traffic?.upload_bps,true)}</dd></div><div><dt>{t("本次流量")}</dt><dd>{byteLabel(state.traffic?.session_bytes)}</dd></div><div><dt>{t("活动连接")}</dt><dd>{state.traffic?.connections??"—"}</dd></div>
+        </dl>
+      </div>
+      <div className="connection-dock">{expanded&&<div className="dock-card card"><h2>{t("当前节点")}</h2>
+        <button className="node-summary secondary" onClick={()=>setPage("nodes")} aria-label={t("节点选择")}><NodeIdentity name={currentNodeName} protocol={currentNode?protocolLabel(currentNode.protocol):undefined}/><DelayBadge value={currentNode?delays[currentNode.id]:undefined} pending={currentNode?pending.has(currentNode.id):false}/><Icon name="chevron"/></button>
+        <div className="connection-mode-grid">
+        <Segmented label={t("连接模式")} options={[{value:"system",label:t("系统代理")},{value:"tun",label:"TUN",disabled:!state.tun_available}]} value={networkMode} disabled={settingsDisabled} onChange={mode=>void operation(()=>invoke("switch_network",{mode,killSwitch}))}/>
+        <Segmented label={t("代理模式")} options={[{value:"rule",label:t("规则")},{value:"global",label:t("全局")},{value:"direct",label:t("直连")}]} value={state.connected?state.routing_mode??"":state.preferences.proxy_mode} disabled={settingsDisabled||(state.connected&&state.routing_mode===null)} onChange={mode=>void operation(()=>invoke("set_routing_mode",{mode}))}/>
+        </div>{!state.tun_available&&<span className="muted">{t("TUN（安全安装后可用）")}</span>}</div>}
+        <button className="dock-handle" aria-expanded={expanded} aria-label={expanded?t("收起连接信息"):t("展开连接信息")} onClick={()=>setExpanded(v=>!v)}><Icon name={expanded?"down":"up"}/></button>
+      </div>
+    </section>
+    <section hidden={page!=="nodes"}><NodePicker nodes={nodes} selected={state.selection} disabled={settingsDisabled} testing={testing} results={delays} pending={pending} onChoose={id=>void operation(()=>invoke("select_node",{id}))} onTest={ids=>void testNodes(ids)} onCancel={()=>{testCancelled.current=true;void invoke("cancel_node_probe").catch(e=>setError(String(e)))}} onRefresh={!state.connected&&!state.holding&&!state.message?()=>void operation(async()=>{const updated=await invoke<Node[]>("refresh_nodes");setNodes(updated);setNodeError(null);}):undefined}/>{nodeError&&<div role="status" className="notice">{t(nodeError)}</div>}</section>
+    <AccountDashboard visible={page==="account"||accountModals.includes(page)} revision={accountRevision} onNavigate={setPage} canLogout={canLogout} onLogout={()=>void operation(async()=>{const warning=await invoke<string|null>("logout");setNodes(null);setSessionError(warning);})}/>
+    {accountPages.includes(page)&&page!=="account"&&!accountModals.includes(page)&&<button className="back-button text-link" onClick={()=>setPage("account")}>‹ {t("账户")}</button>}
+    <CommercePanel view={page==="orders"?"orders":page==="recharge"?"recharge":"plans"} visible={page==="commerce"||page==="orders"||page==="recharge"} onBusy={setCommerceBusy} onAccountChanged={onAccountChanged} onClose={()=>setPage("account")} onGift={()=>setPage("gift")} onOrders={()=>setPage("orders")}/><SupportPanel visible={page==="support"} onBusy={setSupportBusy}/><BenefitsPanel view={page==="gift"?"gift":page==="withdraw"?"withdraw":page==="transfer"?"transfer":"invite"} visible={page==="benefits"||page==="gift"||page==="withdraw"||page==="transfer"} onBusy={setBenefitsBusy} onAccountChanged={onAccountChanged} onClose={()=>setPage("account")}/><SecurityPanel view={page==="password"?"password":page==="telegram"?"telegram":page==="traffic"?"traffic":"preferences"} visible={page==="security"||page==="password"||page==="telegram"||page==="traffic"} networkBusy={busy||testing} onBusy={setSecurityBusy} onResetting={setSecurityResetting} onReset={applyReset} onClose={()=>setPage("account")}/><DesktopSettings visible={page==="settings"} theme={state.preferences.theme} language={state.preferences.language} silentStart={state.preferences.silent_start} trayAvailable={state.tray_available} mixedPort={state.mixed_port} networkMode={networkMode} dnsMode={state.preferences.dns_mode} killSwitch={killSwitch} connectionDisabled={settingsDisabled} onDnsChange={mode=>void operation(()=>invoke("set_dns_mode",{mode}))} onKillSwitchChange={enabled=>void operation(()=>invoke("switch_network",{mode:networkMode,killSwitch:enabled}))} networkBusy={busy||testing||securityResetting} autoUpdate={state.preferences.auto_update} updateCheck={updateCheck} updateError={updateError} checkingUpdate={checkingUpdate} installingUpdate={installingUpdate} onCheckUpdate={()=>void checkUpdate()} onInstallUpdate={version=>void installUpdate(version)} installBlocked={busy||testing||commerceBusy||supportBusy||benefitsBusy||securityBusy||securityResetting} onChanged={()=>void readStatus().catch(()=>{})}/><LoginNotice/></>}
+    {(nodes===null||page!=="connection")&&(error || state.message) && <div role="alert" className="notice">{t(error || state.message || "")}</div>}
     {sessionError&&<div role="status" className="notice">{t(sessionError)}</div>}
     {state.settings_warning&&state.settings_warning!==error&&<div role="status" className="notice">{t(state.settings_warning)}</div>}
     </div>

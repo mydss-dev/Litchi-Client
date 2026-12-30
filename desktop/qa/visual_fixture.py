@@ -26,6 +26,7 @@ SCRIPT = r"""
     case "status":return {connected:true,selection:1,auto_node:null,preferences:prefs,routing_mode:"rule",settings_warning:null,traffic:{upload_bps:1024*58,download_bps:1024*1024*4.3,session_bytes:1024*1024*143,connections:17},connected_seconds:3604,mode:"system",holding:false,kill_switch:true,tun_available:true,tray_available:true,mixed_port:7890,message:null};
     case "restore_session":return {nodes,node_error:null,session_error:null,requires_two_factor:false};
     case "account":return acc;
+    case "auth_config":return {is_captcha:0,is_email_verify:1,is_invite_force:0,email_whitelist_suffix:0,captcha_type:"",app_url:null,tos_url:null};
     case "popup_notice":return null;
     case "get_startup":return start;
     case "set_startup":start=args;prefs.silent_start=args.silent;return start;
@@ -38,7 +39,8 @@ SCRIPT = r"""
     case "set_tray_locale":return;
     case "repair_owned_proxy":return "系统代理配置正常";
     case "catalog":return {currency,plans:[plan]};
-    case "orders":return [];
+    case "orders":return [{trade_no:"QA-ORDER-001",plan_id:1,plan:{name:"标准套餐"},period:"month_price",status:3,total_amount:1500,handling_amount:0,balance_amount:0,discount_amount:0,surplus_amount:0,surplus_credit:0,created_at:now,paid_at:now}];
+    case "order_detail":return {trade_no:args.tradeNo,plan_id:1,plan:{name:"标准套餐"},period:"month_price",status:3,total_amount:1500,handling_amount:0,balance_amount:0,discount_amount:0,surplus_amount:0,surplus_credit:0,created_at:now,paid_at:now};
     case "payment_methods":return [];
     case "tickets":return [];
     case "ticket_image_enabled":return true;
@@ -83,7 +85,7 @@ def main():
     try:
         with sync_playwright() as p:
             browser=p.chromium.launch(executable_path=executable,headless=True)
-            for w,h in [(900,700),(1120,840),(720,560)]:
+            for w,h in [(960,680),(900,700),(1120,840),(720,560)]:
                 page=browser.new_page(viewport={"width":w,"height":h},color_scheme="light",locale="zh-CN")
                 errors=[]
                 page.on("pageerror",lambda e:errors.append(str(e)))
@@ -97,22 +99,53 @@ def main():
                 primary=page.get_by_role("button",name="断开连接",exact=True)
                 assert primary.bounding_box()["y"]+primary.bounding_box()["height"] <= h, "primary action below fold"
                 page.screenshot(path=str(OUT/f"connect-light-{w}.png"))
+                page.get_by_role("button",name="收起连接信息",exact=True).click()
+                expect(page.get_by_role("button",name="节点选择",exact=True)).not_to_be_visible()
+                page.get_by_role("button",name="展开连接信息",exact=True).click()
+                expect(page.get_by_role("button",name="节点选择",exact=True)).to_be_visible()
+                page.get_by_role("button",name="节点选择",exact=True).click()
+                expect(page.get_by_role("heading",name="节点",exact=True)).to_be_visible()
+                page.get_by_role("button",name="批量测速",exact=True).click()
+                expect(page.get_by_role("checkbox",name="日本 01",exact=True)).to_be_visible()
+                page.get_by_role("button",name="取消",exact=True).click()
+                page.get_by_role("button",name="套餐",exact=True).click()
+                page.get_by_role("button",name="选择套餐",exact=True).click()
+                expect(page.get_by_role("dialog",name="确认订单")).to_be_visible()
+                page.get_by_role("dialog",name="确认订单").get_by_role("button",name="关闭").click()
+                expect(page.get_by_role("dialog",name="确认订单")).not_to_be_visible()
+                page.get_by_role("button",name="连接",exact=True).click()
                 page.get_by_role("button",name="设置",exact=True).click()
                 page.get_by_text("核心版本",exact=True).wait_for()
                 geometry(page,f"settings {w}")
                 page.screenshot(path=str(OUT/f"settings-light-{w}.png"))
-                theme=page.get_by_label("主题",exact=True)
+                theme=page.get_by_role("button",name="深色",exact=True)
                 theme.focus()
                 assert theme.evaluate("(el) => document.activeElement === el"), "keyboard focus missing"
-                theme.select_option("dark")
+                theme.click()
                 page.wait_for_function("document.documentElement.dataset.theme === 'dark'")
                 geometry(page,f"settings-dark {w}")
                 page.screenshot(path=str(OUT/f"settings-dark-{w}.png"))
-                for title in ["连接","套餐与订单","权益与邀请","账户与安全","帮助与工单"]:
-                    page.get_by_role("button",name=title,exact=True).click()
+                nav=page.get_by_role("navigation",name="主导航")
+                for title in ["连接","节点","套餐","账户"]:
+                    nav.get_by_role("button",name=title,exact=True).click()
                     page.wait_for_timeout(250)
                     geometry(page,f"{title} {w}")
                     page.screenshot(path=str(OUT/f"dark-{w}-{title}.png"))
+                for sub in ["账户偏好","订单记录","邀请好友","修改密码","Telegram 通知","流量明细","充值","提现","划转","礼品卡兑换","工单支持"]:
+                    nav.get_by_role("button",name="账户",exact=True).click()
+                    page.get_by_role("button",name=sub,exact=True).click()
+                    page.wait_for_timeout(200)
+                    geometry(page,f"account {sub} {w}")
+                    page.screenshot(path=str(OUT/f"dark-{w}-{sub}.png"))
+                    if sub in ["账户偏好","修改密码","充值","提现","划转","礼品卡兑换"]:
+                        page.get_by_role("dialog").get_by_role("button",name="关闭",exact=True).click()
+                    if sub=="订单记录":
+                        page.get_by_role("button",name="标准套餐",exact=False).click()
+                        expect(page.get_by_role("dialog",name="订单详情")).to_be_visible()
+                        page.get_by_role("dialog",name="订单详情").get_by_role("button",name="关闭").click()
+                page.get_by_role("button",name="新建工单",exact=True).click()
+                expect(page.get_by_role("dialog",name="新建工单")).to_be_visible()
+                page.get_by_role("dialog",name="新建工单").get_by_role("button",name="关闭",exact=True).click()
                 page.get_by_role("button",name="公告",exact=True).click()
                 geometry(page,f"notices {w}")
                 page.get_by_role("button",name="使用帮助",exact=True).click()
@@ -123,8 +156,9 @@ def main():
                 page.get_by_role("heading",name="Settings",exact=True).wait_for()
                 geometry(page,f"English settings {w}")
                 page.screenshot(path=str(OUT/f"english-settings-{w}.png"))
-                for title in ["Connect","Plans & orders","Benefits & referrals","Account & security","Help & tickets"]:
-                    page.get_by_role("button",name=title,exact=True).click()
+                nav=page.get_by_role("navigation",name="Main navigation")
+                for title in ["Connect","Nodes","Plans","Account"]:
+                    nav.get_by_role("button",name=title,exact=True).click()
                     page.wait_for_timeout(200)
                     geometry(page,f"English {title} {w}")
                 page.get_by_role("button",name="Settings",exact=True).click()
@@ -135,6 +169,23 @@ def main():
                 page.screenshot(path=str(OUT/f"traditional-settings-{w}.png"))
                 assert not errors, errors
                 page.close()
+            # Signed-out layout: all three entry modes remain reachable.
+            page=browser.new_page(viewport={"width":960,"height":680},color_scheme="light",locale="zh-CN")
+            page.add_init_script(SCRIPT.replace('case "restore_session":return {nodes,node_error:null,session_error:null,requires_two_factor:false};','case "restore_session":return null;'))
+            page.route("**/*",lambda route:route.continue_() if route.request.url.startswith(url+"/") else route.abort())
+            page.goto(url,wait_until="networkidle")
+            expect(page.get_by_role("heading",name="登录",exact=True)).to_be_visible()
+            geometry(page,"login")
+            page.screenshot(path=str(OUT/"login-light.png"))
+            page.get_by_role("button",name="注册",exact=True).click()
+            expect(page.get_by_role("heading",name="注册",exact=True)).to_be_visible()
+            geometry(page,"register")
+            page.screenshot(path=str(OUT/"register-light.png"))
+            page.get_by_role("button",name="找回密码",exact=True).click()
+            expect(page.get_by_role("heading",name="找回密码",exact=True)).to_be_visible()
+            geometry(page,"reset")
+            page.screenshot(path=str(OUT/"reset-light.png"))
+            page.close()
             # Configured-preview visual path: automatic checks off, manual
             # check shows exactly the candidate; a simulated UAC cancellation
             # stays explicit. No actual package or backend contact.

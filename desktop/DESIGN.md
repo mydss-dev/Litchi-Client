@@ -1,12 +1,105 @@
-# Windows design contract
+# Litchi Windows UI · V2 统一交付规范（2026-12-30）
 
-The old Flutter screen hierarchy is a feature checklist, not the visual template. This is a new consistent Windows presentation; follow the approved V1 brand and semantics without recreating existing layout faults.
+设计入口：[Ardot 整套设计稿](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=58%3A1)。本次仅修改设计稿，不改变客户端业务代码、接口或部署。
 
-- Desktop minimum viewport 900×700; test at 100%, 125%, 150%, with keyboard and resized windows. All main workspace edges align on an 8px spacing grid (4px only for small inline gaps).
-- Shared field, select and button height 48px; field/button radius 16px; standard card radius 22px; status capsule 8px; icon control 12px. Main page padding 32px, section gap 24px, related fields 16px, label gap 8px. No page-specific odd dimensions.
-- Use one typographic hierarchy: page 28/35, section 20/26, body 14/20, label 13/18, secondary 12/16. Native Segoe UI Variable first; support system text scale and truncation with full accessible titles.
-- Opaque surfaces, restrained line borders; shadows only on floating layers. Use single brand semantic palette, contrast in both light and dark. Reserve success/error colors for truthful outcomes, not protocol decoration.
-- Stable controls during load; only the active action disables, never the whole page. One connection lifecycle state, no duplicate indicators or fake status. A failed request keeps the last confirmed result, shows a real error, and supports retry. No generic placeholder fields for unimplemented functionality.
-- Use real labels, visible keyboard focus, accessible name for icon controls; consistent alignment and component sizes. Add no explanation text repeating labels. P3 validates full native desktop UI, all responsive breaks and screenshot comparison.
+## 1. 视觉基线
 
-P3: the new desktop navigation rail is 168px wide with one scrolling workspace, a visible primary connect action near the top, and container-aware single-column layouts when the content width falls below 640px. It preserves 32px surfaces/24px section gaps/48px controls, uses 44×26 switch geometry and consistently sized 20px linear navigation icons. A visual-only production-renderer fixture covers 900×700, 1120×840, smaller logical viewport, light/dark and keyboard focus. This is supplemental evidence; real installed WebView2/DPI and actual backend/core acceptance remain separate gates.
+- 960×680 设计基准；88px 侧栏，44px 标题栏。顶部、侧栏、页面边线保持一致。首页 F 保留用户确认的连接按钮、地图、可展开的连接信息，不再新增套餐卡或流量卡。
+- 页面容器 28px 边距；卡片间距按 12/16/24px 的既定层级，卡内 16/20/24px；同一行卡片等高、边线对齐。内容超出时区域滚动，不能压扁控件；固定操作不能遮住最后一项。
+- 主操作和表单输入框 44px；工具栏及紧凑操作 36–42px（同区域统一）；图标点击区域至少 40px；开关 42×24；状态标签高度 28px，文字自适应宽度，不拉伸；国旗统一 48×36，白边旗帜加 1px 细轮廓。
+- 卡片圆角 16px；模态 20px；输入和操作 12px；避免多层卡片嵌套和廉价高饱和渐变。
+- Noto Sans SC / Windows 系统中文字体回退。页面标题 24/SemiBold，区块 17–18/SemiBold，正文 14–15，辅助 13，状态标签 12–13；弹窗标题 22/SemiBold。相同语义不出现不同字号/颜色。
+- 统一左对齐文本、右对齐金额/数值、居中图标和按钮。只保留能帮助用户操作的描述。
+
+## 2. 颜色与语义
+
+|角色|Light|Dark（实施目标）|
+|---|---|---|
+|页面背景|#F7F7F9|#111C2A|
+|卡片|#FFFFFF|#1C2A3A|
+|输入/次级面|#EDF3F7|#23374A|
+|分段/选中底|#E3EDF6|#2A4056|
+|选中节点底|#E9F1F8|#243C52|
+|主要文字|#21364B|#E6EDF5|
+|次级文字|#536679|#C0CDD8|
+|提示/时间|#5B6C7E|#A9B8C8|
+|链接|#496681|#9BC5E7|
+|主按钮底/字|#21364B / #FFFFFF|#A8C7E6 / #122336|
+|分隔线|#E7ECF0|#34465A|
+|选中轮廓|#C6D8E7|#547391|
+|成功文字/底|#176747 / #E3F3EC|#84D6AB / #173D2F|
+|警告文字/底|#80531D / #FCEEDB|#F0C27A / #493924|
+|错误文字/底|#A23F42 / #FAE9E8|#F2A2A2 / #472C34|
+
+旧辅助文字 #788795 在 #EDF3F7 上约 3.29:1，已经调整为 #5B6C7E，约 4.82:1；在 #E3EDF6 上约 4.55:1。新成功、警告、错误配色分别约 5.96、5.80、5.38:1；深色目标分别约 6.98、6.71、6.24:1。对比度是实色设计 token 的计算值，不等同于运行时全界面可访问性验收。
+
+## 3. 通用状态（同一组件统一实现）
+
+- 加载中：保持原布局等高骨架，禁止加载完成上下跳动。
+- 空结果：区分无记录和筛选无匹配；后者有清空筛选动作。不把请求失败当成空列表。
+- 错误：就地说明原因、重试；连接错误保留可恢复入口，不遮掉唯一断开操作。
+- 表单：错误贴字段；禁用与提交中区分；禁止重复提交，失败保留用户已填写数据。
+- Toast：顶部单条轻量提示，成功/失败颜色按语义，不叠加；不要用 Toast 代替必须处理的错误。
+- 对不可逆或需要明确确认的业务（取消订单、关闭工单、退出登录、佣金转入余额、提现）共用确认弹窗；取消和确认区分主次，真实后端成功后再反馈。
+- 键盘：可聚焦、Tab 顺序合理、Enter 触发明确主操作、Esc 仅关闭可安全关闭的弹窗；Modal 焦点约束；控件交互不得依赖颜色或悬停才能理解。
+- 动效：展开/收起 150–220ms，节点切换与连接反馈仅在适当位置动；减少动画设置生效。
+
+## 4. 功能合同（以 Rust-Xboard 后端及旧版真实入口为准）
+
+- 首页连接和节点选择：真实在线、失败、连接中、断开中、可用节点、IP/归属地均来自实际状态；地图不伪造节点地理位置。不重新引入套餐/流量卡。流量与套餐分别放现有页面。
+- 节点：国旗与中文名称+英文副标题同高，标签独占一行；延迟胶囊紧凑；批量测速不改变所选节点，失败和超时可区分。
+- 账户：账户偏好包含到期提醒、流量提醒、自动续费；修改密码包含当前、新、确认，按原 API 规则校验；不要做空壳开关。
+- 钱包：充值按真实金额/支付渠道；提现方式由渠道配置，按实际可提现金额和后端最小金额校验；佣金转入支持全部并明确确认；任何数值不得取设计稿示例。
+- 订单：列表和详情状态一致；优惠/余额抵扣等按返回字段显示；只有待支付订单可继续支付/取消。点击发起支付后，才出现确认支付完成入口；最终支付状态必须查询后台，不能本地假成功。
+- 工单：新建、历史会话、回复、关闭；关闭后的工单不显示可编辑回复行为。
+- 登录、注册、找回密码、登录入口按后端实际功能开关及验证规则，不增加无效字段或预期外的第三方登录。
+- 邀请、流量明细、礼品卡、Telegram 绑定及设置保留现有业务功能，显示由后端配置决定。
+
+## 5. 真实客户端实施验收（尚未进行）
+
+- 采用共享设计 token 和真正共用组件，禁止按页面重复硬编码样式。先落实 F 首页，再按导航和交易链路逐项替换。
+- 100%、125%、150% Windows DPI；最小窗口、长节点名/超长邮箱、0/1/大量节点和订单/工单；不同字体大小和深色模式。
+- 登录、订阅、实际连接、断开、TUN/系统代理、商城/钱包/订单、工单、设置；真实成功及关键失败。
+- 无需动 API、网络核心、计费、真实订单或生产部署。若有接口差异，列明证据再处理，不通过 mock 掩盖。
+
+
+## 6. 画板索引
+
+- [Windows 首页 F · 连接信息收起](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=58%3A1)
+- [Windows 首页 F · 连接信息展开](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=61%3A1)
+- [Windows 节点 · Light · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=73%3A1)
+- [Windows 节点 · 批量测速 · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=103%3A1)
+- [Windows 套餐 · Light · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=76%3A1)
+- [Windows 账户 · Light · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=76%3A27)
+- [Windows 设置 · Light · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=76%3A37)
+- [Windows 流量明细 · Light · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=78%3A52)
+- [Windows 订单 · Light · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=79%3A1)
+- [Windows 工单 · Light · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=79%3A11)
+- [Windows 邀请 · Light · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=79%3A21)
+- [Windows Telegram 通知 · Light · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=79%3A41)
+- [Windows 礼品卡兑换 · 弹窗 · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=85%3A1)
+- [Windows 套餐结算 · 弹窗 · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=86%3A1)
+- [Windows 支付 · 弹窗 · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=96%3A1)
+- [Windows 新建工单 · 弹窗 · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=97%3A1)
+- [Windows 登录 · Light · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=91%3A1)
+- [Windows 注册 · Light · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=92%3A3)
+- [Windows 找回密码 · Light · 960×680](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=92%3A8)
+
+### 补齐的业务入口
+- [订单详情](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=146%3A1)
+- [工单会话](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=148%3A1)
+- [账户偏好](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=149%3A1)
+- [修改密码](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=151%3A1)
+- [充值余额](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=153%3A1)
+- [申请提现](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=155%3A1)
+- [佣金转余额](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=157%3A1)
+
+- [设置深色模式参考](https://ardot.tencent.com/file/763245351516730?web_only=1&node_id=162%3A1)
+
+本轮原有 19 个主要画板调色，新增 7 个业务弹窗和 1 个深色设置示例，共 27 个本轮覆盖画板。深色其它页面按上表颜色语义实现；共享状态不重复画成独立业务页面，按第 3 节统一实现和验收。
+
+## Implementation trial (2026-12-30)
+- Windows native window chrome retained to preserve minimize/maximize/close and system DPI behavior; content default 960×680, minimum 720×560.
+- The connection overview uses actual local core traffic counters and connection duration. Current native status has no verified exit IPv4/IPv6/geolocation fields. Do not present example addresses or infer physical egress from node names. Region filters/flags reflect node naming only. Exit IP detection is a separate real-data integration pending validation.
+- Existing native commands and backend contracts are kept; payment/withdrawal/gift/other actions must go through existing confirmation and validation. The design fixture uses synthetic data only.
+- Token values are exclusively in the CSS theme declaration (white/dark/default system). Static scanner may count these definitions as hardcoded colors; they are token definitions, not hardcoded component styling. Desktop shell deliberately keeps a fixed navigation rail and scrollable workspace; mobile browser viewport rules do not apply.

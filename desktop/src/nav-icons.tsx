@@ -1,7 +1,9 @@
 import type {ReactNode} from "react";
-export type Page="connection"|"commerce"|"support"|"benefits"|"security"|"settings";
-const icons:Record<Page,ReactNode>={
+export type Page="connection"|"nodes"|"commerce"|"account"|"orders"|"recharge"|"gift"|"support"|"benefits"|"withdraw"|"transfer"|"security"|"password"|"telegram"|"traffic"|"settings";
+const icons:Partial<Record<Page,ReactNode>>={
   connection:<><path d="M12 2v10"/><path d="M18.4 5.6a9 9 0 1 1-12.8 0"/></>,
+  nodes:<><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></>,
+  account:<><circle cx="12" cy="8" r="4"/><path d="M4 22v-2a8 8 0 0 1 16 0v2"/></>,
   commerce:<><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h3"/></>,
   support:<><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H5l-3 1 1-4v-5.5a8.5 8.5 0 0 1 18 0Z"/><path d="M8 11h8M8 15h5"/></>,
   benefits:<><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13M12 8H8a3 3 0 1 1 3-3l1 3Zm0 0h4a3 3 0 1 0-3-3l-1 3Z"/></>,

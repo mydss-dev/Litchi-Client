@@ -32,7 +32,7 @@ export function AuthPanel({onLogin,onRestore,restoreFailed}:{onLogin:(result:Log
     try{await fn();}catch(e){setError(String(e));}
     finally{action.current=false;setBusy(false);}
   }
-  function choose(next:Mode){setMode(next);setPassword("");setConfirm("");setCode("");setInvite("");setError("");setMessage("");}
+  function choose(next:Mode){setShowPassword(false);setMode(next);setPassword("");setConfirm("");setCode("");setInvite("");setError("");setMessage("");}
   async function sendCode(){
     if(!guest||remaining>0||requiresCaptcha)return;
     if(!/^\S+@\S+\.\S+$/.test(email.trim())){setError(t("请输入有效邮箱"));return;}
@@ -62,6 +62,7 @@ export function AuthPanel({onLogin,onRestore,restoreFailed}:{onLogin:(result:Log
       }
     });
   }
+  const [showPassword,setShowPassword]=useState(false);
   return <section className="login card auth-card">
     <h1>{challenge?t("二次验证"):t(titles[mode])}</h1>
     {restoreFailed&&!challenge&&<button className="secondary" disabled={busy} onClick={onRestore}>{t("重试恢复登录")}</button>}
@@ -73,7 +74,7 @@ export function AuthPanel({onLogin,onRestore,restoreFailed}:{onLogin:(result:Log
     </form>:<form onSubmit={submit}>
       <label>{t("邮箱")}<input type="email" value={email} autoComplete="username" onChange={e=>{setEmail(e.target.value);setCode("");}} required disabled={busy}/></label>
       {requiresCode&&<label>{t("邮箱验证码")}<div className="auth-code-row"><input value={code} onChange={e=>setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" required disabled={busy}/><button type="button" className="secondary compact" disabled={!guest||loading||busy||remaining>0||requiresCaptcha} onClick={()=>void sendCode()}>{remaining>0?remaining+t("秒后重发"):t("发送验证码")}</button></div></label>}
-      <label>{mode==="forgot-password"?t("新密码"):t("密码")}<input type="password" value={password} autoComplete={mode==="login"?"current-password":"new-password"} onChange={e=>setPassword(e.target.value)} required disabled={busy}/></label>
+      <label>{mode==="forgot-password"?t("新密码"):t("密码")}<div className="password-field"><input type={showPassword?"text":"password"} value={password} autoComplete={mode==="login"?"current-password":"new-password"} onChange={e=>setPassword(e.target.value)} required disabled={busy}/><button type="button" className="text-link" aria-label={showPassword?t("隐藏密码"):t("显示密码")} onClick={()=>setShowPassword(v=>!v)}>{showPassword?t("隐藏密码"):t("显示密码")}</button></div></label>
       {mode!=="login"&&<label>{t("确认密码")}<input type="password" value={confirm} autoComplete="new-password" onChange={e=>setConfirm(e.target.value)} required disabled={busy}/></label>}
       {mode==="register"&&guest&&<><label>{t("邀请码")}{guest.is_invite_force===1?" *":t("（选填）")}<input value={invite} onChange={e=>setInvite(e.target.value)} required={guest.is_invite_force===1} autoComplete="off" maxLength={32} disabled={busy}/></label>
         {Array.isArray(guest.email_whitelist_suffix)&&<p className="muted">{t("可注册邮箱后缀：")}{guest.email_whitelist_suffix.join("、")}</p>}

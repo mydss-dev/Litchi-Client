@@ -1,3 +1,4 @@
+import {Modal} from "./ui";
 import {t,currentLocale,useLocale} from "./i18n";
 import {createElement,useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {invoke} from "@tauri-apps/api/core";
@@ -77,7 +78,7 @@ function AttachmentsEditor({enabled,images,setImages,busy,upload}:{enabled:boole
 function Tickets({visible,onBusy}:{visible:boolean;onBusy:(v:boolean)=>void}){
   const [tickets,setTickets]=useState<Ticket[]|null>(null),[enabled,setEnabled]=useState(false),[selected,setSelected]=useState<number|null>(null),[detail,setDetail]=useState<Ticket|null>(null);
   const [busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
-  const [creating,setCreating]=useState(false),[subject,setSubject]=useState(""),[priority,setPriority]=useState(1),[body,setBody]=useState(""),[images,setImages]=useState<string[]>([]);
+  const [showTicket,setShowTicket]=useState(false),[creating,setCreating]=useState(false),[subject,setSubject]=useState(""),[priority,setPriority]=useState(1),[body,setBody]=useState(""),[images,setImages]=useState<string[]>([]);
   const [reply,setReply]=useState(""),[replyImages,setReplyImages]=useState<string[]>([]),[closing,setClosing]=useState(false);
   const action=useRef(false),revision=useRef(0);
   const load=useCallback(async()=>{
@@ -112,7 +113,7 @@ function Tickets({visible,onBusy}:{visible:boolean;onBusy:(v:boolean)=>void}){
     });
   }
   async function refreshDetail(id:number){try{setDetail(await invoke<Ticket>("ticket_detail",{id}));}catch(e){setError(t("会话未能刷新：")+String(e));}await load();}
-  return <section className="support-grid" hidden={!visible}>
+  return <section className="ticket-view" hidden={!visible}>
     <section className="card support-column">
       <div className="section-head"><h2>{t("工单列表")}</h2><button className="secondary compact" disabled={busy||loading} onClick={()=>{setError("");void load();}}>{t("刷新")}</button></div>
       <button disabled={hasOpen||busy||loading||!tickets} onClick={()=>setCreating(true)}>{t("新建工单")}</button>
@@ -121,14 +122,14 @@ function Tickets({visible,onBusy}:{visible:boolean;onBusy:(v:boolean)=>void}){
       {notice&&<p role="status" className="commerce-notice">{t(notice)}</p>}
       {!tickets&&loading&&<p role="status">{t("正在读取…")}</p>}
       {tickets?.length===0&&<p>{t("暂无工单")}</p>}
-      <div className="order-list">{tickets?.map(t=><button className="secondary order-row" aria-pressed={selected===t.id} disabled={busy} key={t.id} onClick={()=>{setSelected(t.id);setCreating(false);setClosing(false);setReply("");setReplyImages([]);}}><span><strong>{t.subject}</strong><small>#{t.id} · {date(t.updated_at)}</small></span><span>{ticketStatus(t)}</span></button>)}</div>
+      <div className="order-list">{tickets?.map(t=><button className="secondary order-row" aria-pressed={selected===t.id} disabled={busy} key={t.id} onClick={()=>{setSelected(t.id);setShowTicket(true);setCreating(false);setClosing(false);setReply("");setReplyImages([]);}}><span><strong>{t.subject}</strong><small>#{t.id} · {date(t.updated_at)}</small></span><span>{ticketStatus(t)}</span></button>)}</div>
     </section>
-    <section className="card support-column">
-      {creating?<><h2>{t("新建工单")}</h2><label>{t("标题 *")}<input maxLength={255} required value={subject} disabled={busy} onChange={e=>setSubject(e.target.value)}/></label>
+    {visible&&(creating||showTicket)&&<Modal title={t(creating?"新建工单":"工单会话")} busy={busy} error={error} notice={notice} onClose={()=>{setCreating(false);setShowTicket(false);setClosing(false)}}><div className="support-column">
+      {creating?<><label>{t("标题 *")}<input maxLength={255} required value={subject} disabled={busy} onChange={e=>setSubject(e.target.value)}/></label>
         <label>{t("优先级")}<select value={priority} onChange={e=>setPriority(Number(e.target.value))} disabled={busy}>{[0,1,2].map(i=><option key={i} value={i}>{levelName(i)}</option>)}</select></label>
         <label>{t("内容 *")}<textarea required rows={5} value={body} disabled={busy} onChange={e=>setBody(e.target.value)}/></label>
         <AttachmentsEditor enabled={enabled} images={images} setImages={setImages} busy={busy} upload={file=>upload(file,"new")}/>
-        <div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setCreating(false)}>{t("返回")}</button><button disabled={busy||!subject.trim()||!body.trim()||hasOpen||(images.length>0&&!enabled)} onClick={()=>void run(async()=>{try{await invoke("create_ticket",{subject,level:priority,message:body,images});setSubject("");setBody("");setImages([]);setCreating(false);setNotice(t("工单已创建"));const rows=await invoke<Ticket[]>("tickets");const newest=[...rows].filter(t=>t.status===0).sort((a,b)=>b.updated_at-a.updated_at)[0];if(newest){setSelected(newest.id);setDetail(await invoke<Ticket>("ticket_detail",{id:newest.id}));}}finally{await load();}})}>{t("提交工单")}</button></div>
+        <div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setCreating(false)}>{t("返回")}</button><button disabled={busy||!subject.trim()||!body.trim()||hasOpen||(images.length>0&&!enabled)} onClick={()=>void run(async()=>{try{await invoke("create_ticket",{subject,level:priority,message:body,images});setSubject("");setBody("");setImages([]);setCreating(false);setNotice(t("工单已创建"));const rows=await invoke<Ticket[]>("tickets");const newest=[...rows].filter(t=>t.status===0).sort((a,b)=>b.updated_at-a.updated_at)[0];if(newest){setShowTicket(true);setSelected(newest.id);setDetail(await invoke<Ticket>("ticket_detail",{id:newest.id}));}}finally{await load();}})}>{t("提交工单")}</button></div>
       </>:active?<><div className="section-head"><h2>{active.subject}</h2><span>{ticketStatus(active)}</span></div><p className="muted">#{active.id} · {levelName(active.level)}</p>
         <div className="ticket-thread">{active.message?.map(m=><article key={m.id} className={"ticket-message"+(m.is_me?" mine":"")}><small>{m.is_me?t("我"):t("客服")} · {new Date(m.created_at*1000).toLocaleString(currentLocale())}</small><div className="ticket-bubble"><div className="plain-content">{m.message}</div><div className="attachments">{Array.from(new Set([...m.images,...m.linked_images])).map(path=><Attachment key={path} path={path}/>)}</div></div></article>)}</div>
         {active.status===0&&<><label>{t("回复内容")}<textarea rows={3} value={reply} disabled={busy} onChange={e=>setReply(e.target.value)}/></label>
@@ -136,7 +137,7 @@ function Tickets({visible,onBusy}:{visible:boolean;onBusy:(v:boolean)=>void}){
         <button disabled={busy||!reply.trim()||(replyImages.length>0&&!enabled)} onClick={()=>void run(async()=>{try{await invoke("reply_ticket",{id:active.id,message:reply,images:replyImages});setReply("");setReplyImages([]);setNotice(t("回复已发送"));}finally{await refreshDetail(active.id);}})}>{t("发送回复")}</button>
         {closing?<div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setClosing(false)}>{t("返回")}</button><button disabled={busy} onClick={()=>void run(async()=>{try{await invoke("close_ticket",{id:active.id});setClosing(false);setNotice(t("工单已关闭"));}finally{await refreshDetail(active.id);}})}>{t("确认关闭")}</button></div>:<button className="secondary" disabled={busy} onClick={()=>setClosing(true)}>{t("关闭工单")}</button>}</>}
       </>:<div role="status">{selected===null?t("选择工单，或创建新工单"):t("正在读取会话…")}</div>}
-    </section>
+    </div></Modal>}
   </section>;
 }
 function Notices({visible}:{visible:boolean}){

@@ -1,11 +1,12 @@
 import {t,type LanguagePreference} from "./i18n";
 import {useEffect,useRef,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
+import {Segmented} from "./ui";
 export type ThemeMode="system"|"light"|"dark";
 type Startup={enabled:boolean;silent:boolean};
 export type UpdateCheck={status:"unconfigured"|"disabled"|"current"}|{status:"available";update:{version:string;changelog:string}};
 type About={updates_configured:boolean;app_version:string;core_version:string|null;core_error:string|null};
-type Props={visible:boolean;theme:ThemeMode;language:LanguagePreference;silentStart:boolean;trayAvailable:boolean;mixedPort:number|null;networkMode:"system"|"tun";networkBusy:boolean;autoUpdate:boolean;updateCheck:UpdateCheck|null;updateError:string;checkingUpdate:boolean;installingUpdate:boolean;onCheckUpdate:()=>void;onInstallUpdate:(version:string)=>void;installBlocked:boolean;onChanged:()=>void};
+type Props={visible:boolean;theme:ThemeMode;language:LanguagePreference;silentStart:boolean;trayAvailable:boolean;mixedPort:number|null;networkMode:"system"|"tun";networkBusy:boolean;dnsMode:"system"|"google"|"cloudflare";killSwitch:boolean;connectionDisabled:boolean;onDnsChange:(mode:"system"|"google"|"cloudflare")=>void;onKillSwitchChange:(enabled:boolean)=>void;autoUpdate:boolean;updateCheck:UpdateCheck|null;updateError:string;checkingUpdate:boolean;installingUpdate:boolean;onCheckUpdate:()=>void;onInstallUpdate:(version:string)=>void;installBlocked:boolean;onChanged:()=>void};
 export function AvailableUpdate({check,error,busy,disabled,onInstall,inline=false}:{check:Extract<UpdateCheck,{status:"available"}>;error:string;busy:boolean;disabled:boolean;onInstall:(version:string)=>void;inline?:boolean}){
   return <section className={inline?"update-banner update-inline":"card update-banner"} aria-label={t("软件更新")}>
     <div><strong>{t("新版本可用")} · {check.update.version}</strong><p className="muted">{t("安装时将断开连接并退出客户端")}</p>{check.update.changelog&&<p className="update-changelog">{check.update.changelog}</p>}{error&&<p role="alert">{t(error)}</p>}</div>
@@ -57,10 +58,11 @@ export function DesktopSettings(p:Props) {
       {!p.trayAvailable&&<span className="muted">{t("系统托盘不可用，静默启动不会隐藏窗口。")}</span>}
     </section>
     <section className="card settings-card"><h2>{t("外观")}</h2>
-      <label className="setting-row"><span>{t("主题")}</span><select aria-label={t("主题")} value={p.theme} disabled={pending.has("theme")} onChange={e=>{const theme=e.target.value as ThemeMode;void run("theme",async()=>{await invoke("set_theme",{theme});setResult({text:t("主题已保存"),error:false});});}}><option value="system">{t("跟随系统")}</option><option value="light">{t("浅色")}</option><option value="dark">{t("深色")}</option></select></label>
-      <label className="setting-row"><span>{t("语言")}</span><select aria-label={t("语言")} value={p.language} disabled={pending.has("language")} onChange={e=>{const language=e.target.value as LanguagePreference;void run("language",async()=>{await invoke("set_language",{language});setResult({text:"语言已保存",error:false});});}}><option value="system">{t("跟随系统")}</option><option value="zh_CN">简体中文</option><option value="zh_TW">繁體中文</option><option value="en">English</option></select></label>
+      <div className="theme-row"><label>{t("主题")}</label><Segmented label={t("主题")} options={[{value:"system",label:t("跟随系统")},{value:"light",label:t("浅色")},{value:"dark",label:t("深色")}]} value={p.theme} disabled={pending.has("theme")} onChange={theme=>void run("theme",async()=>{await invoke("set_theme",{theme});setResult({text:t("主题已保存"),error:false});})}/></div><label className="setting-row"><span>{t("语言")}</span><select aria-label={t("语言")} value={p.language} disabled={pending.has("language")} onChange={e=>{const language=e.target.value as LanguagePreference;void run("language",async()=>{await invoke("set_language",{language});setResult({text:"语言已保存",error:false});});}}><option value="system">{t("跟随系统")}</option><option value="zh_CN">简体中文</option><option value="zh_TW">繁體中文</option><option value="en">English</option></select></label>
     </section>
-    <section className="card settings-card"><h2>{t("网络诊断")}</h2>
+    <section className="card settings-card"><h2>{t("网络")}</h2>
+ <label className="setting-row"><span>DNS</span><select aria-label="DNS" value={p.dnsMode} disabled={p.connectionDisabled} onChange={e=>p.onDnsChange(e.target.value as Props["dnsMode"])}><option value="system">{t("系统")}</option><option value="google">Google</option><option value="cloudflare">Cloudflare</option></select></label>
+ <label className="setting-row"><span>{t("断网保护")}</span><input role="switch" type="checkbox" checked={p.killSwitch} disabled={p.connectionDisabled} onChange={e=>p.onKillSwitchChange(e.target.checked)}/></label>
       <dl className="data-grid"><div><dt>{t("连接模式")}</dt><dd>{p.networkMode==="tun"?"TUN":t("系统代理")}</dd></div><div><dt>{t("本地代理端口")}</dt><dd>{p.mixedPort===null?t("未连接"):p.mixedPort}{p.mixedPort!==null&&p.mixedPort!==7890&&<small className="muted">{t("（备用端口）")}</small>}</dd></div></dl>
       <div className="setting-row"><span>{t("系统代理修复")}</span><button className="secondary compact" disabled={p.networkBusy||pending.has("repair")} onClick={()=>void run("repair",async()=>{const text=await invoke<string>("repair_owned_proxy");setResult({text,error:false});})}>{pending.has("repair")?t("检查中…"):t("检查并修复")}</button></div>
     </section>
