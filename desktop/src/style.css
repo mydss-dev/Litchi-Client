@@ -301,3 +301,6 @@ input[role=switch]{appearance:none;position:relative;flex:0 0 42px;width:42px;he
 
 .ui-modal::backdrop{background:linear-gradient(to bottom,transparent 0 var(--titlebar-height),var(--overlay) var(--titlebar-height) 100%)}
 @media(min-height:640px){.modal-purchase{transform:translateY(var(--g12))}.modal-payment{transform:translateY(calc(-1 * var(--g16)))}}
+
+/* Real backend node labels; no protocol or rate badges. */
+.node-tags{display:flex;align-items:center;gap:var(--s4);min-width:0;flex-wrap:wrap;justify-self:start}.node-tags .node-tag{min-width:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.node-summary .node-tags{grid-column:1/-1}.dock-card .node-summary .node-tags{grid-column:2}@container(max-width:690px){.node-identity .node-tags{grid-column:2}.node-summary .node-identity .node-tags{grid-column:1/-1}.dock-card .node-summary .node-tags{grid-column:2}}

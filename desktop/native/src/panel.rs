@@ -646,7 +646,25 @@ impl Panel {
             .header("Accept", "application/json, text/plain;q=0.9, */*;q=0.8")
             .send()
             .map_err(|_| "订阅下载失败")?;
-        profile::parse(&read_body(profile)?)
+        let mut nodes = profile::parse(&read_body(profile)?)?;
+        match self.node_metadata() {
+            Ok(metadata) => profile::apply_metadata(&mut nodes, &metadata),
+            Err(_) => eprintln!("Node metadata unavailable; subscription remains usable"),
+        }
+        Ok(nodes)
+    }
+    fn node_metadata(&self) -> Result<Vec<profile::NodeMetadata>, String> {
+        // Actual Rust-Xboard endpoint: bare {data:[...]}, not status envelope.
+        #[derive(Deserialize)]
+        struct MetadataResponse {
+            data: Vec<profile::NodeMetadata>,
+        }
+        let response = self.authenticated_request(reqwest::Method::GET, "/user/server/fetch")?
+            .timeout(Duration::from_secs(5))
+            .send().map_err(|_| "节点标签请求失败")?;
+        let result: MetadataResponse = serde_json::from_slice(&read_body(response)?)
+            .map_err(|_| "节点标签响应格式错误")?;
+        Ok(result.data)
     }
 }
 #[cfg(test)]
@@ -696,7 +714,7 @@ mod tests {
         );
         let origin = base.clone();
         let server = thread::spawn(move || {
-            for step in 0..5 {
+            for step in 0..6 {
                 let (socket, _) = listener.accept().unwrap();
                 socket
                     .set_read_timeout(Some(Duration::from_secs(5)))
@@ -744,11 +762,16 @@ mod tests {
                         assert_eq!(headers["authorization"],"Bearer fixture-session");
                         json!({"status":"success","data":{"subscribe_url":format!("{origin}/subscribe/fixture-secret")}})
                     },
-                    _=>{
+                    4=>{
                         assert_eq!(first,"GET /subscribe/fixture-secret HTTP/1.1\r\n");
                         assert_eq!(headers["user-agent"],"sing-box 1.13.13");
                         assert!(!headers.contains_key("authorization"));
                         json!({"outbounds":[{"type":"socks","tag":"Fixture","server":"example.org","server_port":1080}]})
+                    },
+                    _=>{
+                        assert_eq!(first,"GET /api/v1/user/server/fetch HTTP/1.1\r\n");
+                        assert_eq!(headers["authorization"],"Bearer fixture-session");
+                        json!({"data":[{"id":99,"type":"socks","name":"Fixture","tags":["QA tag","QA tag"," "]}]})
                     }
                 }.to_string();
                 drop(reader);
@@ -775,7 +798,10 @@ mod tests {
         );
         assert!(panel.nodes().is_err()); // challenge has not authenticated yet
         panel.login_two_factor("123456").unwrap();
-        assert_eq!(panel.nodes().unwrap()[0].name, "Fixture");
+        let nodes = panel.nodes().unwrap();
+        assert_eq!(nodes[0].name, "Fixture");
+        assert_eq!(nodes[0].id, 1);
+        assert_eq!(nodes[0].tags.as_deref(), Some(&["QA tag".to_owned()][..]));
         assert!(panel.login_two_factor("123456").is_err()); // challenge locally consumed
         server.join().unwrap();
     }
@@ -854,7 +880,7 @@ mod tests {
         assert!(
             nodes
                 .iter()
-                .any(|n| n.name.contains("Litchi QA node") && n.protocol == "shadowsocks")
+                .any(|n| n.name.contains("Litchi QA node") && n.protocol == "shadowsocks" && n.tags.as_deref() == Some(&["QA display tag".to_owned()][..]))
         );
         // Real PostgreSQL orders and balance, never a production account or
         // gateway payment. A redirect is inspected, not followed.

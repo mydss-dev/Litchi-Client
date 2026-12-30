@@ -8,7 +8,7 @@ type Reminders={remind_expire:boolean;remind_traffic:boolean};
 type Session={id:string;is_current:boolean;device:string;ip:string;last_used_at:number|null;expires_at:number|null;created_at:number};
 type Telegram={bound:boolean;bot_username:string|null;bot_error:string|null};
 type Traffic={u:number;d:number;record_at:number;server_rate:number};
-type Node={id:number;name:string;protocol:string};
+type Node={id:number;name:string;protocol:string;tags?:string[]|null};
 export type ResetResult={confirmed:boolean;nodes:Node[];reset_error:string|null;node_error:string|null};
 const datetime=(v:number|null)=>v===null?"—":new Date(v*1000).toLocaleString(currentLocale(),{hour12:false});
 const trafficDate=(v:number)=>new Date(v*1000).toLocaleDateString(currentLocale(),{timeZone:"Asia/Shanghai"});

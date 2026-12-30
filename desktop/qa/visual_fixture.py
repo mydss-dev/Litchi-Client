@@ -19,7 +19,7 @@ SCRIPT = r"""
 (() => {
  let prefs={network_mode:"system",proxy_mode:"rule",dns_mode:"system",kill_switch:true,theme:"system",language:"zh_CN",silent_start:false,auto_update:true};
  let start={enabled:false,silent:false};
- const nodes=[{id:1,name:"香港 02 · 高速线路",protocol:"vless"},{id:2,name:"日本 01",protocol:"shadowsocks"},{id:3,name:"美国 · 测试长名称用于检查节点列表宽度",protocol:"trojan"}];
+ const nodes=[{id:1,name:"香港 02 · 高速线路",protocol:"vless",tags:["原生线路","流媒体"]},{id:2,name:"日本 01",protocol:"shadowsocks",tags:[]},{id:3,name:"美国 · 测试长名称用于检查节点列表宽度",protocol:"trojan",tags:null}];
  const now=Math.floor(Date.now()/1000);
  const currency={currency:"CNY",currency_symbol:"¥"};
  const acc={email:"preview@example.invalid",balance_cents:5800,banned:false,plan_name:"标准套餐",plan_id:1,discount_percent:0,expired_at:now+86400*30,uploaded_bytes:1024**3*3,downloaded_bytes:1024**3*13,quota_bytes:1024**3*100,device_limit:3,speed_limit:100,next_reset_at:now+86400*18,currency};
@@ -128,8 +128,15 @@ def main():
                 expect(page.get_by_role("button",name="节点选择",exact=True)).to_be_visible()
                 page.get_by_role("button",name="节点选择",exact=True).click()
                 expect(page.get_by_role("heading",name="节点",exact=True)).to_be_visible()
-                expect(page.get_by_role("combobox",name="筛选协议")).to_be_visible()
-                expect(page.get_by_role("combobox",name="延迟")).to_be_visible()
+                expect(page.get_by_role("combobox",name="筛选协议")).to_have_count(0)
+                expect(page.get_by_role("combobox",name="延迟")).to_have_count(0)
+                expect(page.locator(".node-list .node-tag")).to_have_count(2)
+                expect(page.locator(".node-list .node-tag").first).to_have_text("原生线路")
+                expect(page.locator(".node-list .node-tag").last).to_have_text("流媒体")
+                expect(page.get_by_text("Vless",exact=True)).to_have_count(0)
+                page.get_by_role("textbox",name="搜索节点").fill("流媒体")
+                expect(page.locator(".node-row")).to_have_count(1)
+                page.get_by_role("textbox",name="搜索节点").fill("")
                 assert page.locator(".nodes-view .page-header").evaluate("(e)=>getComputedStyle(e).minHeight")=="32px"
                 assert page.locator(".nodes-view .tool-button").first.evaluate("(e)=>getComputedStyle(e).height")=="32px"
                 page.get_by_role("button",name="批量测速",exact=True).click()

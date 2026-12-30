@@ -1,6 +1,6 @@
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 const MAX_PROFILE: usize = 4 * 1024 * 1024;
 const PROTOCOLS: &[&str] = &[
@@ -23,6 +23,7 @@ pub struct Node {
     pub id: usize,
     pub name: String,
     pub protocol: String,
+    pub tags: Option<Vec<String>>,
     #[serde(skip)]
     pub outbound: Value,
 }
@@ -77,6 +78,7 @@ pub fn parse(body: &[u8]) -> Result<Vec<Node>, String> {
             id: nodes.len() + 1,
             name: tag.trim().into(),
             protocol: type_.into(),
+            tags: None,
             outbound: value.clone(),
         });
     }
@@ -84,6 +86,39 @@ pub fn parse(body: &[u8]) -> Result<Vec<Node>, String> {
         return Err("订阅中没有受支持的可用节点".into());
     }
     Ok(nodes)
+}
+
+/// User server metadata is display-only; subscription IDs are not backend IDs.
+#[derive(serde::Deserialize)]
+pub struct NodeMetadata {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub protocol: String,
+    pub tags: Vec<String>,
+}
+
+/// Rust-Xboard returns no host/port here, so duplicate name+protocol is ambiguous.
+pub fn apply_metadata(nodes: &mut [Node], metadata: &[NodeMetadata]) {
+    let mut counts = HashMap::new();
+    for node in nodes.iter() {
+        *counts.entry((node.name.trim().to_owned(), node.protocol.clone())).or_insert(0usize) += 1;
+    }
+    let mut records = HashMap::new();
+    for m in metadata {
+        records.entry((m.name.trim(), m.protocol.as_str())).or_insert_with(Vec::new).push(m);
+    }
+    for node in nodes {
+        node.tags = None;
+        if counts.get(&(node.name.trim().to_owned(), node.protocol.clone())) != Some(&1) {
+            continue;
+        }
+        if let Some(matches) = records.get(&(node.name.trim(), node.protocol.as_str())) {
+            if matches.len() == 1 {
+                let mut seen = HashSet::new();
+                node.tags = Some(matches[0].tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty() && seen.insert(*t)).take(8).map(str::to_owned).collect());
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -206,6 +241,28 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn metadata_only_decorates_unambiguous_subscription_nodes() {
+        let mut nodes = parse(br#"{"outbounds":[{"type":"vless","tag":"HK","server":"host-a","server_port":443},{"type":"vless","tag":"Duplicate","server":"host-b","server_port":443},{"type":"vless","tag":"Duplicate","server":"host-c","server_port":443},{"type":"trojan","tag":"JP","server":"host-d","server_port":443},{"type":"vless","tag":"No tags","server":"host-e","server_port":443}]}"#).unwrap();
+        let metadata: Vec<NodeMetadata> = serde_json::from_value(json!([
+            {"id":99,"type":"vless","name":"HK","tags":["Media"," Media ","Native"],"rate":4},
+            {"id":98,"type":"vless","name":"Duplicate","tags":["Wrong"]},
+            {"id":97,"type":"vless","name":"JP","tags":["Wrong protocol"]},
+            {"id":96,"type":"vless","name":"No tags","tags":[]},
+            {"id":95,"type":"vless","name":"Metadata only","tags":["Not connectable"]}
+        ])).unwrap();
+        let originals: Vec<_> = nodes.iter().map(|n| n.outbound.clone()).collect();
+        apply_metadata(&mut nodes, &metadata);
+        assert_eq!(nodes.len(), 5);
+        assert_eq!(nodes[0].id, 1);
+        assert_eq!(nodes[0].tags, Some(vec!["Media".into(),"Native".into()]));
+        assert!(nodes[1].tags.is_none());
+        assert!(nodes[2].tags.is_none());
+        assert!(nodes[3].tags.is_none());
+        assert_eq!(nodes[4].tags, Some(vec![]));
+        assert_eq!(nodes.iter().map(|n| n.outbound.clone()).collect::<Vec<_>>(), originals);
+    }
+
     #[test]
     fn native_profile_preserves_real_fields_and_strips_panel_policy() {
         let nodes = parse(br#"{"outbounds":[{"type":"direct","tag":"direct"},{"type":"vless","tag":"Japan","server":"example.org","server_port":443,"uuid":"synthetic","flow":"xtls-rprx-vision","domain_resolver":"panel-dns","tls":{"enabled":true,"insecure":true,"reality":{"enabled":true,"public_key":"fixture"}}},{"type":"unknown","tag":"bad","server":"x","server_port":123}]}"#).unwrap();

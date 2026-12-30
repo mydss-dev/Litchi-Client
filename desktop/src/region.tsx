@@ -10,4 +10,4 @@ const regions=[
 ] as const;
 export function regionFor(name:string){return regions.find(r=>r.pattern.test(name));}
 export function Flag({name}:{name:string}){const r=regionFor(name);return r?<img className="node-flag" src={r.flag} alt={t(r.label)}/>:<span className="node-flag flag-neutral"><Icon name="globe" size={24}/></span>}
-export function NodeIdentity({name,protocol}:{name:string;protocol?:string}){const region=regionFor(name);return <div className="node-identity"><Flag name={name}/><div className="node-name"><strong title={name}>{name}</strong>{region&&<small>{region.english}</small>}</div>{protocol&&<span className="node-tag">{protocol}</span>}</div>}
+export function NodeIdentity({name,tags}:{name:string;tags?:string[]|null}){const region=regionFor(name);return <div className="node-identity"><Flag name={name}/><div className="node-name"><strong title={name}>{name}</strong>{region&&<small>{region.english}</small>}</div>{!!tags?.length&&<span className="node-tags" title={tags.join(" · ")}>{tags.slice(0,2).map(tag=><span className="node-tag" key={tag}>{tag}</span>)}{tags.length>2&&<span className="node-tag">+{tags.length-2}</span>}</span>}</div>}

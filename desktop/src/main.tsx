@@ -10,7 +10,7 @@ import {SupportPanel,LoginNotice,HomeNotice} from "./support";
 import {BenefitsPanel} from "./benefits";
 import {SecurityPanel,type ResetResult} from "./security";
 
-import {NodePicker,DelayBadge,protocolLabel,type Node,type DelayResult} from "./nodes";
+import {NodePicker,DelayBadge,type Node,type DelayResult} from "./nodes";
 import {AvailableUpdate,DesktopSettings,type ThemeMode,type UpdateCheck} from "./desktop-settings";
 import {NavIcon,type Page} from "./nav-icons";
 import {Icon,Segmented} from "./ui";
@@ -216,7 +216,7 @@ function App() {
         {state.connected&&!exitLoading&&(!!exitError||!!exitInfo?.ipv4_error||!!exitInfo?.location_error)&&<button className="exit-retry text-link" onClick={()=>setExitRevision(v=>v+1)}>{t("刷新出口信息")}</button>}
       </div>
       <div className={"connection-dock "+(expanded?"expanded":"collapsed")}>{expanded&&<div className="dock-card card"><div className="dock-node"><h2>{t("当前节点")}</h2>
-        <button className="node-summary secondary" onClick={()=>setPage("nodes")} aria-label={t("节点选择")}><NodeIdentity name={currentNodeName} protocol={currentNode?protocolLabel(currentNode.protocol):undefined}/><DelayBadge value={currentNode?delays[currentNode.id]:undefined} pending={currentNode?pending.has(currentNode.id):false}/><Icon name="chevron"/></button></div>
+        <button className="node-summary secondary" onClick={()=>setPage("nodes")} aria-label={t("节点选择")}><NodeIdentity name={currentNodeName} tags={currentNode?.tags}/><DelayBadge value={currentNode?delays[currentNode.id]:undefined} pending={currentNode?pending.has(currentNode.id):false}/><Icon name="chevron"/></button></div>
         <div className="connection-mode-grid">
         <Segmented label={t("连接模式")} options={[{value:"system",label:t("系统代理")},{value:"tun",label:"TUN "+t("模式"),disabled:!state.tun_available,title:!state.tun_available?t("TUN（需安装至 Program Files）"):undefined}]} value={networkMode} disabled={settingsDisabled} onChange={mode=>void operation(()=>invoke("switch_network",{mode,killSwitch}))}/>
         <Segmented label={t("代理模式")} options={[{value:"rule",label:t("规则")},{value:"global",label:t("全局")},{value:"direct",label:t("直连")}]} value={state.connected?state.routing_mode??"":state.preferences.proxy_mode} disabled={settingsDisabled||(state.connected&&state.routing_mode===null)} onChange={mode=>void operation(()=>invoke("set_routing_mode",{mode}))}/>

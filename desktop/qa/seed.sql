@@ -8,8 +8,8 @@ INSERT INTO v2_server_group(name) VALUES('Litchi QA group');
 INSERT INTO v2_plan(group_id,name,transfer_enable,prices,show,sell,renew,device_limit)
 SELECT id,'Litchi QA',10737418240,'{"monthly":1299}',true,true,true,3
 FROM v2_server_group WHERE name='Litchi QA group';
-INSERT INTO v2_server("type",group_ids,name,host,port,server_port,protocol_settings,show,enabled)
-SELECT 'shadowsocks',jsonb_build_array(id),'Litchi QA node','127.0.0.1','34567',34567,'{"cipher":"aes-128-gcm"}',true,true
+INSERT INTO v2_server("type",group_ids,name,host,port,server_port,protocol_settings,tags,show,enabled)
+SELECT 'shadowsocks',jsonb_build_array(id),'Litchi QA node','127.0.0.1','34567',34567,'{"cipher":"aes-128-gcm"}','["QA display tag"]',true,true
 FROM v2_server_group WHERE name='Litchi QA group';
 
 -- EPay only constructs a synthetic signed redirect; the QA client never follows it.
