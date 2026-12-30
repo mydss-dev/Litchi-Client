@@ -64,14 +64,20 @@ impl TrayLocale {
             (Self::English, "已连接") => "Connected",
             (Self::English, "断网保护中") => "Kill switch active",
             (Self::English, "连接异常") => "Connection error",
+            (Self::English, "出口检测中") => "Checking exit",
+            (Self::English, "出口检测失败") => "Exit check failed",
             (Self::English, _) => "Disconnected",
             (Self::Traditional, "已连接") => "已連線",
             (Self::Traditional, "断网保护中") => "網路保護中",
             (Self::Traditional, "连接异常") => "連線異常",
+            (Self::Traditional, "出口检测中") => "出口檢測中",
+            (Self::Traditional, "出口检测失败") => "出口檢測失敗",
             (Self::Traditional, _) => "未連線",
             (Self::Simplified, "已连接") => "已连接",
             (Self::Simplified, "断网保护中") => "断网保护中",
             (Self::Simplified, "连接异常") => "连接异常",
+            (Self::Simplified, "出口检测中") => "出口检测中",
+            (Self::Simplified, "出口检测失败") => "出口检测失败",
             (Self::Simplified, _) => "未连接",
         }
     }
@@ -80,6 +86,8 @@ impl TrayLocale {
 enum TrayConnectionState {
     Disconnected,
     Connected,
+    CheckingExit,
+    ExitFailed,
     Holding,
     Error,
 }
@@ -99,8 +107,20 @@ impl TrayConnectionState {
         match self {
             Self::Disconnected => "未连接",
             Self::Connected => "已连接",
+            Self::CheckingExit => "出口检测中",
+            Self::ExitFailed => "出口检测失败",
             Self::Holding => "断网保护中",
             Self::Error => "连接异常",
+        }
+    }
+    fn with_exit_result(self, verification: Option<bool>) -> Self {
+        if self != Self::Connected {
+            return self;
+        }
+        match verification {
+            Some(true) => Self::Connected,
+            Some(false) => Self::ExitFailed,
+            None => Self::CheckingExit,
         }
     }
     fn connected(self) -> bool {
@@ -174,7 +194,7 @@ struct Session {
     missed: u8,
     protection_confirmed: bool,
     exit_revision: u64,
-    exit_verification: Option<(ExitProbePath, Result<(), String>)>,
+    exit_verification: Option<(ExitProbePath, Result<(), String>, Instant)>,
 }
 #[derive(Serialize)]
 struct LoginResult {
@@ -258,6 +278,20 @@ impl Session {
             self.holding && self.protection_confirmed,
             self.issue.is_some(),
         )
+    }
+    fn tray_connection_state(&self) -> TrayConnectionState {
+        let local = self.connection_state();
+        if !local.connected() {
+            return local;
+        }
+        // Explicit path changes invalidate synchronously; status() also
+        // discards results for automatic selection changes. Do not add
+        // duplicate core IPC to the one-second native watchdog.
+        let verification = self.exit_verification.as_ref()
+            .filter(|(path, _, checked)| path.revision == self.exit_revision
+                && checked.elapsed() <= Duration::from_secs(150))
+            .map(|(_, result, _)| result.is_ok());
+        local.with_exit_result(verification)
     }
     fn replace_nodes(&mut self, nodes: Vec<Node>) {
         self.pending_selection = self.preferences.selected_id(&nodes);
@@ -1785,7 +1819,7 @@ async fn status(state: State<'_, Shared>, app: AppHandle) -> Result<Status, Stri
     let tray_available = app.tray_by_id("litchi-preview-tray").is_some();
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let s = state.lock().map_err(|_| "应用状态损坏，请重启")?;
+        let mut s = state.lock().map_err(|_| "应用状态损坏，请重启")?;
         let selection = match &s.core {
             Some(c) => c.current_selection().ok(),
             None => s.pending_selection,
@@ -1809,7 +1843,11 @@ async fn status(state: State<'_, Shared>, app: AppHandle) -> Result<Status, Stri
                 _ => None,
             }
         } else { None };
-        let verification = s.exit_verification.as_ref().filter(|(verified_path, _)| Some(verified_path) == path.as_ref());
+        if s.exit_verification.as_ref().is_some_and(|(verified_path, _, checked)|
+            Some(verified_path) != path.as_ref() || checked.elapsed() > Duration::from_secs(150)) {
+            s.exit_verification = None;
+        }
+        let verification = s.exit_verification.as_ref();
         Ok(Status {
             session_invalid: s.session_invalid.clone(),
             connected,
@@ -1818,8 +1856,8 @@ async fn status(state: State<'_, Shared>, app: AppHandle) -> Result<Status, Stri
             exit_revision: s.exit_revision,
             installing_update: s.installing_update,
             protection_confirmed: s.protection_confirmed,
-            exit_verified: verification.map(|(_, result)| result.is_ok()),
-            exit_probe_error: verification.and_then(|(_, result)| result.as_ref().err().cloned()),
+            exit_verified: verification.map(|(_, result, _)| result.is_ok()),
+            exit_probe_error: verification.and_then(|(_, result, _)| result.as_ref().err().cloned()),
             selection,
             auto_node,
             preferences: s.preferences.clone(),
@@ -1887,7 +1925,7 @@ async fn exit_information(state: State<'_, Shared>) -> Result<ExitInfo, String> 
             Ok(_) => Err("未能验证 IPv4 或 IPv6 出口".into()),
             Err(e) => Err(e.clone()),
         };
-        s.exit_verification = Some((snapshot, verification));
+        s.exit_verification = Some((snapshot, verification, Instant::now()));
         value
     }).await
 }
@@ -2032,7 +2070,7 @@ fn main() {
                             continue;
                         }
                         s.check();
-                        s.connection_state()
+                        s.tray_connection_state()
                     } else {
                         continue;
                     };
@@ -2245,6 +2283,14 @@ mod tests {
             TrayLocale::Traditional.status(TrayConnectionState::Error.label()),
             "連線異常"
         );
+        assert_eq!(TrayConnectionState::Connected.with_exit_result(None), TrayConnectionState::CheckingExit);
+        assert_eq!(TrayConnectionState::Connected.with_exit_result(Some(false)), TrayConnectionState::ExitFailed);
+        assert_eq!(TrayConnectionState::Connected.with_exit_result(Some(true)), TrayConnectionState::Connected);
+        assert_eq!(TrayConnectionState::Holding.with_exit_result(Some(true)), TrayConnectionState::Holding);
+        assert_eq!(TrayConnectionState::Error.with_exit_result(Some(true)), TrayConnectionState::Error);
+        assert!(!TrayConnectionState::CheckingExit.connected());
+        assert!(!TrayConnectionState::ExitFailed.connected());
+        assert_eq!(TrayLocale::English.status(TrayConnectionState::ExitFailed.label()), "Exit check failed");
         let source = Image::new_owned(vec![44, 44, 44, 255, 255, 255, 255, 120], 2, 1);
         let offline = tray_state_icon(&source, false);
         let online = tray_state_icon(&source, true);
@@ -2340,6 +2386,18 @@ mod tests {
         let _cleanup = Cleanup(dir.path().to_path_buf());
         s.activate(NetworkMode::System, true).unwrap();
         assert!(s.proxy.is_owned(port).unwrap());
+        // A live core still owns the system proxy even if egress is absent.
+        // Tray presentation must not claim success, or change ownership.
+        assert_eq!(s.tray_connection_state(), TrayConnectionState::CheckingExit);
+        let current_path = exit_probe_path(&mut s).unwrap();
+        s.exit_verification = Some((current_path.clone(), Ok(()), Instant::now()));
+        assert_eq!(s.tray_connection_state(), TrayConnectionState::Connected);
+        s.exit_verification = Some((current_path.clone(), Err("fixture exit failed".into()), Instant::now()));
+        assert_eq!(s.tray_connection_state(), TrayConnectionState::ExitFailed);
+        assert!(s.connection_state().connected() && s.proxy.is_owned(port).unwrap());
+        s.invalidate_exit();
+        assert_eq!(s.tray_connection_state(), TrayConnectionState::CheckingExit);
+        assert!(s.connection_state().connected());
         // Persistence must survive a new load and must not change current OS
         // proxy ownership, even while connected.
         s.preferences.proxy_mode = ProxyMode::Global;
