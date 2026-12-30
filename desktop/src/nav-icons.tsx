@@ -10,4 +10,4 @@ const icons:Partial<Record<Page,ReactNode>>={
   security:<><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></>,
   settings:<><path d="M12 2h2l.7 2.5 2 .9 2.3-1.3 1.4 1.4-1.3 2.3.9 2L22 11v2l-2.5.7-.9 2 1.3 2.3-1.4 1.4-2.3-1.3-2 .9L13 22h-2l-.7-2.5-2-.9-2.3 1.3-1.4-1.4 1.3-2.3-.9-2L2 13v-2l2.5-.7.9-2-1.3-2.3 1.4-1.4 2.3 1.3 2-.9L11 2h1Z"/><circle cx="12" cy="12" r="3"/></>
 };
-export function NavIcon({page}:{page:Page}){return <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{icons[page]}</svg>}
+export function NavIcon({page}:{page:Page}){return <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">{icons[page]}</svg>}

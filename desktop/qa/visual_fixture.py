@@ -107,7 +107,7 @@ def main():
                 primary=page.get_by_role("button",name="断开连接",exact=True)
                 assert primary.bounding_box()["y"]+primary.bounding_box()["height"] <= h, "primary action below fold"
                 if (w,h)==(960,680):
-                    for selector,expected in [(".window-titlebar",(0,0,960,44)),(".app-sidebar",(0,44,88,636)),(".connect-button",(377,215,294,62)),(".dock-card",(209,432,630,210))]:
+                    for selector,expected in [(".window-titlebar",(0,0,960,44)),(".app-sidebar",(0,44,72,636)),(".connect-button",(369,215,294,62)),(".dock-card",(96,500,840,144))]:
                         box=page.locator(selector).bounding_box()
                         for key,x in zip(("x","y","width","height"),expected):
                             assert abs(box[key]-x)<=15,(selector,key,box[key],x)
@@ -201,10 +201,27 @@ def main():
             expect(page.get_by_text("203.0.113.24",exact=True)).to_be_visible()
             page.get_by_role("button",name="展开连接信息",exact=True).click()
             geometry(page,"approved F expanded")
-            for selector,expected in [(".window-titlebar",(0,0,960,44)),(".home-banner",(104,52,840,44)),(".connect-button",(377,215,294,62)),(".dock-card",(209,432,630,210)),(".connection-info",(209,340,630,45))]:
+            for selector,expected in [(".window-titlebar",(0,0,960,44)),(".home-banner",(88,52,856,44)),(".connect-button",(369,215,294,62)),(".dock-card",(96,500,840,144)),(".connection-info",(201,340,630,45))]:
                 box=page.locator(selector).bounding_box()
                 for key,x in zip(("x","y","width","height"),expected):
                     assert abs(box[key]-x)<=15,(selector,key,box[key],x)
+            node_box=page.locator(".dock-node").bounding_box()
+            mode_box=page.locator(".connection-mode-grid").bounding_box()
+            stats_box=page.locator(".dock-stats").bounding_box()
+            assert node_box["x"]+node_box["width"]<=mode_box["x"] and mode_box["x"]+mode_box["width"]<=stats_box["x"]
+            assert abs((node_box["y"]+node_box["height"]/2)-(mode_box["y"]+mode_box["height"]/2))<3
+            assert abs((stats_box["y"]+stats_box["height"]/2)-(mode_box["y"]+mode_box["height"]/2))<3
+            expect(page.locator(".dock-stats")).to_contain_text("84 GB")
+            expect(page.locator(".dock-stats")).to_contain_text("143 MB")
+            expect(page.locator(".dock-stats")).to_contain_text("58 KB/s")
+            expect(page.locator(".dock-stats")).to_contain_text("4.3 MB/s")
+            assert page.locator(".dock-card").evaluate("(e)=>getComputedStyle(e).backgroundColor")=="rgb(255, 255, 255)"
+            assert page.locator(".connect-button").evaluate("(e)=>getComputedStyle(e).backgroundColor")=="rgb(19, 126, 75)"
+            assert page.locator(".app-sidebar button[aria-current=page]").evaluate("(e)=>getComputedStyle(e).backgroundColor")=="rgb(255, 232, 226)"
+            rail=page.locator(".app-sidebar").bounding_box()
+            settings=page.locator(".app-sidebar .desktop-nav > button:last-child").bounding_box()
+            assert 12<=rail["y"]+rail["height"]-(settings["y"]+settings["height"])<=20
+            assert page.locator(".app-sidebar button svg").first.get_attribute("stroke-width")=="1.5"
             page.screenshot(path=str(OUT/"approved-f-expanded-light.png"))
             page.get_by_role("button",name="收起连接信息",exact=True).click()
             page.screenshot(path=str(OUT/"approved-f-collapsed-light.png"))

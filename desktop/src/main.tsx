@@ -16,7 +16,7 @@ import {NavIcon,type Page} from "./nav-icons";
 import {Icon,Segmented} from "./ui";
 import {TitleBar} from "./titlebar";
 import {NodeIdentity} from "./region";
-import {AccountDashboard} from "./account";
+import {AccountDashboard,type Account} from "./account";
 type NetworkMode = "system" | "tun";
 type ProxyMode = "rule" | "global" | "direct";
 type DnsMode = "system" | "google" | "cloudflare";
@@ -36,6 +36,12 @@ function locationLabel(v:ExitInfo|null){
 }
 type Status = { connected: boolean; selection:number|null; auto_node:number|null; preferences:Preferences; routing_mode:ProxyMode|null; settings_warning:string|null; traffic:TrafficView|null; connected_seconds:number|null; mode: NetworkMode | null; holding: boolean; kill_switch: boolean; tun_available: boolean; tray_available:boolean; mixed_port:number|null; message: string | null };
 const disconnected: Status = {connected:false,selection:null,auto_node:null,preferences:{network_mode:"system",proxy_mode:"rule",dns_mode:"system",kill_switch:true,theme:"system",language:"system",silent_start:false,auto_update:true},routing_mode:null,settings_warning:null,traffic:null,connected_seconds:null,mode:null,holding:false,kill_switch:false,tun_available:false,tray_available:false,mixed_port:null,message:null};
+function dataSize(bytes:number|null|undefined,rate=false){
+  if(bytes==null||!Number.isFinite(bytes)||bytes<0)return "—";
+  const units=["B","KB","MB","GB","TB"];let value=bytes,i=0;
+  while(value>=1024&&i<units.length-1){value/=1024;i++}
+  return new Intl.NumberFormat(currentLocale(),{maximumFractionDigits:i?1:0}).format(value)+" "+units[i]+(rate?"/s":"");
+}
 function durationLabel(seconds:number|null){
   if(seconds===null)return "—";
   const h=Math.floor(seconds/3600),m=Math.floor((seconds%3600)/60),s=seconds%60;
@@ -52,9 +58,19 @@ function App() {
   const [securityBusy,setSecurityBusy]=useState(false);
   const [securityResetting,setSecurityResetting]=useState(false);
   const [accountRevision,setAccountRevision]=useState(0);
+  const [homeAccount,setHomeAccount]=useState<Account|null>(null);
+  const [homeAccountError,setHomeAccountError]=useState("");
   const onAccountChanged=useCallback(()=>setAccountRevision(r=>r+1),[]);
 
   const [nodes, setNodes] = useState<Node[] | null>(null);
+  useEffect(()=>{
+    if(nodes===null||page!=="connection"||!expanded){setHomeAccount(null);setHomeAccountError("");return;}
+    let active=true;
+    const read=()=>invoke<Account>("account").then(v=>{if(active){setHomeAccount(v);setHomeAccountError("")}}).catch(e=>{if(active){setHomeAccount(null);setHomeAccountError(String(e))}});
+    void read();const timer=window.setInterval(read,60000);
+    return ()=>{active=false;clearInterval(timer)};
+  },[nodes,page,expanded,accountRevision]);
+
   const [busy, setBusy] = useState(false);
   const [testing,setTesting]=useState(false);
   const testAction=useRef(false),testCancelled=useRef(false);
@@ -199,12 +215,18 @@ function App() {
         </dl>
         {state.connected&&!exitLoading&&(!!exitError||!!exitInfo?.ipv4_error||!!exitInfo?.location_error)&&<button className="exit-retry text-link" onClick={()=>setExitRevision(v=>v+1)}>{t("刷新出口信息")}</button>}
       </div>
-      <div className={"connection-dock "+(expanded?"expanded":"collapsed")}>{expanded&&<div className="dock-card card"><h2>{t("当前节点")}</h2>
-        <button className="node-summary secondary" onClick={()=>setPage("nodes")} aria-label={t("节点选择")}><NodeIdentity name={currentNodeName} protocol={currentNode?protocolLabel(currentNode.protocol):undefined}/><DelayBadge value={currentNode?delays[currentNode.id]:undefined} pending={currentNode?pending.has(currentNode.id):false}/><Icon name="chevron"/></button>
+      <div className={"connection-dock "+(expanded?"expanded":"collapsed")}>{expanded&&<div className="dock-card card"><div className="dock-node"><h2>{t("当前节点")}</h2>
+        <button className="node-summary secondary" onClick={()=>setPage("nodes")} aria-label={t("节点选择")}><NodeIdentity name={currentNodeName} protocol={currentNode?protocolLabel(currentNode.protocol):undefined}/><DelayBadge value={currentNode?delays[currentNode.id]:undefined} pending={currentNode?pending.has(currentNode.id):false}/><Icon name="chevron"/></button></div>
         <div className="connection-mode-grid">
         <Segmented label={t("连接模式")} options={[{value:"system",label:t("系统代理")},{value:"tun",label:"TUN "+t("模式"),disabled:!state.tun_available,title:!state.tun_available?t("TUN（需安装至 Program Files）"):undefined}]} value={networkMode} disabled={settingsDisabled} onChange={mode=>void operation(()=>invoke("switch_network",{mode,killSwitch}))}/>
         <Segmented label={t("代理模式")} options={[{value:"rule",label:t("规则")},{value:"global",label:t("全局")},{value:"direct",label:t("直连")}]} value={state.connected?state.routing_mode??"":state.preferences.proxy_mode} disabled={settingsDisabled||(state.connected&&state.routing_mode===null)} onChange={mode=>void operation(()=>invoke("set_routing_mode",{mode}))}/>
-        </div></div>}
+        </div>
+        <dl className="dock-stats">
+          <div><dt>{t("上行")}</dt><dd>{dataSize(state.connected?state.traffic?.upload_bps:null,true)}</dd></div>
+          <div><dt>{t("下行")}</dt><dd>{dataSize(state.connected?state.traffic?.download_bps:null,true)}</dd></div>
+          <div><dt>{t("本次流量")}</dt><dd title={t("本地已统计流量，不是套餐计费流量")}>{dataSize(state.connected?state.traffic?.session_bytes:null)}</dd></div>
+          <div><dt>{t("剩余流量")}</dt><dd title={homeAccountError||undefined} className={homeAccountError?"unavailable":undefined}>{homeAccount?dataSize(Math.max(0,homeAccount.quota_bytes-homeAccount.uploaded_bytes-homeAccount.downloaded_bytes)):homeAccountError?t("读取失败"):"—"}</dd></div>
+        </dl></div>}
         <button className="dock-handle" aria-expanded={expanded} aria-label={expanded?t("收起连接信息"):t("展开连接信息")} onClick={()=>setExpanded(v=>!v)}><Icon name={expanded?"down":"up"}/></button>
       </div>
     </section>

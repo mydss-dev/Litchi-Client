@@ -4,34 +4,33 @@
 
 ## 1. 视觉基线
 
-- 960×680 设计基准；88px 侧栏，44px 标题栏。顶部、侧栏、页面边线保持一致。首页 F 保留用户确认的连接按钮、地图、可展开的连接信息，不再新增套餐卡或流量卡。
+- 960×680 设计基准；72px 侧栏，44px 标题栏。顶部、侧栏、页面边线保持一致。首页 F 保留用户确认的连接按钮、地图、可展开的连接信息，不再新增套餐卡或流量卡。
 - 页面容器 28px 边距；卡片间距按 12/16/24px 的既定层级，卡内 16/20/24px；同一行卡片等高、边线对齐。内容超出时区域滚动，不能压扁控件；固定操作不能遮住最后一项。
 - 主操作和表单输入框 44px；工具栏及紧凑操作 36–42px（同区域统一）；图标点击区域至少 40px；开关 42×24；状态标签高度 28px，文字自适应宽度，不拉伸；国旗统一 48×36，白边旗帜加 1px 细轮廓。
 - 卡片圆角 16px；模态 20px；输入和操作 12px；避免多层卡片嵌套和廉价高饱和渐变。
 - Noto Sans SC / Windows 系统中文字体回退。页面标题 24/SemiBold，区块 17–18/SemiBold，正文 14–15，辅助 13，状态标签 12–13；弹窗标题 22/SemiBold。相同语义不出现不同字号/颜色。
 - 统一左对齐文本、右对齐金额/数值、居中图标和按钮。只保留能帮助用户操作的描述。
 
-## 2. 颜色与语义
+## 2. 跨端共享主题
 
-|角色|Light|Dark（实施目标）|
+2026-12-30 用户确认：采用手机端 `V3Palette` 与 `V3Radius` 的语义层级，Windows 保留 F 的布局，禁止新增动效。唯一实现来源为 `src/theme.css`；所有普通组件只引用语义变量，禁止写入色值或圆角数值。
+
+|角色|Light|Dark|
 |---|---|---|
-|页面背景|#F7F7F9|#111C2A|
-|卡片|#FFFFFF|#1C2A3A|
-|输入/次级面|#EDF3F7|#23374A|
-|分段/选中底|#E3EDF6|#2A4056|
-|选中节点底|#E9F1F8|#243C52|
-|主要文字|#21364B|#E6EDF5|
-|次级文字|#536679|#C0CDD8|
-|提示/时间|#5B6C7E|#A9B8C8|
-|链接|#496681|#9BC5E7|
-|主按钮底/字|#21364B / #FFFFFF|#A8C7E6 / #122336|
-|分隔线|#E7ECF0|#34465A|
-|选中轮廓|#C6D8E7|#547391|
-|成功文字/底|#176747 / #E3F3EC|#84D6AB / #173D2F|
-|警告文字/底|#80531D / #FCEEDB|#F0C27A / #493924|
-|错误文字/底|#A23F42 / #FAE9E8|#F2A2A2 / #472C34|
+|画布|#F7F8FA|#0B0E11|
+|卡片|#FFFFFF|#14181F|
+|次级表面|#F3F4F7|#1C222B|
+|分段底|#EDEFF3|#1C222B|
+|品牌强调|#F25E48|#FF8A72|
+|品牌选中淡底|#FFE8E2|#33231F|
+|文字/次级文字|#17191E / #5D6470|#F0F1F3 / #A6ACB6|
+|普通主按钮|#1F2024|#F0F1F3|
+|连接状态绿|#137E4B|#3FD68C|
+|细描边|#E9EAEF|#272C34|
 
-旧辅助文字 #788795 在 #EDF3F7 上约 3.29:1，已经调整为 #5B6C7E，约 4.82:1；在 #E3EDF6 上约 4.55:1。新成功、警告、错误配色分别约 5.96、5.80、5.38:1；深色目标分别约 6.98、6.71、6.24:1。对比度是实色设计 token 的计算值，不等同于运行时全界面可访问性验收。
+浅色连接按钮通过同色相加深保证白字对比度。浅色与深色继承同一组圆角层级（12/16/22/28px、pill、glyph、半圆拉手）。F 地图弱化为静态中性点阵，不添加定位动画；纯白圆角卡片、细描边与轻薄阴影。72px 侧栏同画布背景、细分隔线、1.5px 线性图标、设置沉底。
+
+F 展开态：底部 840px 横向单卡，左列节点、中列两行分段控件、右列上行/下行/本次流量/剩余流量；窄窗口按内容自然换行，不挤压主按钮。折叠态仅保留底部半圆拉手。剩余套餐流量来自真实后端账户字段；速度和本次流量来自本地核心实测，非计费流量，错误保持可见，不用假值。
 
 ## 3. 通用状态（同一组件统一实现）
 
@@ -99,7 +98,7 @@
 本轮原有 19 个主要画板调色，新增 7 个业务弹窗和 1 个深色设置示例，共 27 个本轮覆盖画板。深色其它页面按上表颜色语义实现；共享状态不重复画成独立业务页面，按第 3 节统一实现和验收。
 
 ## Implementation trial (2026-12-30)
-- Windows titlebar is 44px and included in the approved 960×680 frame; minimum 720×560. Native minimize/maximize/close and drag remain routed through Tauri window commands. The 88px rail and connection controls use the Ardot coordinates.
+- Windows titlebar is 44px and included in the approved 960×680 frame; minimum 720×560. Native minimize/maximize/close and drag remain routed through Tauri window commands. The 72px rail and connection controls use the Ardot coordinates.
 - The connection overview restores IPv4/IPv6/location as approved. Native probes use the active core loopback HTTP proxy only, not a direct or system-proxy fallback: ipify IPv4/IPv6 endpoints and IPinfo lookup for the validated response address. Disconnected state makes no probe; changes to the selected node, auto choice, routing or connection invalidate the result. Timeout/no IPv6 is represented explicitly, not as made-up data. Region filters/flags reflect node naming only. The visual fixture uses synthetic document addresses; real live egress needs device verification. Map derives from the same original 96×48 grid and dot spacing used in Ardot.
 - Existing native commands and backend contracts are kept; payment/withdrawal/gift/other actions must go through existing confirmation and validation. The design fixture uses synthetic data only.
 - Token values are exclusively in the CSS theme declaration (white/dark/default system). Static scanner may count these definitions as hardcoded colors; they are token definitions, not hardcoded component styling. Desktop shell deliberately keeps a fixed navigation rail and scrollable workspace; mobile browser viewport rules do not apply.
