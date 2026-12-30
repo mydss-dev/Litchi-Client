@@ -1,0 +1,23 @@
+/* The manual popover stays above an active native dialog without taking focus. */
+.global-toast{
+ position:fixed;inset:calc(var(--titlebar-height) + var(--g8)) auto auto 50%;transform:translateX(-50%);
+ width:max-content;max-width:min(var(--modal-standard-width),calc(100vw - var(--g24)));margin:0;z-index:100;
+ display:flex;align-items:center;gap:var(--g8);padding:var(--s6) var(--g8) var(--s6) var(--g12);
+ border:1px solid var(--line);border-radius:var(--chip-radius);box-shadow:var(--shadow);
+ background:var(--surface);color:var(--text);overflow-wrap:anywhere;
+}
+.global-toast[popover]:not(:popover-open){display:none}
+.global-toast-icon{
+ display:grid;place-items:center;flex:none;width:var(--s28);height:var(--s28);
+ border-radius:var(--circle-radius);color:var(--muted);background:var(--field);
+ font-size:var(--s18);font-weight:600;line-height:1;
+}
+.global-toast.success .global-toast-icon{color:var(--success);background:var(--success-bg)}
+.global-toast.error .global-toast-icon{color:var(--danger);background:var(--danger-bg)}
+.global-toast.warning .global-toast-icon{color:var(--warning);background:var(--warning-bg)}
+.global-toast-message{font-size:var(--small-text-size);line-height:1.5;min-width:0}
+.global-toast-dismiss{
+ color:var(--muted);background:transparent;border:0;flex:none;min-width:var(--s32);min-height:var(--s32);
+ width:var(--s32);height:var(--s32);padding:0;border-radius:var(--chip-radius);
+}
+.global-toast-dismiss:hover{background:var(--field)}

@@ -1,3 +1,4 @@
+import {showToast} from "./toast";
 import {t,currentLocale} from "./i18n";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
@@ -22,7 +23,7 @@ export function SecurityPanel({view,visible,networkBusy,onBusy,onResetting,onRes
  const [reminders,setReminders]=useState<Reminders|null>(null),[sessions,setSessions]=useState<Session[]|null>(null),[traffic,setTraffic]=useState<Traffic[]|null>(null);
  const [account,setAccount]=useState<Account|null>(null),[trafficRange,setTrafficRange]=useState<"7"|"15"|"30">("7");
  const [telegram,setTelegram]=useState<Telegram|null>(null);
- const [readErrors,setReadErrors]=useState<Record<string,string>>({}),[loading,setLoading]=useState(false),[notice,setNotice]=useState(""),[error,setError]=useState("");
+ const [readErrors,setReadErrors]=useState<Record<string,string>>({}),[loading,setLoading]=useState(false),[error,setError]=useState("");
  const [old,setOld]=useState(""),[password,setPassword]=useState(""),[repeat,setRepeat]=useState(""),[busy,setBusy]=useState(false),[confirm,setConfirm]=useState<"reset"|string|null>(null);
  const active=useRef(false),generation=useRef(0);
  const load=useCallback(async()=>{
@@ -35,7 +36,7 @@ export function SecurityPanel({view,visible,networkBusy,onBusy,onResetting,onRes
  },[]);
  useEffect(()=>{if(visible){void load()}else{setOld("");setPassword("");setRepeat("");setConfirm(null)}},[visible,load]);
  async function run(fn:()=>Promise<void>){
-   if(active.current)return;active.current=true;setBusy(true);onBusy(true);setNotice("");setError("");
+   if(active.current)return;active.current=true;setBusy(true);onBusy(true);setError("");
    try{await fn()}catch(e){setError(String(e))}finally{active.current=false;setBusy(false);onBusy(false)}
  }
  const fieldError=(name:string)=>readErrors[name]&&<p role="alert" className="inline-error">{readErrors[name]}</p>;
@@ -51,16 +52,16 @@ export function SecurityPanel({view,visible,networkBusy,onBusy,onResetting,onRes
  const quotaUsed=account?account.uploaded_bytes+account.downloaded_bytes:0;
  const body=<section hidden={!visible} className="commerce-view">
  <PageHeader onBack={onClose} hidden={view==="preferences"||view==="password"} title={t(view==="telegram"?"Telegram 通知":"流量明细")}><ToolButton disabled={busy||loading} onClick={()=>void load()}><Icon name="refresh" size={14}/>{loading?t("刷新中…"):t("刷新")}</ToolButton></PageHeader>
- {notice&&<p role="status" className="commerce-notice">{t(notice)}</p>}{error&&<p role="alert" className="inline-error">{t(error)}</p>}
+ {error&&<p role="alert" className="inline-error">{t(error)}</p>}
  <div className={view==="traffic"||view==="telegram"?"full-detail":"single-form"}>
  <div hidden={view==="traffic"} className="commerce-column">
  <section hidden={view!=="preferences"} className="card commerce-column"><h2>{t("邮件提醒")}</h2>{fieldError("reminders")}
- {reminders?<>{(["remind_expire","remind_traffic"] as const).map(field=><label className="toggle-row" key={field}><span>{field==="remind_expire"?t("套餐到期提醒"):t("流量使用提醒")}</span><input role="switch" type="checkbox" checked={reminders[field]} disabled={busy||loading||!!readErrors.reminders} onChange={e=>{const enabled=e.target.checked;void run(async()=>{await invoke("update_reminder",{field,enabled});setNotice(t("提醒已更新"));await load()})}}/></label>)}</>:<p role="status">{loading?t("读取提醒设置…"):t("未能读取提醒设置")}</p>}</section>
+ {reminders?<>{(["remind_expire","remind_traffic"] as const).map(field=><label className="toggle-row" key={field}><span>{field==="remind_expire"?t("套餐到期提醒"):t("流量使用提醒")}</span><input role="switch" type="checkbox" checked={reminders[field]} disabled={busy||loading||!!readErrors.reminders} onChange={e=>{const enabled=e.target.checked;void run(async()=>{await invoke("update_reminder",{field,enabled});showToast("提醒已更新","success");await load()})}}/></label>)}</>:<p role="status">{loading?t("读取提醒设置…"):t("未能读取提醒设置")}</p>}</section>
  <section hidden={view!=="telegram"} className="card commerce-column telegram-card">{fieldError("telegram")}
  {telegram?<><div className="section-head"><strong>{telegram.bot_username?"@"+telegram.bot_username:t("Telegram Bot")}</strong><span className={"status-chip "+(telegram.bound?"success":"warning")}>{telegram.bound?t("已绑定"):t("未绑定")}</span></div>
  {telegram.bot_error&&<p role="alert" className="inline-error">{t(telegram.bot_error)}</p>}
  {!telegram.bound&&<><div className="form-field"><span>{t("绑定命令")}</span><div className="masked-command" aria-label={t("绑定命令")}>/bind <span aria-hidden="true">••••••••••••••••••••</span></div></div><p className="muted">{t("只在官方机器人私聊中发送绑定命令。订阅链接不会显示在页面。")}</p>
- <div className="button-row"><button disabled={busy||loading||!telegram.bot_username} onClick={()=>void run(async()=>{await invoke("copy_telegram_bind");setNotice(t("绑定命令已复制，请在机器人私聊中粘贴发送"))})}>{t("复制绑定命令")}</button><button className="secondary" disabled={busy||loading||!telegram.bot_username} onClick={()=>void run(async()=>{await invoke("open_telegram")})}>{t("打开 Telegram")}</button></div></>}
+ <div className="button-row"><button disabled={busy||loading||!telegram.bot_username} onClick={()=>void run(async()=>{await invoke("copy_telegram_bind");showToast("绑定命令已复制，请在机器人私聊中粘贴发送","success")})}>{t("复制绑定命令")}</button><button className="secondary" disabled={busy||loading||!telegram.bot_username} onClick={()=>void run(async()=>{await invoke("open_telegram")})}>{t("打开 Telegram")}</button></div></>}
  <button className="secondary compact" disabled={busy||loading} onClick={()=>void load()}>{t("刷新绑定状态")}</button></>:<p role="status">{loading?t("读取绑定状态…"):t("未能读取绑定状态")}</p>}</section>
  <section hidden={view!=="password"} className="card commerce-column">
  <label>{t("当前密码")}<input type="password" value={old} disabled={busy} onChange={e=>setOld(e.target.value)} autoComplete="current-password"/></label>
@@ -68,14 +69,14 @@ export function SecurityPanel({view,visible,networkBusy,onBusy,onResetting,onRes
  <label>{t("确认新密码")}<input type="password" value={repeat} disabled={busy} onChange={e=>setRepeat(e.target.value)} autoComplete="new-password"/></label>
  {repeat&&repeat!==password&&<p role="alert">{t("两次密码不一致")}</p>}
  <p className="muted">{t("修改后其他登录会话将失效，当前会话保留。")}</p>
- <button disabled={busy||!valid} onClick={()=>void run(async()=>{try{await invoke("change_password",{old,newPassword:password});setNotice(t("密码已修改，其他会话已撤销"));await load()}finally{setOld("");setPassword("");setRepeat("")}})}>{t("修改密码")}</button></section>
+ <button disabled={busy||!valid} onClick={()=>void run(async()=>{try{await invoke("change_password",{old,newPassword:password});showToast("密码已修改，其他会话已撤销","success");await load()}finally{setOld("");setPassword("");setRepeat("")}})}>{t("修改密码")}</button></section>
  <section hidden={view!=="preferences"} className="card commerce-column"><h2>{t("订阅安全")}</h2>
- {confirm==="reset"?<><p>{t("重置会断开本机连接、重新生成订阅凭据。旧订阅链接将失效；旧节点凭据在节点同步后失效，其他设备需要重新获取订阅。")}</p><div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setConfirm(null)}>{t("取消")}</button><button disabled={busy||networkBusy} onClick={()=>void run(async()=>{setConfirm(null);onResetting(true);try{const result=await invoke<ResetResult>("reset_subscription");onReset(result);if(result.confirmed)setNotice(t("订阅已重置")+(result.node_error?t("；节点刷新失败，请到连接页重新刷新"):t("，节点已刷新")));else setError(t("重置未确认：")+(result.reset_error??t("未知错误"))+t("，已尝试重新获取节点，请勿重复提交。"))}finally{onResetting(false)}})}>{t("确认重置")}</button></div></>:<button className="secondary" disabled={busy||networkBusy} onClick={()=>setConfirm("reset")}>{t("重置订阅")}</button>}
+ {confirm==="reset"?<><p>{t("重置会断开本机连接、重新生成订阅凭据。旧订阅链接将失效；旧节点凭据在节点同步后失效，其他设备需要重新获取订阅。")}</p><div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setConfirm(null)}>{t("取消")}</button><button disabled={busy||networkBusy} onClick={()=>void run(async()=>{setConfirm(null);onResetting(true);try{const result=await invoke<ResetResult>("reset_subscription");onReset(result);if(result.confirmed){if(result.node_error)setError(t("订阅已重置")+t("；节点刷新失败，请到连接页重新刷新"));else showToast(t("订阅已重置")+t("，节点已刷新"),"success")}else setError(t("重置未确认：")+(result.reset_error??t("未知错误"))+t("，已尝试重新获取节点，请勿重复提交。"))}finally{onResetting(false)}})}>{t("确认重置")}</button></div></>:<button className="secondary" disabled={busy||networkBusy} onClick={()=>setConfirm("reset")}>{t("重置订阅")}</button>}
  </section></div>
  <div hidden={view!=="preferences"&&view!=="traffic"} className="commerce-column">
  <details hidden={view!=="preferences"} className="card session-details"><summary>{t("登录会话")} {sessions&&<small>{sessions.length}</small>}</summary>{fieldError("sessions")}
  {sessions?.map(s=><div key={s.id} className="catalog-item"><div className="section-head"><strong>{s.device}</strong>{s.is_current&&<span className="muted">{t("当前会话")}</span>}</div><p>{s.ip}</p><p>{t("登录 ")}{datetime(s.created_at)}</p><p>{t("最后活动 ")}{datetime(s.last_used_at)}</p>
- {!s.is_current&&(confirm===s.id?<div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setConfirm(null)}>{t("取消")}</button><button disabled={busy||!!readErrors.sessions} onClick={()=>void run(async()=>{setConfirm(null);await invoke("revoke_other_session",{id:s.id});setNotice(t("会话已撤销"));await load()})}>{t("确认撤销")}</button></div>:<button className="secondary" disabled={busy||loading||!!readErrors.sessions} onClick={()=>setConfirm(s.id)}>{t("撤销会话")}</button>)}</div>)}
+ {!s.is_current&&(confirm===s.id?<div className="button-row"><button className="secondary" disabled={busy} onClick={()=>setConfirm(null)}>{t("取消")}</button><button disabled={busy||!!readErrors.sessions} onClick={()=>void run(async()=>{setConfirm(null);await invoke("revoke_other_session",{id:s.id});showToast("会话已撤销","success");await load()})}>{t("确认撤销")}</button></div>:<button className="secondary" disabled={busy||loading||!!readErrors.sessions} onClick={()=>setConfirm(s.id)}>{t("撤销会话")}</button>)}</div>)}
  {!sessions&&<p role="status">{loading?t("读取登录会话…"):t("未能读取登录会话")}</p>}</details>
  <div hidden={view!=="traffic"} className="traffic-overview">
  {fieldError("account")}{fieldError("traffic")}

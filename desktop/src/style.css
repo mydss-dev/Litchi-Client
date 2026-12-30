@@ -329,3 +329,12 @@ input[role=switch]{appearance:none;position:relative;flex:0 0 42px;width:42px;he
 @container(max-width:520px){.node-list{grid-template-columns:minmax(0,1fr)}}
 
 .search-field input:focus,.search-field input:focus-visible{outline:none}
+
+/* One quiet announcement/update lane, independent of action/error feedback. */
+.notice-lane>strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.notice-pager{display:flex;align-items:center;flex:none;gap:var(--s2);font-size:11px;font-variant-numeric:tabular-nums}
+.notice-lane .notice-pager .icon-button{width:var(--s26);min-width:var(--s26);height:var(--s26);min-height:var(--s26)}
+.notice-prev svg{transform:rotate(180deg)}
+.notice-lane .text-link{white-space:nowrap;flex:none}
+
+.account-retry{min-height:var(--tool-height);padding:0 var(--s4);font-size:11px;color:var(--warning)}

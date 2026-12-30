@@ -1,5 +1,5 @@
 import {t,currentLocale} from "./i18n";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {Icon,Modal,PageHeader,ToolButton,ServiceRow,type IconName} from "./ui";
 import type {Page} from "./nav-icons";
@@ -36,6 +36,71 @@ function displayWallet(cents:number,config:Currency){
 }
 export const date=(seconds:number)=>new Date(seconds*1000).toLocaleDateString(currentLocale());
 export const limit=(n:number|null,unit:string)=>n===null||n===0?t("不限"):n+" "+unit;
+export type AccountRefresh = {
+  value:Account|null; error:string; loading:boolean; refresh:()=>void;
+};
+const ACCOUNT_REFRESH_MS=5*60*1000;
+type Snapshot = Omit<AccountRefresh,"refresh"> & {sessionKey:number|null};
+type RefreshController = {sessionKey:number;lastRevision:number;request:(invalidate:boolean)=>void};
+const emptySnapshot=(sessionKey:number|null):Snapshot=>({sessionKey,value:null,error:"",loading:sessionKey!==null});
+
+/** One account request stream per authenticated session, shared by all pages.
+ * The session epoch is changed only by login/logout, not by node refresh.
+ * An account mutation invalidates a pending read and requests one newer read;
+ * interval ticks never overlap. No failure clears a valid same-session value.
+ */
+export function useAccountRefresh(sessionKey:number|null,revision=0):AccountRefresh{
+  const [snapshot,setSnapshot]=useState<Snapshot>(()=>emptySnapshot(sessionKey));
+  const controller=useRef<RefreshController|null>(null);
+  const refresh=useCallback(()=>{
+    if(sessionKey!==null&&controller.current?.sessionKey===sessionKey)controller.current.request(true);
+  },[sessionKey]);
+  useEffect(()=>{
+    setSnapshot(emptySnapshot(sessionKey));
+    if(sessionKey===null)return;
+    let disposed=false,inFlight=false,invalidated=false;
+    const request=(invalidate:boolean)=>{
+      if(disposed)return;
+      if(inFlight){
+        if(invalidate)invalidated=true;
+        return;
+      }
+      inFlight=true;invalidated=false;
+      setSnapshot(old=>({...old,sessionKey,loading:true}));
+      void (async()=>{
+        try{
+          const next=await invoke<Account>("account");
+          if(!disposed&&!invalidated)setSnapshot({sessionKey,value:next,error:"",loading:false});
+        }catch(e){
+          if(!disposed&&!invalidated)setSnapshot(old=>({...old,sessionKey,error:String(e),loading:false}));
+        }finally{
+          inFlight=false;
+          if(!disposed&&invalidated)request(false);
+        }
+      })();
+    };
+    const current:RefreshController={sessionKey,lastRevision:revision,request};
+    controller.current=current;
+    request(false);
+    const timer=window.setInterval(()=>request(false),ACCOUNT_REFRESH_MS);
+    return ()=>{
+      disposed=true;
+      window.clearInterval(timer);
+      if(controller.current===current)controller.current=null;
+    };
+    // Revision changes invalidate rather than reset the current session stream.
+  },[sessionKey]);
+  useEffect(()=>{
+    const current=controller.current;
+    if(current&&current.sessionKey===sessionKey&&current.lastRevision!==revision){
+      current.lastRevision=revision;
+      current.request(true);
+    }
+  },[sessionKey,revision]);
+  const shown=snapshot.sessionKey===sessionKey?snapshot:emptySnapshot(sessionKey);
+  return {value:shown.value,error:shown.error,loading:shown.loading,refresh};
+}
+
 function useData<T>(command:string,active:boolean,externalRevision=0) {
   const [value,setValue]=useState<T|null>(null);
   const [error,setError]=useState("");
@@ -44,23 +109,23 @@ function useData<T>(command:string,active:boolean,externalRevision=0) {
   useEffect(()=>{
     if(!active)return;
     let live=true;
-    setLoading(true);setError("");
-    invoke<T>(command).then(result=>{if(live)setValue(result)}).catch(e=>{if(live)setError(String(e))}).finally(()=>{if(live)setLoading(false)});
+    setLoading(true);
+    invoke<T>(command).then(result=>{if(live){setValue(result);setError("")}}).catch(e=>{if(live)setError(String(e))}).finally(()=>{if(live)setLoading(false)});
     return ()=>{live=false};
   },[active,revision,command,externalRevision]);
   return {value,error,loading,refresh:()=>setRevision(r=>r+1)};
 }
 export const periods = [["month_price","月付"],["quarter_price","季付"],["half_year_price","半年付"],["year_price","年付"],["two_year_price","两年付"],["three_year_price","三年付"],["onetime_price","一次性"],["reset_price","流量重置"]] as const;
 
-export function AccountDashboard({visible,revision,onNavigate,canLogout,onLogout}:{visible:boolean;revision:number;onNavigate:(page:Page)=>void;canLogout:boolean;onLogout:()=>void}){
- const account=useData<Account>("account",visible,revision),invite=useData<{stat:[number,number,number,number,number]}>("invite_info",visible,revision);
+export function AccountDashboard({visible,revision,account,onNavigate,canLogout,onLogout}:{visible:boolean;revision:number;account:AccountRefresh;onNavigate:(page:Page)=>void;canLogout:boolean;onLogout:()=>void}){
+ const invite=useData<{stat:[number,number,number,number,number]}>("invite_info",visible,revision);
  const v=account.value,used=v?v.uploaded_bytes+v.downloaded_bytes:0;
  const [confirm,setConfirm]=useState(false);
  const active=!!v?.plan_name&&!v.banned&&(v.expired_at===null||v.expired_at>Date.now()/1000);
  const navItems:readonly [Page,string,IconName][]=[["orders","订单记录","receipt"],["support","工单支持","message"],["benefits","邀请好友","gift"],["password","修改密码","lock"],["telegram","Telegram 通知","send"]];
  return <section className="account-view" hidden={!visible}>
- <PageHeader title={t("账户")}><ToolButton disabled={account.loading||invite.loading} onClick={()=>{account.refresh();invite.refresh()}}><Icon name="refresh" size={14}/>{t("刷新")}</ToolButton></PageHeader>
- {account.error&&<p className="inline-error" role="alert">{t(account.error)}</p>}
+ <PageHeader title={t("账户")}><ToolButton disabled={account.loading||invite.loading} onClick={()=>{account.refresh();invite.refresh()}}><Icon name="refresh" size={14}/>{account.loading||invite.loading?t("刷新中…"):t("刷新")}</ToolButton></PageHeader>
+ {account.error&&<div className="inline-error section-head" role="alert"><span>{t(account.error)}{account.value&&<> · {t("显示上次成功数据")}</>}</span><ToolButton disabled={account.loading} onClick={account.refresh}>{account.loading?t("刷新中…"):t("重试")}</ToolButton></div>}
  <div className="card account-identity"><span className="avatar">{v?.email.charAt(0).toUpperCase()||"L"}</span><strong title={v?.email}>{v?.email??(account.loading?t("加载中…"):"—")}</strong><ToolButton onClick={()=>onNavigate("security")}>{t("账户偏好")} <Icon name="chevron" size={15}/></ToolButton></div>
  <div className="account-card-grid">
  <section className="card account-summary"><div className="section-head"><h2>{t("当前套餐")}</h2><span className={"status-chip "+(active?"success":"neutral")}>{active?t("生效中"):v?.banned?t("账号已封禁"):v?.plan_name?t("已到期"):v?t("未订阅"):"—"}</span></div><strong className="plan-name" title={v?t("设备限制")+": "+limit(v.device_limit,"IP")+" | "+t("速度限制")+": "+limit(v.speed_limit,"Mbps")+" | "+t("下次重置")+": "+(v.next_reset_at===null?"—":date(v.next_reset_at)):undefined}>{v?.plan_name?planTitle(v.plan_name):v?t("未订阅"):"—"}</strong>
@@ -68,7 +133,7 @@ export function AccountDashboard({visible,revision,onNavigate,canLogout,onLogout
  <div className="muted">{t("到期时间")} {v?.plan_name?(v.expired_at===null?t("长期有效"):date(v.expired_at)):"—"}</div>
  <div className="button-row"><button onClick={()=>onNavigate("commerce")}>{t("续费")}</button><button className="secondary" onClick={()=>onNavigate("traffic")}>{t("流量明细")} <Icon name="chevron" size={15}/></button></div></section>
  <section className="card account-summary"><h2>{t("我的钱包")}</h2><div className="wallet-balance-row"><div><strong className="wallet-amount">{v?displayWallet(v.balance_cents,v.currency):"—"}</strong><div className="muted">{t("账户余额")}</div></div><button onClick={()=>onNavigate("recharge")}>{t("充值")}</button></div>
- {invite.error&&<p className="inline-error" role="alert">{t(invite.error)}</p>}
+ {invite.error&&<div className="inline-error section-head" role="alert"><span>{t(invite.error)}{invite.value&&<> · {t("显示上次成功数据")}</>}</span><ToolButton disabled={invite.loading} onClick={invite.refresh}>{invite.loading?t("刷新中…"):t("重试")}</ToolButton></div>}
  <div className="wallet-stats muted"><span>{t("可用佣金")} {v&&invite.value?money(invite.value.stat[4],v.currency):"—"}</span><span>{t("累计返佣")} {v&&invite.value?money(invite.value.stat[1],v.currency):"—"}</span></div>
  <div className="wallet-actions"><button className="secondary" onClick={()=>onNavigate("withdraw")}>{t("提现")}</button><button className="secondary" onClick={()=>onNavigate("transfer")}>{t("划转")}</button></div></section></div>
  <section className="card account-services"><h2>{t("账户服务")}</h2><div className="service-grid">{navItems.map(([id,label,icon])=><ServiceRow key={id} icon={icon} label={t(label)} onClick={()=>onNavigate(id)}/>)}<ServiceRow exit icon="logout" label={t("退出登录")} disabled={!canLogout} onClick={()=>setConfirm(true)}/></div></section>

@@ -2082,5 +2082,17 @@
   "提现工单已提交，请在工单查看": [
     "Withdrawal ticket submitted; see Tickets",
     "提現工單已提交，請在工單查看"
+  ],
+  "已选择节点": [
+    "Node selected",
+    "已選擇節點"
+  ],
+  "节点已刷新": [
+    "Nodes refreshed",
+    "節點已重新整理"
+  ],
+  "显示上次成功数据": [
+    "Showing last successful data",
+    "顯示上次成功資料"
   ]
 }

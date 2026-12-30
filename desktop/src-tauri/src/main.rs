@@ -27,6 +27,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -75,10 +76,67 @@ impl TrayLocale {
         }
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TrayConnectionState {
+    Disconnected,
+    Connected,
+    Holding,
+    Error,
+}
+impl TrayConnectionState {
+    fn from_flags(has_core: bool, has_mode: bool, holding: bool, error: bool) -> Self {
+        if holding {
+            Self::Holding
+        } else if error {
+            Self::Error
+        } else if has_core && has_mode {
+            Self::Connected
+        } else {
+            Self::Disconnected
+        }
+    }
+    fn label(self) -> &'static str {
+        match self {
+            Self::Disconnected => "未连接",
+            Self::Connected => "已连接",
+            Self::Holding => "断网保护中",
+            Self::Error => "连接异常",
+        }
+    }
+    fn connected(self) -> bool {
+        self == Self::Connected
+    }
+}
+
+/// Same mark and alpha as the app icon, independent tray colors.
+/// Preserve a genuinely colored brand icon when connected. The current
+/// monochrome mark gets an emerald tint so the two states remain distinct.
+fn tray_state_icon(source: &Image<'_>, connected: bool) -> Image<'static> {
+    let source_is_colored = source.rgba().chunks_exact(4).any(|p| {
+        p[3] >= 128 && p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2]) >= 12
+    });
+    let mut rgba = source.rgba().to_vec();
+    if !connected || !source_is_colored {
+        for p in rgba.chunks_exact_mut(4) {
+            // Integer perceptual luminance. Preserve alpha and white logo.
+            let gray = (54 * p[0] as u32 + 183 * p[1] as u32 + 19 * p[2] as u32) / 256;
+            if connected {
+                for (channel, base) in p[..3].iter_mut().zip([5_u32, 100, 64]) {
+                    *channel = (base + (255 - base) * gray / 255) as u8;
+                }
+            } else {
+                p[..3].fill(gray as u8);
+            }
+        }
+    }
+    Image::new_owned(rgba, source.width(), source.height())
+}
 struct TrayPresentation {
     locale: Mutex<TrayLocale>,
     open: MenuItem<tauri::Wry>,
     quit: MenuItem<tauri::Wry>,
+    icon_connected: Image<'static>,
+    icon_disconnected: Image<'static>,
 }
 
 struct Session {
@@ -135,6 +193,14 @@ struct Status {
     message: Option<String>,
 }
 impl Session {
+    fn connection_state(&self) -> TrayConnectionState {
+        TrayConnectionState::from_flags(
+            self.core.is_some(),
+            self.mode.is_some(),
+            self.holding,
+            self.issue.is_some(),
+        )
+    }
     fn replace_nodes(&mut self, nodes: Vec<Node>) {
         self.pending_selection = self.preferences.selected_id(&nodes);
         self.nodes = nodes;
@@ -1446,7 +1512,7 @@ async fn status(state: State<'_, Shared>, app: AppHandle) -> Result<Status, Stri
         } else {
             None
         };
-        let connected = s.core.is_some() && s.mode.is_some() && s.issue.is_none() && !s.holding;
+        let connected = s.connection_state().connected();
         Ok(Status {
             connected,
             selection,
@@ -1551,12 +1617,16 @@ fn install_tray(app: &tauri::App) -> tauri::Result<()> {
     let icon = app
         .default_window_icon()
         .ok_or_else(|| tauri::Error::AssetNotFound("window icon".into()))?;
-    tray = tray.icon(icon.clone());
+    let icon_connected = tray_state_icon(icon, true);
+    let icon_disconnected = tray_state_icon(icon, false);
+    tray = tray.icon(icon_disconnected.clone());
     tray.build(app)?;
     app.manage(TrayPresentation {
         locale: Mutex::new(TrayLocale::Simplified),
         open,
         quit,
+        icon_connected,
+        icon_disconnected,
     });
     Ok(())
 }
@@ -1629,33 +1699,47 @@ fn main() {
             // hold the session lock while notifying the main-thread tray API.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                let mut last = String::new();
+                let mut last_tooltip = String::new();
+                // install_tray starts gray/offline. Update the icon only on
+                // state transitions, but retry failed native updates.
+                let mut last_connected = false;
                 loop {
                     std::thread::sleep(Duration::from_secs(1));
-                    let state_label = if let Ok(mut s) = state.try_lock() {
-                        s.check();
-                        if s.holding {
-                            "断网保护中"
-                        } else if s.issue.is_some() {
-                            "连接异常"
-                        } else if s.core.is_some() && s.mode.is_some() {
-                            "已连接"
-                        } else {
-                            "未连接"
+                    let connection = if let Ok(mut s) = state.try_lock() {
+                        if s.closing {
+                            continue;
                         }
+                        s.check();
+                        s.connection_state()
                     } else {
                         continue;
                     };
-                    let localized = handle
-                        .try_state::<TrayPresentation>()
-                        .and_then(|s| s.locale.lock().ok().map(|l| l.status(state_label)))
+                    let Some(presentation) = handle.try_state::<TrayPresentation>() else {
+                        continue;
+                    };
+                    let Some(tray) = handle.tray_by_id("litchi-preview-tray") else {
+                        continue;
+                    };
+                    let state_label = connection.label();
+                    let localized = presentation
+                        .locale
+                        .lock()
+                        .ok()
+                        .map(|l| l.status(state_label))
                         .unwrap_or(state_label);
                     let tooltip = format!("Litchi · {localized}");
-                    if tooltip != last {
-                        if let Some(tray) = handle.tray_by_id("litchi-preview-tray") {
-                            if tray.set_tooltip(Some(&tooltip)).is_ok() {
-                                last = tooltip;
-                            }
+                    if tooltip != last_tooltip && tray.set_tooltip(Some(&tooltip)).is_ok() {
+                        last_tooltip = tooltip;
+                    }
+                    let connected = connection.connected();
+                    if connected != last_connected {
+                        let image = if connected {
+                            &presentation.icon_connected
+                        } else {
+                            &presentation.icon_disconnected
+                        };
+                        if tray.set_icon(Some(image.clone())).is_ok() {
+                            last_connected = connected;
                         }
                     }
                 }
@@ -1782,6 +1866,45 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
+    #[test]
+    fn tray_state_color_and_status_follow_native_session() {
+        for (core, mode, holding, error, expected) in [
+            (false, false, false, false, TrayConnectionState::Disconnected),
+            (true, false, false, false, TrayConnectionState::Disconnected),
+            (false, true, false, false, TrayConnectionState::Disconnected),
+            (true, true, false, false, TrayConnectionState::Connected),
+            (true, true, false, true, TrayConnectionState::Error),
+            (true, true, true, true, TrayConnectionState::Holding),
+            (false, false, false, true, TrayConnectionState::Error),
+        ] {
+            let state = TrayConnectionState::from_flags(core, mode, holding, error);
+            assert_eq!(state, expected);
+            assert_eq!(state.connected(), expected == TrayConnectionState::Connected);
+        }
+        assert_eq!(
+            TrayLocale::English.status(TrayConnectionState::Holding.label()),
+            "Kill switch active"
+        );
+        assert_eq!(
+            TrayLocale::Traditional.status(TrayConnectionState::Error.label()),
+            "連線異常"
+        );
+        let source = Image::new_owned(vec![44, 44, 44, 255, 255, 255, 255, 120], 2, 1);
+        let offline = tray_state_icon(&source, false);
+        let online = tray_state_icon(&source, true);
+        assert_eq!((offline.width(), offline.height()), (2, 1));
+        assert_eq!(offline.rgba(), source.rgba());
+        assert!(online.rgba()[1] > online.rgba()[0]);
+        assert_ne!(online.rgba(), offline.rgba());
+        assert_eq!(&online.rgba()[4..], &[255, 255, 255, 120]);
+        assert_eq!(online.rgba()[3], 255);
+        let colored = Image::new_owned(vec![120, 70, 10, 255], 1, 1);
+        assert_eq!(tray_state_icon(&colored, true).rgba(), colored.rgba());
+        let gray = tray_state_icon(&colored, false);
+        assert_eq!(gray.rgba()[0], gray.rgba()[1]);
+        assert_eq!(gray.rgba()[1], gray.rgba()[2]);
+        assert_eq!(gray.rgba()[3], 255);
+    }
     #[test]
     #[ignore = "actual Windows proxy lifecycle; disposable CI only"]
     fn system_connection_failure_holds_until_explicit_disconnect() {
