@@ -595,6 +595,10 @@ mod tests {
             .filter(|a| a.is_ipv4())
             .find(|a| TcpStream::connect_timeout(a, Duration::from_secs(5)).is_ok())
             .expect("real IPv4 baseline connectivity required");
+        let ipv6_peer = ("www.cloudflare.com", 443).to_socket_addrs().ok()
+            .into_iter().flatten().filter(|a| a.is_ipv6())
+            .find(|a| TcpStream::connect_timeout(a, Duration::from_secs(2)).is_ok());
+        if ipv6_peer.is_none() { eprintln!("IPv6 physical baseline unavailable; IPv6 egress not verified"); }
         let dns = physical_dns().unwrap().to_string();
         core.reload_dns(&nodes, crate::profile::DnsMode::System, Some(&dns))
             .unwrap();
@@ -616,20 +620,81 @@ mod tests {
             .unwrap();
         assert_eq!(reply, "litchi-real-core-ok!");
         assert!(delivered.load(Ordering::SeqCst));
+        // A spawned fixture exercises owner-process death without running its
+        // Rust destructors. Its parent verifies service cleanup on real Windows.
+        if let Ok(marker) = std::env::var("LITCHI_TEST_OWNER_CRASH_MARKER") {
+            fs::write(marker, b"protected").unwrap();
+            loop { thread::sleep(Duration::from_secs(1)); }
+        }
         manager.stop().unwrap();
         assert!(manager.protection_healthy());
         let blocked = TcpStream::connect_timeout(&physical_peer, Duration::from_secs(5))
             .expect_err("WFP must block physical egress after TUN teardown");
         assert_eq!(blocked.raw_os_error(), Some(10013), "expected WSAEACCES from WFP, not an unrelated timeout: {blocked}");
+        if let Some(peer) = ipv6_peer {
+            let blocked_v6 = TcpStream::connect_timeout(&peer, Duration::from_secs(5))
+                .expect_err("WFP must block physical IPv6 egress");
+            assert_eq!(blocked_v6.raw_os_error(), Some(10013));
+        }
         manager.set_protection(false).unwrap();
         assert!(!manager.protection_healthy());
         TcpStream::connect_timeout(&physical_peer, Duration::from_secs(5))
             .expect("physical egress restored after WFP release");
-        core.reload_dns(&nodes, crate::profile::DnsMode::System, None)
-            .unwrap();
+        if let Some(peer) = ipv6_peer {
+            TcpStream::connect_timeout(&peer, Duration::from_secs(5)).expect("IPv6 restored after release");
+            eprintln!("IPv6 physical baseline, WFP denial and restore verified");
+        }
+        core.reload_dns(&nodes, crate::profile::DnsMode::System, None).unwrap();
+        // Stop the main core unexpectedly while the owner remains alive.
+        core.reload_dns(&nodes, crate::profile::DnsMode::System, Some(&dns)).unwrap();
+        manager.start(core.mixed_port()).unwrap();
+        manager.set_protection(true).unwrap();
+        core.stop().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while interface_ready().unwrap() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(200));
+        }
+        assert!(!interface_ready().unwrap(), "core disappearance must stop TUN");
+        assert!(manager.protection_healthy(), "owner remains alive: retain WFP");
+        let denied = TcpStream::connect_timeout(&physical_peer, Duration::from_secs(5)).unwrap_err();
+        assert_eq!(denied.raw_os_error(), Some(10013));
+        manager.set_protection(false).unwrap();
+        TcpStream::connect_timeout(&physical_peer, Duration::from_secs(5)).expect("egress after explicit release");
+        eprintln!("Main core loss retains protection until explicit release");
         core.stop().unwrap();
         assert!(!interface_ready().unwrap());
         done.store(true, Ordering::SeqCst);
         proxy_fixture.join().unwrap();
+        let marker = work.path().join("owner-crash-ready");
+        // Reuse the installed service and same test executable in a child.
+        let c = manager.credentials.as_ref().unwrap();
+        let mut owner = Command::new(std::env::current_exe().unwrap())
+            .args(["real_tun_and_wfp_traffic", "--ignored", "--nocapture", "--test-threads=1"])
+            .env("LITCHI_STANDARD_TUN_PORT", c.port.to_string())
+            .env("LITCHI_STANDARD_TUN_TOKEN", &c.token)
+            .env("LITCHI_TEST_OWNER_CRASH_MARKER", &marker)
+            .spawn().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(45);
+        while !marker.is_file() && Instant::now() < deadline {
+            if owner.try_wait().unwrap().is_some() { panic!("owner fixture exited before protection"); }
+            thread::sleep(Duration::from_millis(200));
+        }
+        if !marker.is_file() {
+            let _ = owner.kill();
+            let _ = owner.wait();
+            panic!("owner fixture did not confirm protection");
+        }
+        owner.kill().unwrap();
+        owner.wait().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let status = manager.request("/status", None).unwrap();
+            if !status.protection_owned && !interface_ready().unwrap() { break; }
+            assert!(Instant::now() < deadline, "owner death must release WFP and stop TUN");
+            thread::sleep(Duration::from_millis(200));
+        }
+        TcpStream::connect_timeout(&physical_peer, Duration::from_secs(5)).expect("egress after owner crash");
+        eprintln!("Owner process killed: TUN stopped, WFP released, physical egress restored");
+
     }
 }
