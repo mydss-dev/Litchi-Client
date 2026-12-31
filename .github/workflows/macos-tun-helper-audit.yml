@@ -2,7 +2,7 @@ name: macOS TUN helper audit
 on:
   push:
     branches: [audit/macos-tun-helper-20261231]
-    paths: ['core/singbox/**', 'desktop/native/**', 'desktop/src-tauri/**', 'tool/macos_tun_lab_client/**', '.github/workflows/macos-tun-helper-audit.yml']
+    paths: ['tool/macos-tun-package/**', 'core/singbox/**', 'desktop/native/**', 'desktop/src-tauri/**', 'tool/macos_tun_lab_client/**', '.github/workflows/macos-tun-helper-audit.yml']
 permissions:
   contents: read
 concurrency:
@@ -96,3 +96,7 @@ jobs:
           # Go fixture has already tested arbitrary IPC denial and crash/restart.
           sudo install -o root -g wheel -m 0755 "$RUNNER_TEMP/litchi-macos-rust-tun-client" "$root/Contents/MacOS/litchi-desktop-preview"
           "$root/Contents/MacOS/litchi-desktop-preview" || { cat "$RUNNER_TEMP/helper.log"; exit 1; }
+
+      - name: Actual macOS Installer package and registered daemon lifecycle
+        timeout-minutes: 4
+        run: bash tool/macos-tun-package/lab-install.sh "$RUNNER_TEMP/litchi-core" "$RUNNER_TEMP/litchi-macos-rust-tun-client"

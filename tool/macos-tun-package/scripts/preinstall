@@ -1,0 +1,25 @@
+#!/bin/sh
+# Installer runs with Apple's administrator consent. Fixed paths only.
+set -eu
+app="/Library/Application Support/Litchi Preview.app"
+service="system/com.litchi.client.preview.tun"
+plist="/Library/LaunchDaemons/com.litchi.client.preview.tun.plist"
+sock="/private/var/run/litchi-preview-tun.sock"
+# Never install over a prior/foreign app, helper or socket. A complete safe
+# upgrade path is a later, separate acceptance test, not a silent overwrite.
+test "${3:-/}" = / || { echo "This package must install on the running macOS system" >&2; exit 1; }
+test ! -e "$app" && test ! -L "$app" && test ! -e "$plist" && test ! -L "$plist" && test ! -e "$sock" && test ! -L "$sock" || {
+    echo "Existing Litchi Preview app/service/socket requires explicit removal first." >&2; exit 1;
+}
+if /bin/launchctl print "$service" >/dev/null 2>&1; then
+    echo "An existing daemon is registered; refusing to overwrite." >&2; exit 1
+fi
+for p in / /Library "/Library/Application Support" /Library/LaunchDaemons; do
+    test -d "$p" && test ! -L "$p" || exit 1
+    owner="$(/usr/bin/stat -f %u "$p")"
+    mode="$(/usr/bin/stat -f %Lp "$p")"
+    test "$owner" = 0 && test "$((0$mode & 022))" = 0 || {
+        echo "Unsafe ancestor permissions: $p. Installer will not change existing directory permissions." >&2
+        exit 1
+    }
+done
