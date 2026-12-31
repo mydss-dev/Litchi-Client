@@ -82,11 +82,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libpulse0
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator 'system-images;android-35;google_apis;x86_64'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" platform-tools emulator 'system-images;android-35;google_apis;x86_64'
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb version
+          test -c /dev/kvm || { echo 'Android emulator requires available KVM'; exit 1; }
           if test -e /dev/kvm; then sudo chmod 666 /dev/kvm; fi
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n litchi_native -k 'system-images;android-35;google_apis;x86_64' --force
           "$ANDROID_HOME/emulator/emulator" -avd litchi_native -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          adb wait-for-device
+          timeout 180 adb wait-for-device || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
           timeout 180 bash -c 'until test "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1; do sleep 3; done'
           apk=$(find desktop/android-app/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
           adb install "$apk"
