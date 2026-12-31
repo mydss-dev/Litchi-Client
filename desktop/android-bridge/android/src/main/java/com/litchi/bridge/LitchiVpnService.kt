@@ -13,12 +13,15 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import io.nekohasekai.libbox.TunOptions
 import java.util.concurrent.Executors
 
 class LitchiVpnService : VpnService() {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var tunEstablished = false
+    // libbox service.go duplicates the fd; this service owns the original.
+    private var tunDescriptor: ParcelFileDescriptor? = null
     @Volatile private var ending = false
     private val worker = Executors.newSingleThreadExecutor()
     private var startupQueued = false
@@ -75,10 +78,14 @@ class LitchiVpnService : VpnService() {
             var failure = error
             try {
                 AndroidSingBoxEngine.stop()
-                tunEstablished = false
             } catch (_: Exception) {
                 failure = "VPN shutdown could not be confirmed"
             } finally {
+                try { tunDescriptor?.close() } catch (_: Exception) {
+                    failure = "VPN descriptor shutdown could not be confirmed"
+                }
+                tunDescriptor = null
+                tunEstablished = false
                 main.post {
                     cleaned = true
                     finalError = failure
@@ -131,9 +138,12 @@ class LitchiVpnService : VpnService() {
             cm.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) == true
         }
         builder.setUnderlyingNetworks(physical.takeIf { it.isNotEmpty() }?.toTypedArray())
-        val fd = builder.establish()?.detachFd() ?: error("VPN interface could not be established")
+        val descriptor = builder.establish() ?: error("VPN interface could not be established")
+        tunDescriptor = descriptor
         tunEstablished = true
-        return fd
+        // The pinned libbox duplicate is closed by the core; close our original
+        // after core shutdown, including failed startup, to restore system routes.
+        return descriptor.fd
     }
 
     private fun foreground(text: String) {

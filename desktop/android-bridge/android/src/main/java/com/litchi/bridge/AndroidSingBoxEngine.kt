@@ -26,7 +26,7 @@ internal object AndroidSingBoxEngine : CommandServerHandler {
                 tempPath = app.cacheDir.absolutePath
                 fixAndroidStack = true
                 commandServerListenPort = 0
-                commandServerSecret = ""
+                commandServerSecret = java.util.UUID.randomUUID().toString() + java.util.UUID.randomUUID().toString()
                 logMaxLines = 100
                 debug = false
             })
@@ -49,8 +49,8 @@ internal object AndroidSingBoxEngine : CommandServerHandler {
 
     @Synchronized
     fun stop() {
-        // Close the core first; it owns the detached TUN FD. Never close that
-        // integer ourselves because descriptor reuse can close another socket.
+        // Close the core's duplicate first. Service owns and closes its original
+        // ParcelFileDescriptor after this function finishes.
         val old = server
         server = null
         var issue: Exception? = null
