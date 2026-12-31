@@ -1,4 +1,5 @@
 {
+  "macOS TUN 服务未就绪": ["macOS TUN service is not ready", "macOS TUN 服務未就緒"],
   "正在建立 VPN 连接…": ["Establishing VPN connection…", "正在建立 VPN 連線…"],
   "我的": ["Account", "我的"],
   "工单列表未确认，请刷新核对": ["Ticket list could not be verified. Refresh to check.", "工單列表未確認，請重新整理核對"],

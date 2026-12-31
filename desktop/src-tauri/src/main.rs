@@ -1473,7 +1473,7 @@ async fn switch_network(
     kill_switch: bool,
 ) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    if mode == NetworkMode::Tun || kill_switch { return Err("macOS 尚未完成 TUN 和断网保护验证".into()); }
+    if kill_switch { return Err("macOS 尚未完成全设备断网保护验证".into()); }
     network_action(state.inner().clone(), move |s| s.core.is_some() && mode == NetworkMode::Tun && s.mode != Some(mode), move |s| {
         s.settings_ready()?;
         if mode == NetworkMode::Tun && !tun::available_for_preview(&s.exe) {
@@ -2033,7 +2033,10 @@ fn main() {
             #[cfg(target_os="macos")]
             let preferences = {
                 let mut preferences = preferences;
-                preferences.network_mode = NetworkMode::System;
+                if !tun::available_for_preview(&exe) {
+                    // Existing unprivileged preview remains system-only.
+                    preferences.network_mode = NetworkMode::System;
+                }
                 preferences.kill_switch = false;
                 preferences.auto_update = false;
                 preferences
@@ -2503,6 +2506,79 @@ mod tests {
         assert!(!s.holding && s.core.is_none() && s.mode.is_none());
         assert!(!dir.path().join("proxy_snapshot.json").exists());
         done.store(true, Ordering::SeqCst);
+        fixture.join().unwrap();
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "installed non-root macOS TUN session; disposable runner only"]
+    fn actual_macos_installed_tun_session() {
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        let exe = PathBuf::from("/Library/Application Support/Litchi Preview.app/Contents/Resources/litchi-core");
+        assert!(tun::available_for_preview(&exe));
+        let dir = tempfile::tempdir().unwrap();
+        let socks = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let socks_port = socks.local_addr().unwrap().port();
+        socks.set_nonblocking(true).unwrap();
+        let done = Arc::new(AtomicBool::new(false));
+        let delivered = Arc::new(AtomicBool::new(false));
+        let (d, sent) = (done.clone(), delivered.clone());
+        let fixture = thread::spawn(move || {
+            while !d.load(Ordering::SeqCst) {
+                match socks.accept() {
+                    Ok((stream, _)) => {
+                        let sent = sent.clone();
+                        thread::spawn(move || crate::test_proxy_fixture::fixture(stream, sent));
+                    }
+                    Err(_) => thread::sleep(Duration::from_millis(20)),
+                }
+            }
+        });
+        let body = serde_json::to_vec(&serde_json::json!({"outbounds":[
+            {"type":"socks","tag":"fixture","server":"127.0.0.1","server_port":socks_port,"version":"5"},
+            {"type":"socks","tag":"fixture-2","server":"127.0.0.1","server_port":socks_port,"version":"5"}
+        ]})).unwrap();
+        let nodes=litchi_native::profile::parse(&body).unwrap();
+        let core=RunningCore::start(&exe,dir.path(),&nodes,1,ProxyMode::Rule,DnsMode::System).unwrap();
+        let (pid,port)=(core.pid(),core.mixed_port());
+        let mut s=Session {
+            _lease: TcpListener::bind(("127.0.0.1",0)).unwrap(),
+            closing:false, preparing_tun:false, preparation_cancelled:false, installing_update:false,
+            panel_ops:0, dir:dir.path().to_path_buf(), exe, panel:None, session_invalid:None,
+            entitlement_available:None, guest_panel:None, nodes, pending_selection:Some(1),
+            preferences:Preferences::default(), settings_warning:None,
+            traffic:TrafficMeter::default(), started_at:None, core:Some(core), node_probe:None,
+            proxy:SystemProxy::new(dir.path()), mode:None, tun:None, tun_may_be_active:false,
+            wfp:false, blocked_listener:None, holding:false, kill_switch:false,
+            dns:None, dns_tick:0, issue:None, missed:0, protection_confirmed:false,
+            exit_revision:0, exit_verification:None,
+        };
+        // Never bypass Apple consent: this test runs as the ordinary user
+        // after package setup, and uses no system-proxy mutation to enter TUN.
+        s.preferences.network_mode=NetworkMode::Tun;
+        s.preferences.kill_switch=false;
+        s.activate(NetworkMode::Tun,false).unwrap();
+        assert!(s.tun.as_ref().unwrap().ready());
+        assert!(s.connection_state().connected());
+        assert!(!s.wfp&&!s.protection_confirmed);
+        assert!(!dir.path().join("proxy_snapshot.json").exists());
+        let client=reqwest::blocking::Client::builder()
+            .no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+        let result=client.get("http://203.0.113.44/litchi-native-smoke").send().unwrap();
+        assert_eq!(result.text().unwrap(),"litchi-real-core-ok!");
+        assert!(delivered.load(Ordering::SeqCst));
+        s.core.as_ref().unwrap().select_node(&s.nodes,2).unwrap();
+        assert_eq!(s.core.as_ref().unwrap().current_selection().unwrap(),2);
+        assert_eq!(s.core.as_ref().unwrap().pid(),pid);
+        assert_eq!(s.core.as_ref().unwrap().mixed_port(),port);
+        // Let the production heartbeat and repeated Session checks execute;
+        // this exercises live DNS verification without requiring external DNS.
+        for _ in 0..6 {thread::sleep(Duration::from_secs(1));s.check();}
+        assert!(s.connection_state().connected(),"{:?}",s.issue);
+        s.disconnect().unwrap();
+        assert!(s.core.is_none() && s.mode.is_none() && !s.tun_may_be_active);
+        assert!(!s.tun.as_ref().unwrap().ready());
+        assert!(std::net::TcpStream::connect(("127.0.0.1",port)).is_err());
+        done.store(true,Ordering::SeqCst);
         fixture.join().unwrap();
     }
     #[cfg(windows)]

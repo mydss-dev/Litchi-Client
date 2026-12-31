@@ -1,0 +1,121 @@
+name: macOS TUN helper audit
+on:
+  push:
+    branches: [audit/macos-tun-helper-20261231, audit/macos-tun-integrated-20261231]
+    paths: ['tool/macos-tun-package/**', 'core/singbox/**', 'desktop/native/**', 'desktop/src-tauri/**', 'tool/macos_tun_lab_client/**', '.github/workflows/macos-tun-helper-audit.yml']
+permissions:
+  contents: read
+concurrency:
+  group: macos-tun-helper-audit-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac-tun:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.24.7'
+          cache-dependency-path: core/singbox/go.sum
+      - name: Format and compile all macOS TUN tests
+        working-directory: core/singbox
+        run: |
+          gofmt -d macos_tun_session.go macos_tun_session_test.go
+          go test -c -tags with_clash_api,with_quic,with_utls,with_wireguard -o "$RUNNER_TEMP/litchi-macos-tun-test" .
+      - name: Bounded request and fixed config tests
+        run: '"$RUNNER_TEMP/litchi-macos-tun-test" -test.run "^TestMacTun(StrictControlRequest|FixedDualStackConfig)$" -test.v'
+      - name: Real utun route and local forwarded packet regression
+        timeout-minutes: 2
+        run: |
+          test "$GITHUB_ACTIONS" = true
+          sudo env GITHUB_ACTIONS=true LITCHI_MAC_TUN_LAB=1 "$RUNNER_TEMP/litchi-macos-tun-test" -test.run '^TestMacTunBridgeRoutesActual$' -test.v
+      - name: Build helper and genuine non-root IPC fixture
+        run: |
+          go build -C core/singbox -tags with_clash_api,with_quic,with_utls,with_wireguard -o "$RUNNER_TEMP/litchi-core" .
+          go build -o "$RUNNER_TEMP/litchi-macos-tun-client" ./tool/macos_tun_lab_client/main.go
+      - name: Compile production Rust manager and regress shared contracts
+        working-directory: desktop/native
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal
+          rustup default 1.101.0
+          cargo test --locked --lib
+          cargo build --locked --example macos_tun_lab --message-format=json > "$RUNNER_TEMP/rust-tun-build.json"
+          binary="$(python3 -c 'import json,sys; print(next(e["executable"] for e in map(json.loads,open(sys.argv[1])) if e.get("reason")=="compiler-artifact" and e.get("executable") and e["target"]["name"]=="macos_tun_lab"))' "$RUNNER_TEMP/rust-tun-build.json")"
+          cp "$binary" "$RUNNER_TEMP/litchi-macos-rust-tun-client"
+      - name: Kernel authenticated installed-process session and crash cleanup
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          root="/Library/Application Support/Litchi Preview.app"
+          sock="/var/run/litchi-preview-tun.sock"
+          test ! -e "$root" && test ! -e "$sock"
+          sudo mkdir -p "$root/Contents/MacOS" "$root/Contents/Resources"
+          sudo install -o root -g wheel -m 0755 "$RUNNER_TEMP/litchi-core" "$root/Contents/Resources/litchi-core"
+          sudo install -o root -g wheel -m 0755 "$RUNNER_TEMP/litchi-macos-tun-client" "$root/Contents/MacOS/litchi-desktop-preview"
+          # Do not weaken filesystem ownership safety. Hosted runner's generic
+          # Application Support parent may be group-writable; use only a
+          # disposable runner and preserve its original mode afterward.
+          support="/Library/Application Support"
+          mode="$(stat -f %Lp "$support")"
+          sudo chmod go-w "$support"
+          cleanup() {
+            if test -n "${helper_pid:-}"; then sudo kill -TERM "$helper_pid" 2>/dev/null || true; fi
+            sleep 1
+            sudo rm -f "$sock"
+            sudo rm -rf "$root"
+            sudo chmod "$mode" "$support"
+          }
+          trap cleanup EXIT
+          sudo "$root/Contents/Resources/litchi-core" tun-service run >"$RUNNER_TEMP/helper.log" 2>&1 &
+          sudo_pid=$!
+          for n in {1..30}; do test -S "$sock" && break; sleep 0.2; done
+          test -S "$sock" || { cat "$RUNNER_TEMP/helper.log"; exit 1; }
+          helper_pid="$(pgrep -f "^$root/Contents/Resources/litchi-core tun-service run$" | tail -1)"
+          # An unrelated executable cannot request a privileged session.
+          python3 - "$sock" <<'PYFIX'
+          import socket,sys,json
+          s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
+          s.connect(sys.argv[1]);s.sendall(b'{"action":"status"}\n')
+          try: data=s.recv(1000)
+          except ConnectionResetError: data=b''
+          assert not data, data
+          PYFIX
+          "$root/Contents/MacOS/litchi-desktop-preview" stop || { cat "$RUNNER_TEMP/helper.log"; exit 1; }
+          "$root/Contents/MacOS/litchi-desktop-preview" abandon || { cat "$RUNNER_TEMP/helper.log"; exit 1; }
+          # EOF cleanup must release both routes before another authenticated session.
+          sleep 2
+          "$root/Contents/MacOS/litchi-desktop-preview" stop || { cat "$RUNNER_TEMP/helper.log"; exit 1; }
+
+          # Actual shared Rust manager and core are now the authenticated app.
+          # Go fixture has already tested arbitrary IPC denial and crash/restart.
+          sudo install -o root -g wheel -m 0755 "$RUNNER_TEMP/litchi-macos-rust-tun-client" "$root/Contents/MacOS/litchi-desktop-preview"
+          "$root/Contents/MacOS/litchi-desktop-preview" || { cat "$RUNNER_TEMP/helper.log"; exit 1; }
+
+      - name: Actual macOS Installer package and registered daemon lifecycle
+        timeout-minutes: 4
+        run: bash tool/macos-tun-package/lab-install.sh "$RUNNER_TEMP/litchi-core" "$RUNNER_TEMP/litchi-macos-rust-tun-client"
+
+      - name: Build actual Tauri app and installed-session fixture
+        working-directory: desktop
+        run: |
+          npm ci
+          bash ../tool/bundle_tauri_macos_core.sh
+          npm run tauri build -- --ci
+          cd src-tauri
+          cargo test --release --locked --no-run --message-format=json > "$RUNNER_TEMP/tauri-session-build.json"
+          binary="$(python3 -c 'import json,sys; print(next(e["executable"] for e in map(json.loads,open(sys.argv[1])) if e.get("reason")=="compiler-artifact" and e.get("executable") and e["profile"]["test"] and e["target"]["name"]=="litchi-desktop-preview"))' "$RUNNER_TEMP/tauri-session-build.json")"
+          cp "$binary" "$RUNNER_TEMP/litchi-macos-tauri-session"
+        env:
+          LITCHI_CONFIG_URL: https://localhost:7443/config.json
+          LITCHI_SIGNING_PUBLIC_KEY: ''
+          LITCHI_PREVIOUS_SIGNING_PUBLIC_KEY: ''
+          LITCHI_PREVIEW_UPDATE_URL: ''
+      - name: Package real Tauri bundle and test non-root installed Session
+        timeout-minutes: 4
+        run: bash tool/macos-tun-package/lab-install.sh --tauri "$PWD/desktop/src-tauri/target/release/bundle/macos/Litchi Preview.app" "$RUNNER_TEMP/litchi-macos-tauri-session"
