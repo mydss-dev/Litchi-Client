@@ -29,7 +29,7 @@ jobs:
       - name: Install Android toolchain
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.0.13004108'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37' 'build-tools;37.0.0' 'ndk;28.0.13004108'
           echo "NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
@@ -49,10 +49,7 @@ jobs:
         working-directory: desktop/android-app
         run: |
           npm run tauri -- android init --ci
-          mkdir -p src-tauri/gen/android/app/libs
-          cp ../android-bridge/android/libs/libbox.aar src-tauri/gen/android/app/libs/
-          # App owns the actual AAR; plugin compileOnly avoids an invalid nested AAR.
-          printf '\ndependencies { implementation(files("libs/libbox.aar")) }\n' >> src-tauri/gen/android/app/build.gradle.kts
+          python android/prepare-generated.py
       - name: Compile and package debug preview
         working-directory: desktop/android-app
         run: npm run tauri -- android build --debug --apk --target aarch64 --target x86_64
@@ -64,6 +61,39 @@ jobs:
           unzip -Z1 "$apk" | grep 'lib/arm64-v8a/liblitchi_android_lib.so'
           unzip -Z1 "$apk" | grep 'lib/x86_64/libbox.so'
           unzip -Z1 "$apk" | grep 'lib/x86_64/liblitchi_android_lib.so'
+      - name: Android native lifecycle tests
+        working-directory: desktop/android-app/src-tauri/gen/android
+        run: |
+          ./gradlew projects
+          ./gradlew :litchi-android-bridge:testDebugUnitTest
+      - name: Android emulator host acceptance
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator 'system-images;android-35;google_apis;x86_64'
+          if test -e /dev/kvm; then sudo chmod 666 /dev/kvm; fi
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n litchi_native -k 'system-images;android-35;google_apis;x86_64' --force
+          "$ANDROID_HOME/emulator/emulator" -avd litchi_native -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb wait-for-device
+          timeout 180 bash -c 'until test "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1; do sleep 3; done'
+          apk=$(find desktop/android-app/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
+          adb install "$apk"
+          adb shell am start -W -n com.litchi.client.androidpreview/.MainActivity
+          sleep 5
+          adb shell pidof com.litchi.client.androidpreview
+          adb shell dumpsys activity activities | grep 'com.litchi.client.androidpreview/.MainActivity'
+          for size in 720x1280 1080x2340 1440x2960 1600x2560; do
+            adb shell wm size "$size"
+            adb shell settings put system font_scale 1.25
+            sleep 2
+            adb shell pidof com.litchi.client.androidpreview
+            adb exec-out screencap -p > "$RUNNER_TEMP/screen-$size.png"
+          done
+          adb shell wm size reset
+          adb shell settings put system font_scale 1.0
+          adb shell am force-stop com.litchi.client.androidpreview
+          adb logcat -d -s AndroidRuntime:E > "$RUNNER_TEMP/android-runtime.log"
+          if grep -q 'FATAL EXCEPTION' "$RUNNER_TEMP/android-runtime.log"; then cat "$RUNNER_TEMP/android-runtime.log"; exit 1; fi
       - name: Upload Android preview artifact (not a release)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

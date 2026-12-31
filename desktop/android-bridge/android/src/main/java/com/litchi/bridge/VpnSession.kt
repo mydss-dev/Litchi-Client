@@ -13,6 +13,14 @@ internal object VpnSession {
         pending = config
         current = Snapshot("starting")
     }
+    @Synchronized fun beginProbe() {
+        check(current.state == "stopped") { "VPN is active; probe must use its controller" }
+        current = Snapshot("probing")
+    }
+    @Synchronized fun endProbe() {
+        check(current.state == "probing")
+        current = Snapshot("stopped")
+    }
     @Synchronized fun take(): String? = pending.also { pending = null }
     @Synchronized fun status() = current
     @Synchronized fun running(): Boolean {

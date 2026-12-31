@@ -75,7 +75,49 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    @Command fun startProbe(invoke: Invoke) {
+        val config = try {
+            val value = invoke.parseArgs(StartArgs::class.java).config
+            require(value.isNotBlank() && value.length <= 8 * 1024 * 1024)
+            VpnSession.beginProbe()
+            value
+        } catch (_: Exception) {
+            invoke.reject("Cannot start probe while VPN or another probe is active")
+            return
+        }
+        io.execute {
+            try {
+                AndroidSingBoxEngine.start(activity.applicationContext, null, config)
+                invoke.resolve(snapshot())
+            } catch (_: Exception) {
+                VpnSession.endProbe()
+                invoke.reject("Unable to start libbox probe")
+            }
+        }
+    }
+
+    @Command fun stopProbe(invoke: Invoke) {
+        if (VpnSession.status().state != "probing") {
+            invoke.reject("No active probe")
+            return
+        }
+        io.execute {
+            try {
+                AndroidSingBoxEngine.stop()
+                VpnSession.endProbe()
+                invoke.resolve(snapshot())
+            } catch (_: Exception) {
+                VpnSession.failed("Unable to confirm probe shutdown")
+                invoke.reject("Unable to confirm probe shutdown")
+            }
+        }
+    }
+
     @Command fun stop(invoke: Invoke) {
+        when (VpnSession.status().state) {
+            "probing" -> { stopProbe(invoke); return }
+            "error" -> { VpnSession.stopped(); invoke.resolve(snapshot()); return }
+        }
         if (!VpnSession.stopping()) { invoke.resolve(snapshot()); return }
         try {
             activity.startService(Intent(activity, LitchiVpnService::class.java).setAction(LitchiVpnService.ACTION_STOP))

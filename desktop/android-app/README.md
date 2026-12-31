@@ -15,8 +15,9 @@ dependency before `npm run tauri -- android build --debug --apk`.
 The preview package ID is deliberately separate from the published Flutter
 package. Android app distribution and signing migration remain out of scope
 until acceptance. DNS changes require disconnect until safe Android TUN
-replacement is verified. Node delay measurement currently requires an active
-core; it uses its authenticated HTTP delay controller rather than TCP ping.
+replacement is verified. Node delay measurement uses its authenticated HTTP delay controller rather
+than TCP ping. Disconnected probes start a temporary libbox without a TUN
+or mixed listener; they never ask for VPN permission.
 App reports no kill switch while Android always-on lockdown is unsupported
 and unverified. Raw TUN readiness is not advertised as verified internet exit.
 No test fixture claims real IPv6 egress, battery lifecycle, payment, or

@@ -22,6 +22,9 @@ class LitchiVpnService : VpnService() {
     @Volatile private var ending = false
     private val worker = Executors.newSingleThreadExecutor()
     private var startupQueued = false
+    private var destroyed = false
+    private var cleaned = false
+    private var finalError: String? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -31,14 +34,12 @@ class LitchiVpnService : VpnService() {
                 try {
                     foreground("Connecting")
                 } catch (_: Exception) {
-                    VpnSession.failed("Unable to start foreground VPN service")
-                    stopSelf()
+                    requestStop("Unable to start foreground VPN service")
                     return START_NOT_STICKY
                 }
                 val config = VpnSession.take()
                 if (config == null || prepare(this) != null) {
-                    VpnSession.failed("VPN authorization or configuration is unavailable")
-                    stopSelf()
+                    requestStop("VPN authorization or configuration is unavailable")
                     return START_NOT_STICKY
                 }
                 worker.execute {
@@ -46,13 +47,15 @@ class LitchiVpnService : VpnService() {
                         AndroidSingBoxEngine.start(applicationContext, this, config)
                         check(tunEstablished) { "VPN interface not established" }
                         if (!VpnSession.running()) {
-                            finishOnWorker()
+                            main.post { requestStop() }
                         } else main.post {
-                            if (!ending) foreground("Connected")
+                            if (!ending) {
+                                try { foreground("Connected") }
+                                catch (_: Exception) { requestStop("Unable to maintain VPN notification") }
+                            }
                         }
                     } catch (_: Exception) {
-                        VpnSession.failed("VPN core failed to establish a tunnel")
-                        finishOnWorker(preserveError = true)
+                        main.post { requestStop("VPN core failed to establish a tunnel") }
                     }
                 }
             }
@@ -64,34 +67,46 @@ class LitchiVpnService : VpnService() {
 
     internal fun requestStopFromEngine() = main.post { requestStop() }.let { Unit }
 
-    private fun requestStop() {
+    private fun requestStop(error: String? = null) {
         if (ending) return
         ending = true
         VpnSession.stopping()
-        worker.execute { finishOnWorker() }
-    }
-
-    private fun finishOnWorker(preserveError: Boolean = false) {
-        try {
-            AndroidSingBoxEngine.stop()
-            tunEstablished = false
-            if (!preserveError) VpnSession.stopped()
-        } catch (_: Exception) {
-            VpnSession.failed("VPN shutdown could not be confirmed")
-        } finally {
-            main.post {
-                ending = true
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+        worker.execute {
+            var failure = error
+            try {
+                AndroidSingBoxEngine.stop()
+                tunEstablished = false
+            } catch (_: Exception) {
+                failure = "VPN shutdown could not be confirmed"
+            } finally {
+                main.post {
+                    cleaned = true
+                    finalError = failure
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    if (destroyed) publishStopped() else stopSelf()
+                }
             }
         }
     }
 
+    // Never permit another start until the previous Android service instance
+    // has been destroyed and its worker finished closing the detached FD.
+    private fun publishStopped() {
+        if (!destroyed || !cleaned) return
+        finalError?.let(VpnSession::failed) ?: VpnSession.stopped()
+    }
+
     override fun onRevoke() { requestStop(); super.onRevoke() }
     override fun onDestroy() {
+        destroyed = true
         requestStop()
-        worker.shutdown() // allow queued cleanup; Android also revokes service-owned VPN routes.
+        publishStopped()
+        worker.shutdown()
         super.onDestroy()
+    }
+
+    internal fun refreshUnderlyingNetworks(network: android.net.Network?) {
+        if (tunEstablished) runCatching { setUnderlyingNetworks(network?.let { arrayOf(it) }) }
     }
 
     internal fun openTunForSingBox(options: TunOptions): Int {

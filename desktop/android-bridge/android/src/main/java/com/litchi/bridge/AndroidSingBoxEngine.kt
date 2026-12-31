@@ -16,7 +16,7 @@ internal object AndroidSingBoxEngine : CommandServerHandler {
     private var service: LitchiVpnService? = null
 
     @Synchronized
-    fun start(context: Context, owner: LitchiVpnService, config: String) {
+    fun start(context: Context, owner: LitchiVpnService?, config: String) {
         check(server == null) { "Core is already active" }
         val app = context.applicationContext
         if (!initialized) {
@@ -33,7 +33,7 @@ internal object AndroidSingBoxEngine : CommandServerHandler {
             initialized = true
         }
         val adapter = AndroidSingBoxPlatform(app)
-        adapter.attachVpn(owner)
+        adapter.attachVpn(owner, allowCoreOnly = owner == null)
         platform = adapter
         service = owner
         try {

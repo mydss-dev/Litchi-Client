@@ -23,6 +23,14 @@ impl<R: Runtime> AndroidBridge<R> {
         self.0.run_mobile_plugin("start", serde_json::json!({ "config": config }))
             .map_err(|_| "VPN 启动未获确认，请检查连接状态".into())
     }
+    pub fn start_probe(&self, config: &str) -> Result<VpnStatus, String> {
+        self.0.run_mobile_plugin("startProbe", serde_json::json!({"config":config}))
+            .map_err(|_| "无法启动测速核心".into())
+    }
+    pub fn stop_probe(&self) -> Result<VpnStatus, String> {
+        self.0.run_mobile_plugin("stopProbe", ())
+            .map_err(|_| "测速核心未确认关闭".into())
+    }
     pub fn stop(&self) -> Result<VpnStatus, String> {
         self.0.run_mobile_plugin("stop", ())
             .map_err(|_| "VPN 断开未获确认，请检查连接状态".into())

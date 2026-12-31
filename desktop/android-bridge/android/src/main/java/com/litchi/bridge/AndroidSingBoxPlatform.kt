@@ -23,6 +23,7 @@ import io.nekohasekai.libbox.NetworkInterface as BoxNetworkInterface
 internal class AndroidSingBoxPlatform(private val context: Context) : PlatformInterface {
     @Volatile
     private var vpnService: LitchiVpnService? = null
+    @Volatile private var coreOnly = false
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     @Volatile private var monitorListener: InterfaceUpdateListener? = null
     private var monitorRegistered = false
@@ -34,16 +35,17 @@ internal class AndroidSingBoxPlatform(private val context: Context) : PlatformIn
         override fun onLost(network: Network) = publishDefaultNetwork(physicalNetwork())
     }
 
-    fun attachVpn(service: LitchiVpnService?) {
+    fun attachVpn(service: LitchiVpnService?, allowCoreOnly: Boolean = false) {
+        coreOnly = allowCoreOnly
         vpnService = service
     }
 
     override fun localDNSTransport(): LocalDNSTransport? = null
 
-    override fun usePlatformAutoDetectInterfaceControl(): Boolean = true
+    override fun usePlatformAutoDetectInterfaceControl(): Boolean = !coreOnly
 
     override fun autoDetectInterfaceControl(fd: Int) {
-        if (vpnService?.protect(fd) != true) error("android: failed to protect socket")
+        if (!coreOnly && vpnService?.protect(fd) != true) error("android: failed to protect socket")
     }
 
     override fun openTun(options: TunOptions): Int =
@@ -139,11 +141,17 @@ internal class AndroidSingBoxPlatform(private val context: Context) : PlatformIn
 
     private fun publishDefaultNetwork(network: Network?) {
         val listener = monitorListener ?: return
-        val properties = (network ?: physicalNetwork())?.let(connectivity::getLinkProperties) ?: return
+        val selected = network ?: physicalNetwork() ?: run {
+            listener.updateDefaultInterface("", -1, false, false)
+            vpnService?.refreshUnderlyingNetworks(null)
+            return
+        }
+        val properties = connectivity.getLinkProperties(selected) ?: return
         val name = properties.interfaceName ?: return
         val index = runCatching { NetworkInterface.getByName(name)?.index ?: -1 }.getOrDefault(-1)
         if (index < 0) return
-        val capabilities = connectivity.getNetworkCapabilities(network ?: physicalNetwork() ?: return)
+        val capabilities = connectivity.getNetworkCapabilities(selected)
+        vpnService?.refreshUnderlyingNetworks(selected)
         listener.updateDefaultInterface(
             name,
             index,

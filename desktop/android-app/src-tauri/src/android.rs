@@ -79,6 +79,7 @@ impl Session {
         self.revision = self.revision.wrapping_add(1); self.exit = None;
     }
     fn stop(&mut self) -> Result<(),String> {
+        if let Some(probe)=&self.probe {probe.store(true, Ordering::Relaxed);}
         let observed = self.bridge().stop()?;
         if observed.state != "stopped" { return Err("VPN 断开未获确认".into()); }
         self.active = None;
@@ -170,8 +171,15 @@ async fn read_panel<T: Send + 'static>(state: Shared, op: impl FnOnce(Panel) -> 
 #[tauri::command]
 async fn restore_session(state:State<'_,Shared>) -> Result<Option<LoginResult>,String> {
     blocking(state.inner().clone(), |s| {
-        if s.panel.is_some() { return Err("已有登录会话".into()); }
-        // An activity restart must never inherit an unowned VPN route or port.
+        if let Some(panel)=s.panel.clone() {
+            // A recreated WebView must rehydrate this process-owned live session,
+            // not disconnect its background VPN or reveal subscription credentials.
+            panel.saved_session()?;
+            panel.check_session()?;
+            return Ok(Some(LoginResult { features:panel.features(), requires_two_factor:false,
+                nodes:s.nodes.clone(), node_error:None, session_error:None }));
+        }
+        // An orphaned service without process-owned control data cannot be adopted.
         s.stop()?;
         let Some(saved)=s.bridge().load_session()? else {return Ok(None)};
         let mut panel=signed_panel()?;
@@ -619,6 +627,7 @@ async fn status(state:State<'_,Shared>)->Result<Value,String>{
         let vpn=s.vpn()?;
         if vpn.state=="stopped" || vpn.state=="error" {
             if s.active.take().is_some(){s.revise();s.traffic=TrafficMeter::default();}
+            if vpn.state=="stopped" {s.issue=None;}
         }
         let running=vpn.state=="running";
         let mut routing=None;let mut selected=s.selection;let mut auto=None;
@@ -694,20 +703,35 @@ async fn cancel_node_probe(state:State<'_,Shared>)->Result<(),String>{
 async fn test_node_delays(state:State<'_,Shared>,app:AppHandle,ids:Vec<usize>)->Result<bool,String>{
     let shared=state.inner().clone();
     tauri::async_runtime::spawn_blocking(move||{
-        let (controller,secret,cancel)={
+        let (controller,secret,cancel,temporary)={
             let mut s=shared.lock().map_err(|_|"应用状态损坏")?;
             if ids.is_empty() || ids.len()>s.nodes.len() || ids.iter().any(|id|!s.nodes.iter().any(|n|n.id==*id)){
                 return Err("测速节点无效".into());
             }
             if s.probe.is_some(){return Err("测速正在进行".into());}
-            let active=s.active.as_ref().ok_or("请先连接后测速")?;
-            if s.vpn()?.state!="running"{return Err("请先连接后测速".into());}
-            let controller=active.controller;let secret=active.secret.clone();
-            let cancel=Arc::new(AtomicBool::new(false));s.probe=Some(cancel.clone());(controller,secret,cancel)
+            let observed=s.vpn()?;
+            let (controller,secret,temporary)=if observed.state=="running" {
+                let a=s.active.as_ref().ok_or("现有 VPN 状态未获确认")?;
+                (a.controller,a.secret.clone(),false)
+            } else if observed.state=="stopped" && s.active.is_none() {
+                let [mixed,controller,_]=litchi_native::core::free_ports().map_err(|_|"无法分配测速端口")?;
+                let secret=format!("{:032x}{:032x}",rand::random::<u128>(),rand::random::<u128>());
+                let nodes:Vec<_>=s.nodes.iter().filter(|n|ids.contains(&n.id)).cloned().collect();
+                let config=litchi_android_bridge::profile::build_probe(&s.dir,&nodes,mixed,controller,&secret)?;
+                let encoded=serde_json::to_string(&config).map_err(|_|"测速配置编码失败")?;
+                if s.bridge().start_probe(&encoded)?.state!="probing" { return Err("测速核心启动未获确认".into()); }
+                (controller,secret,true)
+            } else { return Err("当前连接状态不可测速".into()); };
+            let cancel=Arc::new(AtomicBool::new(false));s.probe=Some(cancel.clone());(controller,secret,cancel,temporary)
         };
-        struct Clear(Shared);
-        impl Drop for Clear{fn drop(&mut self){if let Ok(mut s)=self.0.lock(){s.probe=None;}}}
-        let _clear=Clear(shared.clone());
+        struct Clear(Shared,bool);
+        impl Drop for Clear{fn drop(&mut self){if let Ok(mut s)=self.0.lock(){
+            if self.1 && s.vpn().is_ok_and(|v|v.state=="probing") {
+                if let Err(e)=s.bridge().stop_probe(){s.issue=Some(e);}
+            }
+            s.probe=None;
+        }}}
+        let mut clear=Clear(shared.clone(),temporary);
         let client=reqwest::blocking::Client::builder().no_proxy().timeout(Duration::from_secs(8)).build().map_err(|_|"无法连接核心")?;
         for batch in ids.chunks(5) {
             if cancel.load(Ordering::Relaxed){break;}
@@ -729,6 +753,13 @@ async fn test_node_delays(state:State<'_,Shared>,app:AppHandle,ids:Vec<usize>)->
             });
             if cancel.load(Ordering::Relaxed){break;}
             app.emit("node-delays",results).map_err(|_|"测速结果通知失败")?;
+        }
+        if temporary {
+            let s=shared.lock().map_err(|_|"应用状态损坏")?;
+            if s.vpn()?.state=="probing" && s.bridge().stop_probe()?.state!="stopped"{
+                return Err("测速核心未确认关闭".into());
+            }
+            clear.1=false;
         }
         Ok(!cancel.load(Ordering::Relaxed))
     }).await.map_err(|_|"测速失败")?
