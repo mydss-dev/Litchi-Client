@@ -429,3 +429,33 @@ input[role=switch]{appearance:none;position:relative;flex:0 0 42px;width:42px;he
 :root:not([data-platform=android]) .settings-view .settings-network{min-height:0}
 @container(min-width:710px){:root:not([data-platform=android]) .catalog-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @container(min-width:710px) and (max-width:750px){:root:not([data-platform=android]) .plan-card{padding:var(--g12)}}
+
+/* Connection controls and traffic use two balanced regions rather than
+ * three undersized columns. Only the actual desktop drawer is collapsible. */
+.dock-controls{display:grid;gap:var(--g12);min-width:0}
+:root:not([data-platform=android]) .dock-card{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);align-items:center;gap:var(--g16);padding:var(--g16);min-height:0}
+:root:not([data-platform=android]) .dock-card .dock-controls{grid-column:1;grid-row:1;grid-template-columns:minmax(0,1fr)}
+:root:not([data-platform=android]) .dock-card .dock-stats{grid-column:2;grid-row:1;grid-template-columns:repeat(2,minmax(0,1fr));border:0;border-left:1px solid var(--line);padding:0 0 0 var(--g16);align-self:stretch;align-content:center}
+:root:not([data-platform=android]) .dock-card .dock-stats.offline{grid-template-columns:minmax(0,1fr)}
+.dock-card .dock-stats dd{white-space:normal;overflow-wrap:anywhere}
+:root:not([data-platform=android]) .dock-card .node-summary{min-height:64px}
+:root:not([data-platform=android]) .connection-mode-grid{gap:var(--g8)}
+:root:not([data-platform=android]) .connection-mode-grid .segmented button{white-space:nowrap}
+.dock-handle,.dock-handle[aria-expanded=false]{height:var(--tool-height);min-height:var(--tool-height);width:auto;gap:var(--s6);border-radius:var(--pill-radius);border:1px solid var(--line);padding:0 var(--g12);font-size:12px;box-shadow:none;margin-top:var(--g8)}
+.order-status-link{font-size:12px;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:var(--pill-radius);min-height:var(--tool-height);gap:var(--s6)}
+/* Keep the two-node grid visually stable; a final odd card remains normal
+ * width, never stretched. Keyboard and pointer feedback share the same tone. */
+.node-tools-bottom .filter-segments{min-height:var(--tool-height)}
+.node-tools-bottom .filter-segments button{min-height:var(--s26);padding-block:var(--s2);white-space:nowrap}
+.node-list .node-row .node-delay{border-radius:var(--chip-radius)}
+.node-list .node-row .node-delay:hover:not(:disabled),.node-list .node-row .node-delay:focus-visible{color:var(--accent);background:var(--selected)}
+.node-list .node-row .node-delay[aria-busy=true]{color:var(--accent);background:var(--selected)}
+.avatar{background:var(--selected);color:var(--accent)}
+.account-plan-actions{grid-template-columns:minmax(0,1fr) auto}
+.account-plan-actions .text-link{min-height:40px}
+.account-summary .wallet-actions{border-top:1px solid var(--line);padding-top:var(--g8);gap:var(--g12)}
+.wallet-actions .text-link{justify-content:space-between;color:var(--muted);min-height:var(--tool-height)}
+.account-services .service-grid>.service-row{border-bottom:1px solid var(--line)}
+.account-services .account-exit{border-top:0;margin-top:var(--s4)}
+.account-services .account-exit .service-exit{border:0}
+@container(max-width:530px){:root:not([data-platform=android]) .dock-card{grid-template-columns:minmax(0,1fr)}:root:not([data-platform=android]) .dock-card .dock-stats{grid-column:1;grid-row:2;border-left:0;border-top:1px solid var(--line);padding:var(--g12) 0 0}}

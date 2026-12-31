@@ -132,7 +132,7 @@ def main():
                 primary=page.get_by_role("button",name="断开连接",exact=True)
                 assert primary.bounding_box()["y"]+primary.bounding_box()["height"] <= h, "primary action below fold"
                 if (w,h)==(960,680):
-                    for selector,expected in [(".window-titlebar",(0,0,960,44)),(".app-sidebar",(0,44,72,636)),(".connect-button",(369,211,294,62)),(".dock-card",(96,484,840,148))]:
+                    for selector,expected in [(".window-titlebar",(0,0,960,44)),(".app-sidebar",(0,44,72,636)),(".connect-button",(369,211,294,62))]:
                         box=page.locator(selector).bounding_box()
                         for key,x in zip(("x","y","width","height"),expected):
                             assert abs(box[key]-x)<=15,(selector,key,box[key],x)
@@ -296,7 +296,7 @@ def main():
                     expect(page.locator(".history-row")).to_have_count(1)
                     page.get_by_role("button",name="全部",exact=True).click()
                 elif filename=="tickets":
-                    page.get_by_role("button",name="工单",exact=True).click()
+                    expect(page.get_by_role("heading",name="工单",exact=True)).to_be_visible()
                     expect(page.locator(".ticket-history-row")).to_have_count(3)
                 geometry(page,filename)
                 page.screenshot(path=str(OUT/f"artboard-{filename}.png"))
@@ -362,16 +362,16 @@ def main():
             expect(page.get_by_text("203.0.113.24",exact=True)).to_be_visible()
             page.get_by_role("button",name="展开连接信息",exact=True).click()
             geometry(page,"approved F expanded")
-            for selector,expected in [(".window-titlebar",(0,0,960,44)),(".home-banner",(156,52,720,38)),(".connect-button",(369,211,294,62)),(".dock-card",(96,484,840,148)),(".connection-info",(201,332,630,46))]:
+            for selector,expected in [(".window-titlebar",(0,0,960,44)),(".home-banner",(156,52,720,38)),(".connect-button",(369,211,294,62)),(".connection-info",(201,332,630,46))]:
                 box=page.locator(selector).bounding_box()
                 for key,x in zip(("x","y","width","height"),expected):
                     assert abs(box[key]-x)<=15,(selector,key,box[key],x)
             node_box=page.locator(".dock-node").bounding_box()
             mode_box=page.locator(".connection-mode-grid").bounding_box()
             stats_box=page.locator(".dock-stats").bounding_box()
-            assert node_box["x"]+node_box["width"]<=mode_box["x"] and mode_box["x"]+mode_box["width"]<=stats_box["x"]
-            assert abs((node_box["y"]+node_box["height"]/2)-(mode_box["y"]+mode_box["height"]/2))<3
-            assert abs((stats_box["y"]+stats_box["height"]/2)-(mode_box["y"]+mode_box["height"]/2))<3
+            assert node_box["x"]+node_box["width"]<=stats_box["x"] and mode_box["x"]+mode_box["width"]<=stats_box["x"]
+            assert node_box["y"]+node_box["height"]<=mode_box["y"]
+            assert abs(node_box["y"]-stats_box["y"])<3
             expect(page.locator(".dock-stats")).to_contain_text("84 GB")
             expect(page.locator(".dock-stats")).to_contain_text("143 MB")
             expect(page.locator(".dock-stats")).to_contain_text("58 KB/s")
@@ -384,7 +384,7 @@ def main():
             first=page.locator(".app-sidebar .desktop-nav > button").first.bounding_box()
             assert abs((first["y"]+settings["y"]+settings["height"])/2-(rail["y"]+rail["height"]/2))<=3
             assert page.locator(".dock-handle").bounding_box()["y"]+page.locator(".dock-handle").bounding_box()["height"]<=660
-            assert page.locator(".connection-mode-grid").evaluate("(e)=>getComputedStyle(e).gap")=="12px"
+            assert page.locator(".connection-mode-grid").evaluate("(e)=>getComputedStyle(e).gap")=="8px"
             assert page.locator(".app-sidebar button svg").first.get_attribute("stroke-width")=="1.5"
             page.screenshot(path=str(OUT/"approved-f-expanded-light.png"))
             page.get_by_role("button",name="收起连接信息",exact=True).click()
