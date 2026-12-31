@@ -1,7 +1,7 @@
 name: macOS TUN helper audit
 on:
   push:
-    branches: [audit/macos-tun-helper-20261231, audit/macos-tun-integrated-20261231, audit/macos-lifecycle-20261231]
+    branches: [audit/macos-tun-helper-20261231, audit/macos-tun-integrated-20261231, audit/macos-lifecycle-20261231, audit/macos-shared-safety-20261231]
     paths: ['tool/macos-tun-package/**', 'core/singbox/**', 'desktop/native/**', 'desktop/src-tauri/**', 'tool/macos_tun_lab_client/**', '.github/workflows/macos-tun-helper-audit.yml']
 permissions:
   contents: read
@@ -9,6 +9,27 @@ concurrency:
   group: macos-tun-helper-audit-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  renderer-safety:
+    if: github.ref_name == 'audit/macos-shared-safety-20261231'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Production renderer and macOS-specific policy regressions
+        shell: pwsh
+        env:
+          LITCHI_QA_PLATFORM: macos
+        run: |
+          npm ci --prefix desktop
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+          npm run build --prefix desktop
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          python -m pip install --disable-pip-version-check playwright==1.62.0
+          if ($LASTEXITCODE -ne 0) { throw 'Playwright setup failed' }
+          foreach ($test in @('shared_safety_fixture','platform_fixture')) {
+            python "desktop/qa/$test.py"
+            if ($LASTEXITCODE -ne 0) { throw "$test failed" }
+          }
   mac-tun:
     strategy:
       fail-fast: false

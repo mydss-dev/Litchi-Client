@@ -1,5 +1,5 @@
 //! Actual Rust-Xboard commerce contract. All amounts are integer minor units.
-use crate::panel::{Panel, https, limited_body, panel_response};
+use crate::panel::{Panel, classify_panel_auth_error, https, limited_body, panel_response};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -47,7 +47,7 @@ pub enum Checkout {
 }
 fn trade(value: String) -> Result<String, String> {
     if value.trim().is_empty() {
-        Err("后端未返回订单号，请先核对订单".into())
+        Err("请求结果未确认，请先核对订单后再操作".into())
     } else {
         Ok(value)
     }
@@ -134,7 +134,18 @@ impl Panel {
             .json(&body)
             .send()
             .map_err(|_| "请求结果未确认，请先核对订单后再操作")?;
-        panel_response(response)
+        let status = response.status();
+        // A timeout, server error or unreadable/malformed successful response
+        // cannot establish that a mutating request did not commit.
+        panel_response(response).map_err(|error| {
+            if matches!(path, "/user/order/save" | "/user/order/topup")
+                && classify_panel_auth_error(&error).is_none()
+                && (!status.is_client_error() || status.as_u16() == 408 || status.as_u16() == 429
+                    || matches!(error.as_str(), "读取响应失败" | "响应数据过大"))
+            {
+                "请求结果未确认，请先核对订单后再操作".into()
+            } else { error }
+        })
     }
     pub fn coupon(&self, code: &str, plan_id: i64, period: &str) -> Result<Coupon, String> {
         if code.trim().is_empty() || !period_allowed(period) {
