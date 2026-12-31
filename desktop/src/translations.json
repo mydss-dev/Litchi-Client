@@ -1,4 +1,6 @@
 {
+  "通知": ["Notifications", "通知"],
+  "暂无该周期": ["Unavailable for this period", "暫無該週期"],
   "查看订单": ["View orders", "查看訂單"],
   "账户权益未确认，请重试": ["Account eligibility is unconfirmed. Try again.", "帳戶權益未確認，請重試"],
   "正在核对账户权益…": ["Checking account eligibility…", "正在核對帳戶權益…"],

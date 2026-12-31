@@ -1,8 +1,8 @@
 /* Platform presentation only. Android dimensions use original Ardot contract;
  * non-exported screens and larger window layouts use the approved V3 baseline.
  * This is measured adaptation, not complete artboard parity. */
-:root[data-platform=macos],:root[data-platform=android]{--titlebar-height:0px}
-.platform-macos.app-shell{grid-template-rows:minmax(0,1fr)}
+:root[data-platform=android]{--titlebar-height:0px}
+.platform-macos.app-shell{grid-template-rows:var(--titlebar-height) minmax(0,1fr)}
 .platform-macos .settings-appearance{grid-column:1/-1}
 .native-mode-row{display:flex;align-items:center;justify-content:space-between;gap:var(--g12);min-height:var(--control);color:var(--muted)}
 .native-mode-row strong{color:var(--text);font-weight:500}

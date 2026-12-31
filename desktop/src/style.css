@@ -338,3 +338,45 @@ input[role=switch]{appearance:none;position:relative;flex:0 0 42px;width:42px;he
 .notice-lane .text-link{white-space:nowrap;flex:none}
 
 .account-retry{min-height:var(--tool-height);padding:0 var(--s4);font-size:11px;color:var(--warning)}
+
+
+/* Compact titlebar controls: the popup is outside the drag surface, so
+ * clicking, selecting and keyboard navigation do not move the window. */
+.window-titlebar,.mac-preferences-bar{position:relative;z-index:12}
+.mac-preferences-bar{grid-column:1/-1;height:var(--titlebar-height);background:var(--surface);display:flex;align-items:center;padding:0 var(--g16);min-width:0;border-bottom:1px solid var(--line)}
+.quick-prefs{display:flex;align-items:center;flex-shrink:0;min-height:var(--quick-trigger-height);background:var(--field);border:1px solid var(--selected-line);border-radius:var(--control-radius);margin-right:var(--g12)}
+.mac-preferences-bar .quick-prefs{margin-right:0}
+.quick-pref{position:relative}
+.quick-trigger{background:transparent;color:var(--muted);min-height:var(--quick-trigger-height);height:var(--quick-trigger-height);border:0;padding:0 var(--g8);gap:var(--s5);font-size:12px;white-space:nowrap;border-radius:var(--control-radius)}
+.quick-trigger[aria-expanded=true],.quick-trigger:hover{background:var(--selected);color:var(--accent)}
+.quick-divider{width:1px;height:var(--g16);background:var(--selected-line)}
+.quick-menu{position:absolute;top:calc(100% + var(--g8));right:0;width:var(--quick-menu-width);background:var(--surface);border:1px solid var(--line);border-radius:var(--control-radius);box-shadow:var(--shadow);padding:var(--s4);overflow:hidden}
+.quick-menu>button{width:100%;justify-content:flex-start;background:transparent;color:var(--text);min-height:var(--compact);padding:var(--g8) var(--s10);border-radius:var(--chip-radius);font-size:13px}
+.quick-menu>button small{color:var(--muted);font-size:10px;min-width:var(--s20)}
+.quick-menu>button span{flex:1;text-align:left}
+.quick-menu>button[aria-checked=true],.quick-menu>button:hover{color:var(--accent);background:var(--selected)}
+.quick-menu>button[aria-checked=true] small{color:var(--accent)}
+
+/* Web storefront inspired specs: actual catalog data, compact semantic chips. */
+.catalog-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--g12)}
+.catalog-toolbar .catalog-filter{flex:1 1 auto;min-width:0}
+.plan-comparison{display:flex;min-width:0;justify-content:flex-start}
+.plan-comparison .segmented{max-width:100%;width:auto;flex-wrap:wrap}
+.plan-card .plan-details{display:flex;flex-wrap:wrap;align-items:flex-start;align-content:flex-start;gap:var(--g8);padding:var(--g8) 0}
+.plan-card .plan-details>div,.plan-card .plan-details>div:first-child{display:inline-flex;align-items:center;gap:var(--s5);padding:var(--s5) var(--g8);background:var(--field);border:0;border-radius:var(--pill-radius);max-width:100%;flex-wrap:wrap}
+.plan-card .plan-details dt{display:inline-flex;align-items:center;gap:var(--s4);font-size:12px}
+.plan-card .plan-details dd,.plan-card .plan-details>div:first-child dd{margin:0;font-size:12px;font-weight:600;text-align:left}
+
+/* Keep card density reasonable when a plan has only three short specifications. */
+:root:not([data-platform=android]) .plan-card{min-height:var(--plan-card-min);grid-template-rows:auto auto 1fr auto}
+
+.notice-dropdown{position:relative;flex:none}
+.notice-trigger{min-height:var(--tool-height);height:var(--tool-height);background:var(--surface);color:var(--muted);border-color:var(--selected-line);border-radius:var(--control-radius);padding:0 var(--g8);gap:var(--s4);font-size:12px}
+.notice-trigger[aria-expanded=true]{background:var(--selected);color:var(--accent)}
+.notice-dropdown-panel{position:absolute;top:calc(100% + var(--g8));right:0;z-index:15;width:min(var(--notice-dropdown-width),75vw);max-height:var(--notice-dropdown-max);overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:var(--g8)}
+.notice-dropdown-panel>strong{display:block;padding:var(--s6) var(--g8)}
+.notice-dropdown-panel>button{display:grid;width:100%;text-align:left;justify-items:start;justify-content:stretch;background:transparent;color:var(--text);padding:var(--g8);gap:var(--s3);min-height:var(--control)}
+.notice-dropdown-panel>button:hover{background:var(--selected);color:var(--accent)}
+
+.platform-android .notice-trigger{width:auto;min-width:var(--tool-height)}
+@media(max-width:520px){.notice-trigger>svg:last-child{display:none}.notice-dropdown-panel{right:0}}

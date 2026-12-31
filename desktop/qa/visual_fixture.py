@@ -246,7 +246,7 @@ def main():
                         expect(page.locator(".history-row")).to_have_count(1)
                     page.screenshot(path=str(OUT/f"light-detail-{w}-{sub}.png"))
                 page.get_by_role("navigation",name="主导航").get_by_role("button",name="设置",exact=True).click()
-                page.get_by_label("语言",exact=True).select_option("en")
+                page.get_by_role("combobox",name="语言",exact=True).select_option("en")
                 page.wait_for_function("document.documentElement.lang === 'en-US'")
                 page.get_by_role("heading",name="Settings",exact=True).wait_for()
                 geometry(page,f"English settings {w}")
@@ -257,7 +257,7 @@ def main():
                     page.wait_for_timeout(200)
                     geometry(page,f"English {title} {w}")
                 page.get_by_role("button",name="Settings",exact=True).click()
-                page.get_by_label("Language",exact=True).select_option("zh_TW")
+                page.get_by_role("combobox",name="Language",exact=True).select_option("zh_TW")
                 page.wait_for_function("document.documentElement.lang === 'zh-TW'")
                 page.get_by_role("heading",name="設定",exact=True).wait_for()
                 geometry(page,f"Traditional settings {w}")
@@ -373,7 +373,7 @@ def main():
             expect(page.locator(".dock-stats")).to_contain_text("4.3 MB/s")
             assert page.locator(".dock-card").evaluate("(e)=>getComputedStyle(e).backgroundColor")=="rgb(255, 255, 255)"
             assert page.locator(".connect-button").evaluate("(e)=>getComputedStyle(e).backgroundColor")=="rgb(19, 126, 75)"
-            assert page.locator(".app-sidebar button[aria-current=page]").evaluate("(e)=>getComputedStyle(e).backgroundColor")=="rgb(255, 232, 226)"
+            assert page.locator(".app-sidebar button[aria-current=page]").evaluate("(e)=>getComputedStyle(e).backgroundColor")=="rgb(238, 236, 255)"
             rail=page.locator(".app-sidebar").bounding_box()
             settings=page.locator(".app-sidebar .desktop-nav > button:last-child").bounding_box()
             first=page.locator(".app-sidebar .desktop-nav > button").first.bounding_box()
