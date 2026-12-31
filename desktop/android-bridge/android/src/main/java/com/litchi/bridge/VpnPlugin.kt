@@ -1,6 +1,9 @@
 package com.litchi.bridge
 
+import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
+import android.content.pm.PackageManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -31,6 +34,15 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
     private val io = Executors.newSingleThreadExecutor()
     private val vault by lazy { SessionVault(activity.applicationContext) }
     private var permissionPending = false
+
+    private fun maybeRequestNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = activity.getSharedPreferences("litchi_notification_permission", Activity.MODE_PRIVATE)
+        if (prefs.getBoolean("asked", false) || activity.isFinishing || activity.isDestroyed) return
+        prefs.edit().putBoolean("asked", true).apply()
+        activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7302)
+    }
 
     @Command fun prepare(invoke: Invoke) {
         if (permissionPending) { invoke.reject("VPN permission request is in progress"); return }
@@ -90,7 +102,8 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
                 AndroidSingBoxEngine.start(activity.applicationContext, null, config)
                 invoke.resolve(snapshot())
             } catch (_: Exception) {
-                VpnSession.endProbe()
+                try { AndroidSingBoxEngine.stop(); VpnSession.endProbe() }
+                catch (_: Exception) { VpnSession.cleanupFailed("Unable to confirm probe shutdown") }
                 invoke.reject("Unable to start libbox probe")
             }
         }
@@ -107,7 +120,7 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
                 VpnSession.endProbe()
                 invoke.resolve(snapshot())
             } catch (_: Exception) {
-                VpnSession.failed("Unable to confirm probe shutdown")
+                VpnSession.cleanupFailed("Unable to confirm probe shutdown")
                 invoke.reject("Unable to confirm probe shutdown")
             }
         }
@@ -117,6 +130,7 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
         when (VpnSession.status().state) {
             "probing" -> { stopProbe(invoke); return }
             "error" -> { VpnSession.stopped(); invoke.resolve(snapshot()); return }
+            "cleanup_error" -> { invoke.reject("VPN cleanup unconfirmed; restart the app process before retrying"); return }
         }
         if (!VpnSession.stopping()) { invoke.resolve(snapshot()); return }
         try {
@@ -133,6 +147,8 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
         val status = VpnSession.status()
         return JSObject().apply {
             put("state", status.state)
+            put("network_revision", status.networkRevision)
+            put("notifications_enabled", activity.getSystemService(NotificationManager::class.java).areNotificationsEnabled())
             put("error", status.error ?: org.json.JSONObject.NULL)
             put("version", runCatching { Libbox.version() }.getOrNull() ?: org.json.JSONObject.NULL)
         }
@@ -144,8 +160,11 @@ class VpnPlugin(private val activity: Activity) : Plugin(activity) {
             override fun run() {
                 val status = VpnSession.status()
                 when {
-                    status.state == desired -> invoke.resolve(snapshot())
-                    status.state == "error" -> invoke.reject(status.error ?: "VPN error")
+                    status.state == desired -> {
+                        invoke.resolve(snapshot())
+                        if (desired == "running") runCatching { maybeRequestNotifications() }
+                    }
+                    status.state in setOf("error", "cleanup_error") -> invoke.reject(status.error ?: "VPN error")
                     desired == "running" && status.state == "stopped" -> invoke.reject("VPN start cancelled")
                     android.os.SystemClock.elapsedRealtime() >= deadline ->
                         // Never advertise success solely because startService returned.

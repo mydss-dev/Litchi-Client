@@ -34,6 +34,23 @@ class VpnSessionTest {
         VpnSession.begin("vpn")
         assertTrue(runCatching { VpnSession.beginProbe() }.isFailure)
     }
+    @Test fun unconfirmedCleanupNeverAllowsNewCore() {
+        VpnSession.begin("fixture")
+        VpnSession.running()
+        VpnSession.stopping()
+        VpnSession.cleanupFailed("unconfirmed")
+        assertEquals("cleanup_error", VpnSession.status().state)
+        assertTrue(runCatching { VpnSession.begin("next") }.isFailure)
+        assertTrue(runCatching { VpnSession.beginProbe() }.isFailure)
+    }
+    @Test fun networkGenerationIsMonotonicAcrossStateChanges() {
+        val before = VpnSession.status().networkRevision
+        VpnSession.networkChanged()
+        VpnSession.begin("fixture")
+        assertEquals(before + 1, VpnSession.status().networkRevision)
+        VpnSession.stopped()
+        assertEquals(before + 1, VpnSession.status().networkRevision)
+    }
     @Test fun failureDoesNotReportConnected() {
         VpnSession.begin("fixture")
         VpnSession.failed("failed")

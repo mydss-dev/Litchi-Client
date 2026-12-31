@@ -11,6 +11,10 @@ pub struct VpnStatus {
     pub state: String,
     pub error: Option<String>,
     pub version: Option<String>,
+    #[serde(default)]
+    pub network_revision: u64,
+    #[serde(default)]
+    pub notifications_enabled: bool,
 }
 #[cfg(target_os = "android")]
 impl<R: Runtime> AndroidBridge<R> {

@@ -27,12 +27,22 @@ internal class AndroidSingBoxPlatform(private val context: Context) : PlatformIn
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     @Volatile private var monitorListener: InterfaceUpdateListener? = null
     private var monitorRegistered = false
+    @Volatile private var bestNetwork: Network? = null
+    private var lastNetworkKey: String? = null
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = publishDefaultNetwork(physicalNetwork())
+        override fun onAvailable(network: Network) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) bestNetwork = network
+            publishDefaultNetwork(physicalNetwork())
+        }
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
             publishDefaultNetwork(physicalNetwork())
-        override fun onLost(network: Network) = publishDefaultNetwork(physicalNetwork())
+        override fun onLinkPropertiesChanged(network: Network, properties: android.net.LinkProperties) =
+            publishDefaultNetwork(physicalNetwork())
+        override fun onLost(network: Network) {
+            if (bestNetwork == network) bestNetwork = null
+            publishDefaultNetwork(physicalNetwork())
+        }
     }
 
     fun attachVpn(service: LitchiVpnService?, allowCoreOnly: Boolean = false) {
@@ -65,9 +75,12 @@ internal class AndroidSingBoxPlatform(private val context: Context) : PlatformIn
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         monitorListener = listener
         if (!monitorRegistered) {
-            connectivity.registerNetworkCallback(NetworkRequest.Builder()
+            val request = NetworkRequest.Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), networkCallback)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                connectivity.registerBestMatchingNetworkCallback(request, networkCallback, android.os.Handler(android.os.Looper.getMainLooper()))
+            } else connectivity.registerNetworkCallback(request, networkCallback)
             monitorRegistered = true
         }
         publishDefaultNetwork(physicalNetwork())
@@ -126,6 +139,11 @@ internal class AndroidSingBoxPlatform(private val context: Context) : PlatformIn
     override fun sendNotification(notification: Notification) = Unit
 
     private fun physicalNetwork(): Network? {
+        val preferred = bestNetwork ?: connectivity.activeNetwork
+        if (preferred != null && connectivity.getNetworkCapabilities(preferred)?.let {
+                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            } == true) return preferred
         return connectivity.allNetworks.firstOrNull { network ->
             connectivity.getNetworkCapabilities(network)?.let {
                 it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
@@ -140,9 +158,10 @@ internal class AndroidSingBoxPlatform(private val context: Context) : PlatformIn
         }
     }
 
-    private fun publishDefaultNetwork(network: Network?) {
+    @Synchronized private fun publishDefaultNetwork(network: Network?) {
         val listener = monitorListener ?: return
         val selected = network ?: physicalNetwork() ?: run {
+            if (lastNetworkKey != null) { lastNetworkKey = null; VpnSession.networkChanged() }
             listener.updateDefaultInterface("", -1, false, false)
             vpnService?.refreshUnderlyingNetworks(null)
             return
@@ -152,6 +171,8 @@ internal class AndroidSingBoxPlatform(private val context: Context) : PlatformIn
         val index = runCatching { NetworkInterface.getByName(name)?.index ?: -1 }.getOrDefault(-1)
         if (index < 0) return
         val capabilities = connectivity.getNetworkCapabilities(selected)
+        val key = "$selected|$properties|$capabilities"
+        if (key != lastNetworkKey) { lastNetworkKey = key; VpnSession.networkChanged() }
         vpnService?.refreshUnderlyingNetworks(selected)
         listener.updateDefaultInterface(
             name,

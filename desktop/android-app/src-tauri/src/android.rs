@@ -62,6 +62,7 @@ struct Session {
     active: Option<Active>,
     traffic: TrafficMeter,
     revision: u64,
+    network_revision: u64,
     exit: Option<(u64, usize, Option<usize>, ProxyMode, bool, Option<String>, Instant)>,
     invalid: Option<String>,
     issue: Option<String>,
@@ -628,6 +629,7 @@ async fn disconnect(state:State<'_,Shared>)->Result<(),String>{
 async fn status(state:State<'_,Shared>)->Result<Value,String>{
     blocking(state.inner().clone(),|s|{
         let vpn=s.vpn()?;
+        if s.network_revision != vpn.network_revision {s.network_revision=vpn.network_revision;s.revise();}
         if vpn.state=="stopped" || vpn.state=="error" {
             if s.active.take().is_some(){s.revise();s.traffic=TrafficMeter::default();}
             if vpn.state=="stopped" {s.issue=None;}
@@ -661,7 +663,8 @@ async fn status(state:State<'_,Shared>)->Result<Value,String>{
             "preparing_tun":vpn.state=="starting","preparation_cancelled":false,
             "installing_update":false,"exit_revision":s.revision,"protection_confirmed":false,
             "exit_verified":verified,"exit_probe_error":probe_error,"selection":selected,"auto_node":auto,
-            "preferences":s.preferences,"routing_mode":routing,"settings_warning":null,
+            "preferences":s.preferences,"routing_mode":routing,
+            "settings_warning":if running && !vpn.notifications_enabled {Some("系统通知未启用；可在客户端或系统 VPN 设置中断开")}else{None},
             "traffic":if connected{s.traffic.latest()}else{None},"connected_seconds":duration,
             "mode":if connected{Some(NetworkMode::Tun)}else{None},"holding":false,
             "kill_switch":false,"tun_available":true,"tray_available":false,"mixed_port":port,"message":issue
@@ -672,19 +675,19 @@ async fn status(state:State<'_,Shared>)->Result<Value,String>{
 async fn exit_information(state:State<'_,Shared>)->Result<ExitInfo,String>{
     let state=state.inner().clone();
     tauri::async_runtime::spawn_blocking(move||{
-        let (revision,port,selection,auto,mode)={
+        let (revision,network_revision,port,selection,auto,mode)={
             let s=state.lock().map_err(|_|"应用状态损坏")?;
             let a=s.active.as_ref().ok_or("未连接")?;
             if s.vpn()?.state!="running"{return Err("未连接".into());}
             let selection=a.selection("proxy")?;
             let auto=if selection==0 {Some(a.selection("auto")?)}else{None};
-            (s.revision,a.port,selection,auto,a.mode()?)
+            (s.revision,s.vpn()?.network_revision,a.port,selection,auto,a.mode()?)
         };
         let result=exit_info::query(port);
         let mut s=state.lock().map_err(|_|"应用状态损坏")?;
         let a=s.active.as_ref().ok_or("连接已变化，请重新检测")?;
         if s.revision!=revision || a.port!=port || a.selection("proxy")?!=selection ||
-            a.mode()?!=mode || (selection==0 && Some(a.selection("auto")?)!=auto) || s.vpn()?.state!="running" {return Err("连接已变化，请重新检测".into());}
+            a.mode()?!=mode || (selection==0 && Some(a.selection("auto")?)!=auto) || {let vpn=s.vpn()?;vpn.state!="running" || vpn.network_revision!=network_revision} {return Err("连接已变化，请重新检测".into());}
         let verified=result.as_ref().is_ok_and(|v|v.ipv4.is_some()||v.ipv6.is_some());
         let error=if verified{None}else{Some(result.as_ref().err().cloned().unwrap_or("无法验证实际出口".into()))};
         s.exit=Some((revision,selection,auto,mode,verified,error,Instant::now()));result
@@ -784,8 +787,26 @@ pub fn run(){
             preferences.kill_switch=false;preferences.silent_start=false;preferences.auto_update=false;
             app.manage(Arc::new(Mutex::new(Session{app:app.handle().clone(),dir,
                 panel:None,guest_panel:None,nodes:vec![],selection:None,preferences,
-                active:None,traffic:TrafficMeter::default(),revision:0,exit:None,invalid:None,
+                active:None,traffic:TrafficMeter::default(),revision:0,network_revision:0,exit:None,invalid:None,
                 issue:None,probe:None,panel_ops:0})));
+            let shared=app.state::<Shared>().inner().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_secs(60));
+                let panel = match shared.lock() {
+                    Ok(s) if s.active.is_some() => s.panel.clone(),
+                    _ => None,
+                };
+                let Some(panel)=panel else { continue };
+                if let Err(error)=panel.check_session() {
+                    if let Some(reason)=classify_panel_auth_error(&error) {
+                        if let Ok(mut s)=shared.lock() {
+                            if s.panel.as_ref().is_some_and(|current|current.same_session(&panel)) {
+                                s.invalidated(reason.message());
+                            }
+                        }
+                    }
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

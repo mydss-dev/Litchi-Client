@@ -27,6 +27,7 @@ class LitchiVpnService : VpnService() {
     private var startupQueued = false
     private var destroyed = false
     private var cleaned = false
+    private var cleanupInFlight = false
     private var finalError: String? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -71,26 +72,36 @@ class LitchiVpnService : VpnService() {
     internal fun requestStopFromEngine() = main.post { requestStop() }.let { Unit }
 
     private fun requestStop(error: String? = null) {
-        if (ending) return
+        check(Looper.myLooper() == Looper.getMainLooper())
+        if (cleaned || cleanupInFlight || destroyed && worker.isShutdown) return
+        cleanupInFlight = true
         ending = true
         VpnSession.stopping()
         worker.execute {
             var failure = error
+            var coreClosed = false
             try {
                 AndroidSingBoxEngine.stop()
+                coreClosed = true
             } catch (_: Exception) {
                 failure = "VPN shutdown could not be confirmed"
             } finally {
-                try { tunDescriptor?.close() } catch (_: Exception) {
-                    failure = "VPN descriptor shutdown could not be confirmed"
+                if (coreClosed) {
+                    try { tunDescriptor?.close(); tunDescriptor = null; tunEstablished = false }
+                    catch (_: Exception) { failure = "VPN descriptor shutdown could not be confirmed" }
                 }
-                tunDescriptor = null
-                tunEstablished = false
                 main.post {
-                    cleaned = true
-                    finalError = failure
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    if (destroyed) publishStopped() else stopSelf()
+                    cleanupInFlight = false
+                    if (!coreClosed || tunDescriptor != null) {
+                        VpnSession.cleanupFailed(failure ?: "VPN shutdown could not be confirmed")
+                        // Keep live ownership for an explicit stop retry. If the
+                        // OS destroyed this instance, block restart until process cleanup.
+                    } else {
+                        cleaned = true
+                        finalError = failure
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        if (destroyed) publishStopped() else stopSelf()
+                    }
                 }
             }
         }
@@ -103,7 +114,11 @@ class LitchiVpnService : VpnService() {
         finalError?.let(VpnSession::failed) ?: VpnSession.stopped()
     }
 
-    override fun onRevoke() { requestStop(); super.onRevoke() }
+    override fun onRevoke() {
+        // Framework may revoke from a Binder thread. Own teardown on main;
+        // do not call default onRevoke(), which stops the service prematurely.
+        main.post { requestStop() }
+    }
     override fun onDestroy() {
         destroyed = true
         requestStop()
@@ -132,6 +147,7 @@ class LitchiVpnService : VpnService() {
         val dns = options.dnsServerAddress.value
         check(dns.isNotBlank()) { "VPN DNS address is unavailable" }
         builder.addDnsServer(dns)
+        // false inherits meteredness from actual underlying network(s), not unmetered.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
         val cm = getSystemService(ConnectivityManager::class.java)
         val physical = cm.allNetworks.filter {

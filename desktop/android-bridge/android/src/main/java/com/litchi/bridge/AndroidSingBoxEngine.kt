@@ -13,7 +13,8 @@ internal object AndroidSingBoxEngine : CommandServerHandler {
     private var initialized = false
     private var platform: AndroidSingBoxPlatform? = null
     private var server: CommandServer? = null
-    private var service: LitchiVpnService? = null
+    private var serviceClosed = false
+    @Volatile private var service: LitchiVpnService? = null
 
     @Synchronized
     fun start(context: Context, owner: LitchiVpnService?, config: String) {
@@ -39,6 +40,7 @@ internal object AndroidSingBoxEngine : CommandServerHandler {
         try {
             val candidate = CommandServer(this, adapter)
             server = candidate
+            serviceClosed = false
             candidate.start()
             candidate.startOrReloadService(config, OverrideOptions())
         } catch (e: Exception) {
@@ -52,14 +54,20 @@ internal object AndroidSingBoxEngine : CommandServerHandler {
         // Close the core's duplicate first. Service owns and closes its original
         // ParcelFileDescriptor after this function finishes.
         val old = server
-        server = null
-        var issue: Exception? = null
-        try { old?.closeService() } catch (e: Exception) { issue = e }
-        try { old?.close() } catch (e: Exception) { if (issue == null) issue = e }
+        if (old != null) {
+            // A failed close retains the exact owner; retry the unfinished
+            // stage rather than opening a second core.
+            if (!serviceClosed) {
+                old.closeService()
+                serviceClosed = true
+            }
+            old.close()
+            server = null
+        }
         platform?.attachVpn(null)
         platform = null
         service = null
-        issue?.let { throw it }
+        serviceClosed = false
     }
 
     override fun serviceStop() { service?.requestStopFromEngine() }

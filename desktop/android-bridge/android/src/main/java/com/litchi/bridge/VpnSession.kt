@@ -5,8 +5,9 @@ package com.litchi.bridge
  * persistent files, JS events, notifications, or logs carry them.
  */
 internal object VpnSession {
-    data class Snapshot(val state: String, val error: String? = null)
+    data class Snapshot(val state: String, val error: String? = null, val networkRevision: Long = 0)
     @Volatile private var current = Snapshot("stopped")
+    private var networkRevision = 0L
     private var pending: String? = null
     @Synchronized fun begin(config: String) {
         check(current.state in setOf("stopped", "error")) { "VPN is already starting or running" }
@@ -22,7 +23,12 @@ internal object VpnSession {
         current = Snapshot("stopped")
     }
     @Synchronized fun take(): String? = pending.also { pending = null }
-    @Synchronized fun status() = current
+    @Synchronized fun status() = current.copy(networkRevision = networkRevision)
+    @Synchronized fun networkChanged() { networkRevision++ }
+    @Synchronized fun cleanupFailed(message: String) {
+        pending = null
+        current = Snapshot("cleanup_error", message)
+    }
     @Synchronized fun running(): Boolean {
         if (current.state != "starting") return false
         current = Snapshot("running")
