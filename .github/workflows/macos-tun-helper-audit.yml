@@ -2,7 +2,7 @@ name: macOS TUN helper audit
 on:
   push:
     branches: [audit/macos-tun-helper-20261231]
-    paths: ['core/singbox/**', '.github/workflows/macos-tun-helper-audit.yml']
+    paths: ['core/singbox/**', 'tool/macos_tun_lab_client/**', '.github/workflows/macos-tun-helper-audit.yml']
 permissions:
   contents: read
 concurrency:
@@ -34,3 +34,51 @@ jobs:
         run: |
           test "$GITHUB_ACTIONS" = true
           sudo env GITHUB_ACTIONS=true LITCHI_MAC_TUN_LAB=1 "$RUNNER_TEMP/litchi-macos-tun-test" -test.run '^TestMacTunBridgeRoutesActual$' -test.v
+      - name: Build helper and genuine non-root IPC fixture
+        run: |
+          go build -C core/singbox -tags with_clash_api,with_quic,with_utls,with_wireguard -o "$RUNNER_TEMP/litchi-core" .
+          go build -o "$RUNNER_TEMP/litchi-macos-tun-client" ./tool/macos_tun_lab_client/main.go
+      - name: Kernel authenticated installed-process session and crash cleanup
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          root="/Library/Application Support/Litchi Preview.app"
+          sock="/var/run/litchi-preview-tun.sock"
+          test ! -e "$root" && test ! -e "$sock"
+          sudo mkdir -p "$root/Contents/MacOS" "$root/Contents/Resources"
+          sudo install -o root -g wheel -m 0755 "$RUNNER_TEMP/litchi-core" "$root/Contents/Resources/litchi-core"
+          sudo install -o root -g wheel -m 0755 "$RUNNER_TEMP/litchi-macos-tun-client" "$root/Contents/MacOS/litchi-desktop-preview"
+          # Do not weaken filesystem ownership safety. Hosted runner's generic
+          # Application Support parent may be group-writable; use only a
+          # disposable runner and preserve its original mode afterward.
+          support="/Library/Application Support"
+          mode="$(stat -f %Lp "$support")"
+          sudo chmod go-w "$support"
+          cleanup() {
+            if test -n "${helper_pid:-}"; then sudo kill -TERM "$helper_pid" 2>/dev/null || true; fi
+            sleep 1
+            sudo rm -f "$sock"
+            sudo rm -rf "$root"
+            sudo chmod "$mode" "$support"
+          }
+          trap cleanup EXIT
+          sudo "$root/Contents/Resources/litchi-core" tun-service run >"$RUNNER_TEMP/helper.log" 2>&1 &
+          sudo_pid=$!
+          for n in {1..30}; do test -S "$sock" && break; sleep 0.2; done
+          test -S "$sock" || { cat "$RUNNER_TEMP/helper.log"; exit 1; }
+          helper_pid="$(pgrep -f "^$root/Contents/Resources/litchi-core tun-service run$" | tail -1)"
+          # An unrelated executable cannot request a privileged session.
+          python3 - "$sock" <<'PYFIX'
+          import socket,sys,json
+          s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
+          s.connect(sys.argv[1]);s.sendall(b'{"action":"status"}\n')
+          try: data=s.recv(1000)
+          except ConnectionResetError: data=b''
+          assert not data, data
+          PYFIX
+          "$root/Contents/MacOS/litchi-desktop-preview" stop || { cat "$RUNNER_TEMP/helper.log"; exit 1; }
+          "$root/Contents/MacOS/litchi-desktop-preview" abandon || { cat "$RUNNER_TEMP/helper.log"; exit 1; }
+          # EOF cleanup must release both routes before another authenticated session.
+          sleep 2
+          "$root/Contents/MacOS/litchi-desktop-preview" stop || { cat "$RUNNER_TEMP/helper.log"; exit 1; }

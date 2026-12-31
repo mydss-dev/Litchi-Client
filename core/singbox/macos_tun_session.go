@@ -36,6 +36,9 @@ import (
     "net/netip"
     "os"
     "os/exec"
+    "os/signal"
+    "sync"
+    "syscall"
     "path/filepath"
     "strconv"
     "strings"
@@ -254,11 +257,29 @@ func runMacTunHelper() error {
     defer listener.Close()
     listener.SetUnlinkOnClose(true)
     if err=os.Chmod(macTunSocketPath,0666);err!=nil{return err}
+    signals:=make(chan os.Signal,1)
+    signal.Notify(signals,os.Interrupt,syscall.SIGTERM)
+    defer signal.Stop(signals)
+    var active *net.UnixConn
+    var mu sync.Mutex
+    done:=make(chan struct{})
+    defer close(done)
+    go func(){
+        select{
+        case <-signals:
+            _=listener.Close()
+            mu.Lock();if active!=nil{_=active.Close()};mu.Unlock()
+        case <-done:
+        }
+    }()
     for {
         conn,err:=listener.AcceptUnix();if err!=nil{return err}
+        mu.Lock();active=conn;mu.Unlock()
         // One active session at a time, bounded read deadlines and kernel
         // identity before any input. There is no second configuration path.
-        if err=macTunSession(conn,macTunClientPath);err!=nil{
+        err=macTunSession(conn,macTunClientPath)
+        mu.Lock();active=nil;mu.Unlock()
+        if err!=nil{
             fmt.Fprintln(os.Stderr,"macOS TUN session ended:",err)
             if _,remaining:=macTunInterface(false);remaining==nil {return errors.New("TUN teardown not confirmed; refusing another session")}
         }
