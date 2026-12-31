@@ -1,10 +1,13 @@
 name: Windows Owner Preview
 on:
   workflow_dispatch:
+  push:
+    branches: [refactor/tauri]
 permissions:
   contents: read
 jobs:
   device-preview:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[device-preview]')
     # Device test artifact only, no tag, release, upload to CDN or deployment.
     # The owner decides when to install it on their actual machine.
     runs-on: windows-latest

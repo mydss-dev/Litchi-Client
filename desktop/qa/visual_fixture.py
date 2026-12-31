@@ -132,7 +132,7 @@ def main():
                 primary=page.get_by_role("button",name="断开连接",exact=True)
                 assert primary.bounding_box()["y"]+primary.bounding_box()["height"] <= h, "primary action below fold"
                 if (w,h)==(960,680):
-                    for selector,expected in [(".window-titlebar",(0,0,960,44)),(".app-sidebar",(0,44,72,636)),(".connect-button",(369,211,294,62))]:
+                    for selector,expected in [(".window-titlebar",(0,0,960,44)),(".app-sidebar",(0,44,72,636)),(".connect-button",(369,179,294,62))]:
                         box=page.locator(selector).bounding_box()
                         for key,x in zip(("x","y","width","height"),expected):
                             assert abs(box[key]-x)<=15,(selector,key,box[key],x)
@@ -362,7 +362,7 @@ def main():
             expect(page.get_by_text("203.0.113.24",exact=True)).to_be_visible()
             page.get_by_role("button",name="展开连接信息",exact=True).click()
             geometry(page,"approved F expanded")
-            for selector,expected in [(".window-titlebar",(0,0,960,44)),(".home-banner",(156,52,720,38)),(".connect-button",(369,211,294,62)),(".connection-info",(201,332,630,46))]:
+            for selector,expected in [(".window-titlebar",(0,0,960,44)),(".home-banner",(156,52,720,38)),(".connect-button",(369,179,294,62)),(".connection-info",(201,274,630,46))]:
                 box=page.locator(selector).bounding_box()
                 for key,x in zip(("x","y","width","height"),expected):
                     assert abs(box[key]-x)<=15,(selector,key,box[key],x)

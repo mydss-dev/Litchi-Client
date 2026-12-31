@@ -459,3 +459,7 @@ input[role=switch]{appearance:none;position:relative;flex:0 0 42px;width:42px;he
 .account-services .account-exit{border-top:0;margin-top:var(--s4)}
 .account-services .account-exit .service-exit{border:0}
 @container(max-width:530px){:root:not([data-platform=android]) .dock-card{grid-template-columns:minmax(0,1fr)}:root:not([data-platform=android]) .dock-card .dock-stats{grid-column:1;grid-row:2;border-left:0;border-top:1px solid var(--line);padding:var(--g12) 0 0}}
+/* Expanded drawer needs its own vertical budget. Reclaim only decorative map
+ * whitespace; keep actual control height and scroll when alerts exceed it. */
+:root:not([data-platform=android]) .connection-home:has(.connection-dock.expanded) .connection-focus{padding-top:clamp(var(--g12),calc(100dvh - var(--focus-top-base) - var(--s32)),var(--s42));padding-bottom:var(--g12)}
+:root:not([data-platform=android]) .connection-home:has(.connection-dock.expanded) :is(.connection-info,.connection-info-placeholder){margin-top:var(--g16)}
