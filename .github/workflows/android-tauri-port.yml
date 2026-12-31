@@ -34,9 +34,15 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
           rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Cache pinned native libbox AAR
+        id: libbox-cache
+        uses: actions/cache@v4
+        with:
+          path: android/app/libs/libbox.aar
+          key: android-libbox-${{ runner.os }}-ndk28-${{ hashFiles('tool/core_versions.env', 'tool/build_libbox_android.sh') }}
       - name: Build pinned libbox
         run: |
-          bash tool/build_libbox_android.sh
+          if [ "${{ steps.libbox-cache.outputs.cache-hit }}" != "true" ]; then bash tool/build_libbox_android.sh; fi
           test -s android/app/libs/libbox.aar
           mkdir -p desktop/android-bridge/android/libs
           cp android/app/libs/libbox.aar desktop/android-bridge/android/libs/
@@ -91,6 +97,20 @@ jobs:
           done
           adb shell wm size reset
           adb shell settings put system font_scale 1.0
+          # Run native instrumentation only against CI-created isolated emulator
+          # and loopback server. Appops grants consent for this test package.
+          python desktop/android-app/android/tun-fixture.py > "$RUNNER_TEMP/tun-fixture.log" 2>&1 &
+          (cd desktop/android-app/src-tauri/gen/android && ./gradlew :litchi-android-bridge:assembleDebugAndroidTest)
+          test_apk=$(find desktop/android-bridge/android/build/outputs/apk/androidTest -name '*.apk' | head -1)
+          test -s "$test_apk"
+          adb install "$test_apk"
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          test_pkg=$("$aapt" dump badging "$test_apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+          test -n "$test_pkg"
+          adb shell appops set "$test_pkg" ACTIVATE_VPN allow
+          adb shell appops set "$test_pkg" ACTIVATE_PLATFORM_VPN allow || true
+          adb shell am instrument -w -e class com.litchi.bridge.VpnDatapathTest "$test_pkg/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/tun-result.txt"
+          grep -q 'OK (1 test)' "$RUNNER_TEMP/tun-result.txt"
           adb shell am force-stop com.litchi.client.androidpreview
           adb logcat -d -s AndroidRuntime:E > "$RUNNER_TEMP/android-runtime.log"
           if grep -q 'FATAL EXCEPTION' "$RUNNER_TEMP/android-runtime.log"; then cat "$RUNNER_TEMP/android-runtime.log"; exit 1; fi
