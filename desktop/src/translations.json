@@ -1,4 +1,6 @@
 {
+  "工单列表未确认，请刷新核对": ["Ticket list could not be verified. Refresh to check.", "工單列表未確認，請重新整理核對"],
+  "上次操作结果未确认，请核对会话后再发送。": ["The previous reply is unconfirmed. Check the conversation before sending again.", "上次操作結果未確認，請核對會話後再傳送。"],
   "TUN 网络配置正常": [
     "TUN network is configured correctly.",
     "TUN 網路設定正常。"

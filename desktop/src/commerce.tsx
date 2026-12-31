@@ -48,7 +48,7 @@ export function CommercePanel({view,visible,onBusy,onAccountChanged,onEntitlemen
   const [busy,setBusy]=useState(false),[purchase,setPurchase]=useState<Purchase|null>(null);
   const [code,setCode]=useState(""),[applied,setApplied]=useState<{code:string;coupon:Coupon}|null>(null),[recharge,setRecharge]=useState("");
   const [methods,setMethods]=useState<Method[]|null>(null),[methodsError,setMethodsError]=useState(""),[methodsLoading,setMethodsLoading]=useState(false);
-  const [methodId,setMethodId]=useState<number|null>(null),[qr,setQr]=useState<{trade:string;image:string}|null>(null),[cancel,setCancel]=useState(false);
+  const [methodId,setMethodId]=useState<number|null>(null),[qr,setQr]=useState<{trade:string;method:number|null;payable:number;image:string}|null>(null),[cancel,setCancel]=useState(false);
   const action=useRef(false),loadGeneration=useRef(0),lastStatus=useRef(new Map<string,number>()),methodGeneration=useRef(0),detailGeneration=useRef(0),detailReading=useRef(false),openedTrade=useRef<string|null>(null);
   const data=snapshot?.view===view?snapshot:null;
   const [catalogFresh,setCatalogFresh]=useState(false);
@@ -190,14 +190,14 @@ export function CommercePanel({view,visible,onBusy,onAccountChanged,onEntitlemen
           </div></Modal>}
  {chosen&&showOrder&&visible&&view==="orders"&&orderPanel==="payment"&&chosen.status===0&&<Modal variant="payment" title={t("完成支付")} busy={busy} onClose={closeOrder} error={detailError||error} notice={notice}><div className="commerce-column payment-layout">{!catalogFresh&&!loading&&<ToolButton disabled={busy} onClick={()=>{setError("");void load()}}>{t("重试")}</ToolButton>}{detailError&&<ToolButton disabled={busy||detailLoading} onClick={()=>void readDetail(chosen.trade_no,true)}>{t("重试")}</ToolButton>}
  <div className="payment-summary"><div><span className="muted">{t(payable===null?"订单金额":"需支付")}</span><strong>{money(payable??chosen.total_amount,currency)}</strong>{payable!==null&&payable!==chosen.total_amount&&<small>{t("支付手续费")} {money(payable-chosen.total_amount,currency)}</small>}</div><small title={chosen.trade_no}>{chosen.trade_no}</small></div>
- {chosen.total_amount>0&&<><h3>{t("支付方式")}</h3>{methodsError?<p role="alert">{t(methodsError)} <ToolButton disabled={methodsLoading} onClick={()=>void loadMethods()}>{t("重试")}</ToolButton></p>:methodsLoading?<p>{t("加载中…")}</p>:methods?.length?<div className="payment-methods" role="group" aria-label={t("支付方式")}>{methods.map(m=><button key={m.id} className="secondary payment-method" disabled={busy} aria-pressed={methodId===m.id} onClick={()=>setMethodId(m.id)}><span>{m.name}</span>{methodId===m.id&&<Icon name="check" size={16}/>}</button>)}</div>:<p className="muted">{t("暂无可用支付渠道。")}</p>}</>}
+ {chosen.total_amount>0&&<><h3>{t("支付方式")}</h3>{methodsError?<p role="alert">{t(methodsError)} <ToolButton disabled={methodsLoading} onClick={()=>void loadMethods()}>{t("重试")}</ToolButton></p>:methodsLoading?<p>{t("加载中…")}</p>:methods?.length?<div className="payment-methods" role="group" aria-label={t("支付方式")}>{methods.map(m=><button key={m.id} className="secondary payment-method" disabled={busy} aria-pressed={methodId===m.id} onClick={()=>{if(methodId!==m.id){setQr(null);setNotice("");}setMethodId(m.id)}}><span>{m.name}</span>{methodId===m.id&&<Icon name="check" size={16}/>}</button>)}</div>:<p className="muted">{t("暂无可用支付渠道。")}</p>}</>}
  <div className="payment-balance"><span>{t("账户余额")}</span><strong>{money(data.account.balance_cents,currency)}</strong></div>
  {chosen.balance_amount!==null&&chosen.balance_amount>0&&<small className="muted">{t("余额抵扣")} {money(chosen.balance_amount,currency)}</small>}
- {qr?.trade===chosen.trade_no&&<div className="payment-qr"><img src={qr.image} alt={t("付款二维码")}/><p>{t("扫码支付后刷新订单状态。")}</p></div>}
+ {qr?.trade===chosen.trade_no&&qr.method===methodId&&qr.payable===payable&&<div className="payment-qr"><img src={qr.image} alt={t("付款二维码")}/><p>{t("扫码支付后刷新订单状态。")}</p></div>}
                <button disabled={busy||detailLoading||!!detailError||loading||!catalogFresh||payable===null||chosen.total_amount>0&&(methodsLoading||!!methodsError)} onClick={()=>void run(async()=>{
                 if(payable===null)return;
                 try{const result=await invoke<Result>("checkout_order",{tradeNo:chosen.trade_no,method:chosen.total_amount===0?null:methodId,expectedPayable:payable});
-                  if(result.kind==="qr"){const image=await QRCode.toDataURL(result.value,{width:240,margin:3});setQr({trade:chosen.trade_no,image});setNotice(t("付款码已生成，等待支付。"));}
+                  if(result.kind==="qr"){const image=await QRCode.toDataURL(result.value,{width:240,margin:3});setQr({trade:chosen.trade_no,method:methodId,payable,image});setNotice(t("付款码已生成，等待支付。"));}
                   else if(result.kind==="redirect"){setNotice(t("支付页面已在系统浏览器打开，付款后返回查看订单。"));}
                   else{setNotice(t("订单结算请求已确认，正在核对订单状态。"));}
                 }finally{await refreshAfter(chosen.trade_no);}

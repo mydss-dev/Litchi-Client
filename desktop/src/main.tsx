@@ -54,7 +54,7 @@ function App() {
   const [exitSnapshot,setExitSnapshot]=useState<{key:string;info:ExitInfo|null;error:string}|null>(null),[exitRevision,setExitRevision]=useState(0);
   const exitInFlight=useRef<Promise<ExitInfo>|null>(null);
   const [expanded,setExpanded]=useState(true),[pendingOrders,setPendingOrders]=useState<string[]|null>(null),[pendingOrderError,setPendingOrderError]=useState(""),[dismissedOrders,setDismissedOrders]=useState<Set<string>>(()=>new Set());
-  const pendingOrderCount=pendingOrders?.length??null;
+  const pendingOrderCount=pendingOrders?.filter(id=>!dismissedOrders.has(id)).length??null;
   const showPendingOrders=pendingOrders?.some(id=>!dismissedOrders.has(id))??false;
   const [commerceBusy,setCommerceBusy]=useState(false);
   const [supportBusy,setSupportBusy]=useState(false);
