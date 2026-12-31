@@ -40,7 +40,8 @@ internal class AndroidSingBoxPlatform(private val context: Context) : PlatformIn
         vpnService = service
     }
 
-    override fun localDNSTransport(): LocalDNSTransport? = null
+    private val localDns = AndroidLocalDns(::physicalNetwork)
+    override fun localDNSTransport(): LocalDNSTransport = localDns
 
     override fun usePlatformAutoDetectInterfaceControl(): Boolean = !coreOnly
 
