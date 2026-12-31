@@ -43,3 +43,38 @@
 :root[data-platform=android] .ui-modal,:root[data-platform=android] .notice-dialog{width:calc(100% - var(--g16));max-height:calc(100dvh - var(--mobile-safe-top) - var(--mobile-safe-bottom) - var(--g24));transform:none}
 :root[data-platform=android] .ui-modal .modal-body{padding:var(--g12) var(--g16) var(--g16)}
 :root[data-platform=android] .global-toast{inset:calc(var(--mobile-safe-top) + var(--g8)) auto auto 50%}
+
+/* Larger Android windows (tablets, unfolded devices, landscape) keep the
+ * phone navigation and enlarge the content grid rather than stretching one
+ * card across the entire panel. The same page and controls remain mounted. */
+@media (min-width:600px){
+ .platform-android .page-content:not(.home-content){padding-inline:var(--g24)}
+ .platform-android .node-list,.platform-android .account-card-grid,.platform-android .catalog-grid,.platform-android .support-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .platform-android .app-sidebar .desktop-nav{max-width:480px;margin-inline:auto}
+ .platform-android .connection-dock{max-width:720px}
+ .platform-android .connection-info{max-width:480px}
+ .platform-android .dock-card{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .platform-android .dock-stats{grid-column:1/-1;grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media (max-width:359px){
+ .platform-android .node-tools-top{grid-template-columns:minmax(0,1fr)}
+ .platform-android .node-tools-top .search-field{min-width:0}
+ .platform-android .home-banner{flex-wrap:wrap}
+ .platform-android .section-head,.platform-android .page-header{flex-wrap:wrap}
+}
+@media (max-height:479px) and (min-width:600px){
+ .platform-android .auth-layout{min-height:0;justify-content:flex-start}
+ .platform-android .connection-focus{min-height:168px;padding-block:var(--g16)}
+ .platform-android .app-sidebar{padding-block:var(--s4) calc(var(--s4) + var(--mobile-safe-bottom))}
+}
+
+/* Use scalable text on touch surfaces; let long translations wrap instead of
+ * shrinking text or forcing a fixed-height navigation label. */
+.platform-android .app-sidebar .desktop-nav>button{font-size:.79rem}
+.platform-android .auth-brand strong{font-size:2.57rem}
+.platform-android .auth-brand span,.platform-android .node-list .node-row .node-name strong{font-size:1rem}
+.platform-android .node-name small,.platform-android .node-probe-result,.platform-android .node-list .node-row .node-tags .node-tag{font-size:.86rem}
+.platform-android .home-banner>strong,.platform-android .home-banner .text-link,.platform-android .status-chip,.platform-android .delay-badge{font-size:.86rem}
+.platform-android .page-heading h1{font-size:1.72rem}
+.platform-android .node-list .node-row .node-name strong,.platform-android .node-list .node-row .node-name small{white-space:normal;overflow-wrap:anywhere}
+.platform-android .settings-view .setting-row,.platform-android .service-row{min-height:var(--control)}

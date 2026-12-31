@@ -13,8 +13,12 @@ def main():
         with sync_playwright() as p:
             browser=p.chromium.launch(executable_path=browser_path(),headless=True,args=["--no-sandbox"])
             for platform,width,height,ua in [
+                ("android",320,568,"Mozilla/5.0 (Linux; Android 11; Compact) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36"),
                 ("android",360,740,"Mozilla/5.0 (Linux; Android 15; Pixel) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36"),
                 ("android",390,844,"Mozilla/5.0 (Linux; Android 15; Pixel) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36"),
+                ("android",412,915,"Mozilla/5.0 (Linux; Android 15; Pixel) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36"),
+                ("android",740,360,"Mozilla/5.0 (Linux; Android 15; Pixel) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36"),
+                ("android",768,1024,"Mozilla/5.0 (Linux; Android 15; Tablet) AppleWebKit/537.36 Chrome/140 Safari/537.36"),
                 ("macos",960,680,"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 Safari/605.1.15")
             ]:
                 for theme in ["light","dark"]:
@@ -46,6 +50,21 @@ def main():
                         assert not page.evaluate("window.__calls.includes('set_tray_locale')")
                         expect(page.get_by_text("系统代理修复",exact=True)).to_have_count(0)
                     geometry(page,f"{platform} settings")
+                    if platform=="android":
+                        # Emulate increased text scaling without changing
+                        # geometry via browser zoom or suppressing font size.
+                        page.evaluate("document.documentElement.style.fontSize='20px'")
+                        geometry(page,f"{platform} enlarged settings")
+                        nav.get_by_role("button",name="连接",exact=True).click()
+                        geometry(page,f"{platform} enlarged connection")
+                        nav.get_by_role("button",name="节点",exact=True).click()
+                        geometry(page,f"{platform} enlarged nodes")
+                        # Every primary navigation item must stay visible.
+                        for btn in nav.get_by_role("button").all():
+                            expect(btn).to_be_visible()
+                            box=btn.bounding_box()
+                            assert box and box["height"]>=48 and box["x"]>=0 and box["x"]+box["width"]<=width+1, box
+
                     print(f"PASS {platform} {width} {theme}",flush=True)
                     page.close()
             browser.close()
