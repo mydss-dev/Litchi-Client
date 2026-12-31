@@ -1,12 +1,12 @@
-/* Platform presentation only. Android dimensions derive from the checked-in
- * approved mobile V3 specification until the latest Ardot frame export is
- * available. Do not represent this baseline as final Ardot visual parity. */
+/* Platform presentation only. Android dimensions use original Ardot contract;
+ * non-exported screens and larger window layouts use the approved V3 baseline.
+ * This is measured adaptation, not complete artboard parity. */
 :root[data-platform=macos],:root[data-platform=android]{--titlebar-height:0px}
 .platform-macos.app-shell{grid-template-rows:minmax(0,1fr)}
 .platform-macos .settings-appearance{grid-column:1/-1}
 .native-mode-row{display:flex;align-items:center;justify-content:space-between;gap:var(--g12);min-height:var(--control);color:var(--muted)}
 .native-mode-row strong{color:var(--text);font-weight:500}
-:root[data-platform=android]{--page:16px;--radius:22px;--modal-radius:28px;--control-radius:16px;--control:48px;--mobile-dock-radius:29px;--mobile-dock-height:58px;--mobile-dock-gap:6px;--mobile-safe-bottom:env(safe-area-inset-bottom,0px);--mobile-safe-top:env(safe-area-inset-top,0px);--node-probe-width:76px}
+:root[data-platform=android]{--modal-radius:28px;--control-radius:16px;--control:48px;--mobile-dock-gap:6px;--mobile-safe-bottom:env(safe-area-inset-bottom,0px);--mobile-safe-top:env(safe-area-inset-top,0px);--node-probe-width:76px}
 .platform-android.app-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;padding-top:var(--mobile-safe-top)}
 .platform-android.app-shell.signed-out{grid-template-rows:minmax(0,1fr)}
 .platform-android .page-content{grid-row:1;grid-column:1;scrollbar-gutter:auto;padding:var(--g16) var(--page);overflow-y:auto}
@@ -78,3 +78,44 @@
 .platform-android .page-heading h1{font-size:1.72rem}
 .platform-android .node-list .node-row .node-name strong,.platform-android .node-list .node-row .node-name small{white-space:normal;overflow-wrap:anywhere}
 .platform-android .settings-view .setting-row,.platform-android .service-row{min-height:var(--control)}
+
+/* Measured Ardot Android primary pages. Native OS owns status/navigation
+ * insets; never draw fake status bars or fixed 852px device height. */
+.platform-android .page-content{padding:var(--mobile-page-top) var(--page) var(--g16)}
+.platform-android .app-sidebar{padding-inline:var(--mobile-nav-inset)}
+.platform-android .app-sidebar .desktop-nav{min-height:var(--mobile-dock-height);gap:0;padding:var(--mobile-nav-padding);border-radius:var(--mobile-dock-radius);box-shadow:var(--shadow)}
+.platform-android .app-sidebar .desktop-nav>button,.platform-android .app-sidebar .desktop-nav>button:last-child{min-height:var(--mobile-nav-item-height);border-radius:var(--mobile-nav-selected-radius);font-size:var(--mobile-nav-label)}
+.platform-android .page-heading h1{font-size:var(--mobile-title-size);font-weight:800;line-height:1.2}
+.platform-android .connection-home{min-height:0;align-items:stretch;background:var(--bg);padding:var(--mobile-page-top) var(--page) var(--g16);gap:var(--mobile-home-gap)}
+.platform-android .connection-home:before{display:none}
+.platform-android .home-notices{width:100%;gap:var(--mobile-home-gap)}
+.platform-android .home-notices:empty{display:none}
+.platform-android .home-banner{border-radius:var(--mobile-banner-radius);padding:var(--g12) var(--s14);min-height:var(--mobile-announcement-height)}
+.platform-android .home-banner:has(.icon-button):not(.home-announcement):not(.error-banner){background:var(--mobile-payment-bg);border-color:var(--mobile-payment-border);min-height:var(--mobile-payment-height)}
+.platform-android .home-announcement{background:var(--selected);border-color:var(--selected-line)}
+.platform-android .mobile-home-heading{display:grid;gap:var(--s3);min-width:0}
+.platform-android .connection-focus{display:grid;align-content:start;justify-items:stretch;gap:var(--mobile-home-gap);padding:0;min-height:0;flex:none}
+.platform-android .mobile-map-node.node-summary{position:relative;isolation:isolate;display:flex;align-items:flex-end;justify-content:flex-start;min-height:var(--mobile-map-height);width:100%;padding:var(--s20);gap:var(--g8);border-radius:var(--radius);overflow:hidden;background:var(--surface)}
+.platform-android .mobile-map-node:before{content:"";position:absolute;inset:0;background:var(--map-ink);mask:url("./assets/world-dots.svg") center center/100% auto no-repeat;pointer-events:none;z-index:-1}
+.platform-android .mobile-map-node .node-identity{flex:1}
+.platform-android .connection-focus>.status-chip{justify-self:start}
+.platform-android .connection-focus .connect-halo,.platform-android .connection-focus .connect-halo:not(.connected){width:100%;padding:0}
+.platform-android .connect-halo:before,.platform-android .connect-halo:after{display:none}
+.platform-android .connect-halo .connect-button,.platform-android .connect-halo:not(.connected) .connect-button{min-height:var(--mobile-connect-height);height:auto;border-radius:var(--mobile-connect-radius);font-size:var(--mobile-action-label);font-weight:700;line-height:1.25}
+.platform-android .connection-info{margin:0;padding:var(--g12) var(--s14);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
+.platform-android .connection-dock{margin:0;width:100%;padding:0}
+.platform-android .dock-card{background:transparent;border:0;box-shadow:none;padding:0;gap:var(--mobile-home-gap)}
+.platform-android .dock-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--g8)}
+.platform-android .dock-stats>div{background:var(--surface);padding:var(--g12);border-radius:var(--radius);border:1px solid var(--line)}
+.platform-android .node-list{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);gap:0;padding:var(--g8)}
+.platform-android .node-tools-top{min-height:var(--mobile-node-tools-height)}
+.platform-android .account-view{gap:var(--s10)}
+.platform-android .account-card-grid{gap:var(--s10)}
+.platform-android .account-services .service-grid{grid-template-columns:minmax(0,1fr);gap:0}
+.platform-android .account-services .service-row:not(:last-child){border-bottom:1px solid var(--line);border-radius:0}
+.platform-android .wallet-amount{font-size:1.72rem}
+.platform-android .catalog-grid{gap:var(--s9)}
+.platform-android .plan-card{min-height:var(--mobile-plan-height);grid-template-rows:auto auto auto auto;gap:var(--s6);padding:var(--g16)}
+.platform-android .plan-card.current-plan{background:var(--mobile-plan-selected);border-color:var(--selected-line)}
+.platform-android .settings-view{gap:var(--s14)}
+@media(min-width:600px){.platform-android .connection-home{max-width:720px;width:100%;margin-inline:auto}.platform-android .connection-info{max-width:none}.platform-android .dock-card{grid-template-columns:1fr}.platform-android .dock-stats{grid-template-columns:repeat(4,minmax(0,1fr))}}

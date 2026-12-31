@@ -1,0 +1,49 @@
+{
+  "source": "Authorized Android Ardot measured primary artboards; reduced geometry only",
+  "referenceViewport": [
+    393,
+    852
+  ],
+  "pageInset": 20,
+  "nav": {
+    "inset": 13,
+    "itemHeight": 56,
+    "radius": 34,
+    "height": 64,
+    "itemRadius": 26
+  },
+  "home": {
+    "bannerRadius": 18,
+    "mapRadius": 23,
+    "connectRadius": 27,
+    "gap": 13,
+    "mapHeight": 192,
+    "connectHeight": 54,
+    "paymentHeight": 61,
+    "announcementHeight": 52
+  },
+  "nodes": {
+    "listRadius": 23,
+    "filterHeight": 40
+  },
+  "account": {
+    "cardRadius": 23,
+    "gap": 10
+  },
+  "purchase": {
+    "gap": 9,
+    "cardMinHeight": 163,
+    "cardRadius": 23
+  },
+  "settings": {
+    "cardRadius": 23,
+    "gap": 14
+  },
+  "limitations": [
+    "Dark theme and disconnected/login layouts are not present in measured export.",
+    "Native status and navigation bars handled by Android, not rendered as fake UI.",
+    "Map image source not downloadable; existing local world dots retained.",
+    "Actual data and accessibility take priority over fixed example heights.",
+    "No raw board text or assets stored in this fixture."
+  ]
+}

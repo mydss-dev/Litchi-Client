@@ -1,7 +1,7 @@
 name: Android Tauri Preview
 on:
   push:
-    branches: [refactor/android-native-20261231, audit/android-integrated-20261231, audit/android-lifecycle-20261231]
+    branches: [refactor/android-native-20261231, audit/android-integrated-20261231, audit/android-lifecycle-20261231, audit/android-ardot-20261231]
   workflow_dispatch:
 permissions:
   contents: read
