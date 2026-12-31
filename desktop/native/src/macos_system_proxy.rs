@@ -48,3 +48,18 @@ impl SystemProxy {
         else {Err("系统代理已改变或断网保护未确认".into())}
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn malformed_marker_fails_without_touching_network_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = SystemProxy::new(dir.path());
+        std::fs::write(dir.path().join("proxy_snapshot.json"), b"invalid property list").unwrap();
+        assert!(proxy.recover().is_err());
+        assert!(proxy.is_owned(7890).is_err());
+        assert!(dir.path().join("proxy_snapshot.json").is_file());
+        assert!(proxy.hold(7890,7891).is_err());
+    }
+}

@@ -3,6 +3,7 @@
 #import <Security/Security.h>
 #include <stdlib.h>
 #include <stdbool.h>
+#include <unistd.h>
 #include <string.h>
 
 // Only touch the six HTTP(S) proxy fields we own. The service ID (not name)
@@ -110,8 +111,18 @@ static int transact(NSString *path, int operation, unsigned short from, unsigned
     } else {
         // No automatic privilege escalation or command injection. macOS owns
         // any interactive authorization required for network preference writes.
-        OSStatus status = AuthorizationCreate(NULL, kAuthorizationEmptyEnvironment, kAuthorizationFlagDefaults, &auth);
-        if (status == errAuthorizationSuccess) prefs = SCPreferencesCreateWithAuthorization(NULL, CFSTR("Litchi Preview"), NULL, auth);
+        if (geteuid() == 0) {
+            // Only used by the isolated elevated acceptance; normal GUI runs unprivileged.
+            prefs = SCPreferencesCreate(NULL, CFSTR("Litchi Preview"), NULL);
+        } else {
+            AuthorizationItem right = {"system.services.systemconfiguration.network",0,NULL,0};
+            AuthorizationRights rights = {1,&right};
+            OSStatus status = AuthorizationCreate(&rights, kAuthorizationEmptyEnvironment,
+                kAuthorizationFlagInteractionAllowed | kAuthorizationFlagExtendRights | kAuthorizationFlagPreAuthorize,
+                &auth);
+            if (status == errAuthorizationSuccess)
+                prefs = SCPreferencesCreateWithAuthorization(NULL, CFSTR("Litchi Preview"), NULL, auth);
+        }
     }
     if (!prefs) {
         if (auth) AuthorizationFree(auth, kAuthorizationFlagDefaults);
