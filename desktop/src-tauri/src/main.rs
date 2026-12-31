@@ -1432,8 +1432,10 @@ async fn test_node_delays(
 async fn connect(state: State<'_, Shared>) -> Result<(), String> {
     network_action(state.inner().clone(), |s| s.core.is_none() && s.preferences.network_mode == NetworkMode::Tun, move |s| {
         s.settings_ready()?;
-        if s.entitlement_available == Some(false) {
-            return Err("当前订阅不可用，请检查套餐及剩余流量".into());
+        match s.entitlement_available {
+            Some(true) => {},
+            Some(false) => return Err("当前订阅不可用，请检查套餐及剩余流量".into()),
+            None => return Err("账户权益未确认，请重试".into()),
         }
         if s.core.is_some() {
             return Err("请先断开已有连接".into());

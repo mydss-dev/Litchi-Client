@@ -1,4 +1,9 @@
 {
+  "查看订单": ["View orders", "查看訂單"],
+  "账户权益未确认，请重试": ["Account eligibility is unconfirmed. Try again.", "帳戶權益未確認，請重試"],
+  "正在核对账户权益…": ["Checking account eligibility…", "正在核對帳戶權益…"],
+  "上次订单创建结果未确认，请核对订单后再操作。": ["Previous order creation is unconfirmed. Check orders before trying again.", "上次訂單建立結果未確認，請核對訂單後再操作。"],
+  "上次重置未确认，请核对订阅后再操作。": ["Previous reset is unconfirmed. Check the subscription before trying again.", "上次重置未確認，請核對訂閱後再操作。"],
   "工单列表未确认，请刷新核对": ["Ticket list could not be verified. Refresh to check.", "工單列表未確認，請重新整理核對"],
   "上次操作结果未确认，请核对会话后再发送。": ["The previous reply is unconfirmed. Check the conversation before sending again.", "上次操作結果未確認，請核對會話後再傳送。"],
   "TUN 网络配置正常": [
