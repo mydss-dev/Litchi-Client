@@ -53,8 +53,8 @@ jobs:
           set -euo pipefail
           test "$GITHUB_ACTIONS" = true
           root="/Library/Application Support/Litchi Preview.app"
-          sock="/var/run/litchi-preview-tun.sock"
-          test ! -e "$root" && test ! -e "$sock"
+          sock="/Library/Litchi Preview Runtime/tun.sock"
+          test ! -e "/Library/Litchi Preview Runtime" && test ! -e "$root" && test ! -e "$sock"
           sudo mkdir -p "$root/Contents/MacOS" "$root/Contents/Resources"
           sudo install -o root -g wheel -m 0755 "$RUNNER_TEMP/litchi-core" "$root/Contents/Resources/litchi-core"
           sudo install -o root -g wheel -m 0755 "$RUNNER_TEMP/litchi-macos-tun-client" "$root/Contents/MacOS/litchi-desktop-preview"
@@ -67,7 +67,8 @@ jobs:
           cleanup() {
             if test -n "${helper_pid:-}"; then sudo kill -TERM "$helper_pid" 2>/dev/null || true; fi
             sleep 1
-            sudo rm -f "$sock" /private/var/run/litchi-preview-tun.lock
+            sudo rm -f "$sock" "/Library/Litchi Preview Runtime/tun.lock"
+            sudo rmdir "/Library/Litchi Preview Runtime" 2>/dev/null || true
             sudo rm -rf "$root"
             sudo chmod "$mode" "$support"
           }

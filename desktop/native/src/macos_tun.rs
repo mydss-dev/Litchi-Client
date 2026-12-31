@@ -14,7 +14,7 @@ use std::{
 };
 const CORE:&str="/Library/Application Support/Litchi Preview.app/Contents/Resources/litchi-core";
 const APP:&str="/Library/Application Support/Litchi Preview.app/Contents/MacOS/litchi-desktop-preview";
-const SOCKET:&str="/private/var/run/litchi-preview-tun.sock";
+const SOCKET:&str="/Library/Litchi Preview Runtime/tun.sock";
 const UNAVAILABLE:&str="macOS TUN 需要已授权、受信任的原生网络服务";
 #[derive(Serialize)]
 struct Request<'a> {action:&'a str,#[serde(skip_serializing_if="Option::is_none")]main_proxy_port:Option<u16>}

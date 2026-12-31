@@ -46,7 +46,7 @@ func main(){
         c,e:=net.DialTimeout("tcp",fmt.Sprintf("127.0.0.1:%d",port),100*time.Millisecond);if e==nil{c.Close();break}
         if time.Now().After(deadline){panic("main core not ready")};time.Sleep(100*time.Millisecond)
     }
-    c,e:=net.Dial("unix","/var/run/litchi-preview-tun.sock");check(e);defer c.Close()
+    c,e:=net.Dial("unix","/Library/Litchi Preview Runtime/tun.sock");check(e);defer c.Close()
     r:=bufio.NewReader(c)
     if call(c,r,"start",port)!="running"||call(c,r,"status",0)!="running"{panic("authenticated TUN start/status failed")}
     if os.Args[1]=="abandon"{os.Exit(0)}

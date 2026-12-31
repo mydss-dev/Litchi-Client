@@ -54,8 +54,8 @@ const macTunBridgeAddressV6 = "fdfe:dcba:9876::1/126"
 // A privileged helper never reads arbitrary config, runs arbitrary commands,
 // accepts a caller-supplied executable path or opens a TCP control listener.
 const macTunInstallPath = "/Library/Application Support/Litchi Preview.app/Contents"
-const macTunSocketPath = "/private/var/run/litchi-preview-tun.sock"
-const macTunLockPath = "/private/var/run/litchi-preview-tun.lock"
+const macTunSocketPath = "/Library/Litchi Preview Runtime/tun.sock"
+const macTunLockPath = "/Library/Litchi Preview Runtime/tun.lock"
 const macTunMainPath = macTunInstallPath + "/Resources/litchi-core"
 const macTunClientPath = macTunInstallPath + "/MacOS/litchi-desktop-preview"
 
@@ -461,6 +461,16 @@ func runMacTunHelper() error {
 		return errors.New("helper must execute from its fixed root-owned installation")
 	}
 	// Serialize helper instances. Recover only a verified dead root-owned socket.
+	if !macTrustedDirectory("/Library") {
+		return errors.New("unsafe TUN runtime parent")
+	}
+	if err := os.Mkdir(filepath.Dir(macTunSocketPath), 0755); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	// Only this product-owned directory is created. No parent permissions change.
+	if !macTrustedDirectory(filepath.Dir(macTunSocketPath)) {
+		return errors.New("unsafe TUN runtime directory")
+	}
 	lock, err := macTunAcquireLock(macTunLockPath)
 	if err != nil {
 		return err

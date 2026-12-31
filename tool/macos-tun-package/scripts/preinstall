@@ -4,11 +4,11 @@ set -eu
 app="/Library/Application Support/Litchi Preview.app"
 service="system/com.litchi.client.preview.tun"
 plist="/Library/LaunchDaemons/com.litchi.client.preview.tun.plist"
-sock="/private/var/run/litchi-preview-tun.sock"
+sock="/Library/Litchi Preview Runtime/tun.sock"
 # Never install over a prior/foreign app, helper or socket. A complete safe
 # upgrade path is a later, separate acceptance test, not a silent overwrite.
 test "${3:-/}" = / || { echo "This package must install on the running macOS system" >&2; exit 1; }
-test ! -e "$app" && test ! -L "$app" && test ! -e "$plist" && test ! -L "$plist" && test ! -e "$sock" && test ! -L "$sock" || {
+test ! -e "/Library/Litchi Preview Runtime" && test ! -L "/Library/Litchi Preview Runtime" && test ! -e "$app" && test ! -L "$app" && test ! -e "$plist" && test ! -L "$plist" && test ! -e "$sock" && test ! -L "$sock" || {
     echo "Existing Litchi Preview app/service/socket requires explicit removal first." >&2; exit 1;
 }
 if /bin/launchctl print "$service" >/dev/null 2>&1; then

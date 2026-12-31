@@ -3,7 +3,7 @@ set -eu
 app="/Library/Application Support/Litchi Preview.app"
 service="system/com.litchi.client.preview.tun"
 plist="/Library/LaunchDaemons/com.litchi.client.preview.tun.plist"
-sock="/private/var/run/litchi-preview-tun.sock"
+sock="/Library/Litchi Preview Runtime/tun.sock"
 # This script never changes external settings or invokes a generic shell
 # command. Activation is the fixed daemon from the authenticated package.
 # On failure, leave the app visible but report failed setup; no TUN route was

@@ -12,12 +12,12 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tmp="$(mktemp -d)"
 app="/Library/Application Support/Litchi Preview.app"
 plist="/Library/LaunchDaemons/com.litchi.client.preview.tun.plist"
-sock="/private/var/run/litchi-preview-tun.sock"
+sock="/Library/Litchi Preview Runtime/tun.sock"
 support="/Library/Application Support"
 label="system/com.litchi.client.preview.tun"
 # CI changes only the disposable lab parent permission when stock VM generic
 # parent mode is group writable. Production preinstall explicitly refuses it.
-test ! -e "$app" && test ! -e "$plist" && test ! -e "$sock"
+test ! -e "/Library/Litchi Preview Runtime" && test ! -e "$app" && test ! -e "$plist" && test ! -e "$sock"
 if sudo launchctl print "$label" >/dev/null 2>&1; then
     echo "Prior lab daemon still registered" >&2
     exit 1
@@ -33,7 +33,8 @@ cleanup() {
         echo "Disposable lab daemon teardown not confirmed" >&2
         exit 1
     fi
-    sudo rm -f "$sock" "$plist" /private/var/run/litchi-preview-tun.lock
+    sudo rm -f "$sock" "$plist" "/Library/Litchi Preview Runtime/tun.lock"
+    sudo rmdir "/Library/Litchi Preview Runtime" 2>/dev/null || true
     sudo rm -rf "$app"
     sudo pkgutil --forget com.litchi.client.preview.tun.package >/dev/null 2>&1 || true
     sudo chmod "$mode" "$support"
