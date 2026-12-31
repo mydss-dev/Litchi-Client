@@ -1,7 +1,7 @@
 name: macOS Tauri audit
 on:
   push:
-    branches: [refactor/macos-tauri]
+    branches: [refactor/macos-tauri, audit/cross-platform-integration-20261231]
     paths: ['desktop/**', 'core/singbox/**', 'tool/bundle_tauri_macos_core.sh', '.github/workflows/macos-tauri-audit.yml']
   workflow_dispatch:
 permissions:

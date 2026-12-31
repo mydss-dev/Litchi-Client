@@ -1,3 +1,4 @@
+import type {ClientPlatform} from "./platform";
 import {showToast} from "./toast";
 import {t,type LanguagePreference} from "./i18n";
 import {useEffect,useRef,useState} from "react";
@@ -7,7 +8,7 @@ export type ThemeMode="system"|"light"|"dark";
 type Startup={enabled:boolean;silent:boolean};
 export type UpdateCheck={status:"unconfigured"|"disabled"|"current"}|{status:"available";update:{version:string;changelog:string}};
 type About={updates_configured:boolean;app_version:string;core_version:string|null;core_error:string|null};
-type Props={visible:boolean;theme:ThemeMode;language:LanguagePreference;silentStart:boolean;trayAvailable:boolean;mixedPort:number|null;networkMode:"system"|"tun";networkBusy:boolean;dnsMode:"system"|"google"|"cloudflare";killSwitch:boolean;connectionDisabled:boolean;onDnsChange:(mode:"system"|"google"|"cloudflare")=>void;onKillSwitchChange:(enabled:boolean)=>void;autoUpdate:boolean;updateCheck:UpdateCheck|null;updateError:string;checkingUpdate:boolean;installingUpdate:boolean;onCheckUpdate:()=>void;onInstallUpdate:(version:string)=>void;installBlocked:boolean;onChanged:()=>void};
+type Props={onBack:()=>void;platform:ClientPlatform;visible:boolean;theme:ThemeMode;language:LanguagePreference;silentStart:boolean;trayAvailable:boolean;mixedPort:number|null;networkMode:"system"|"tun";networkBusy:boolean;dnsMode:"system"|"google"|"cloudflare";killSwitch:boolean;connectionDisabled:boolean;onDnsChange:(mode:"system"|"google"|"cloudflare")=>void;onKillSwitchChange:(enabled:boolean)=>void;autoUpdate:boolean;updateCheck:UpdateCheck|null;updateError:string;checkingUpdate:boolean;installingUpdate:boolean;onCheckUpdate:()=>void;onInstallUpdate:(version:string)=>void;installBlocked:boolean;onChanged:()=>void};
 export function AvailableUpdate({check,error,busy,disabled,onInstall,inline=false}:{check:Extract<UpdateCheck,{status:"available"}>;error:string;busy:boolean;disabled:boolean;onInstall:(version:string)=>void;inline?:boolean}){
   return <section className={inline?"update-banner update-inline":"card update-banner"} aria-label={t("软件更新")}>
     <div><strong>{t("新版本可用")} · {check.update.version}</strong><p className="muted">{t("安装时将断开连接并退出客户端")}</p>{check.update.changelog&&<p className="update-changelog">{check.update.changelog}</p>}{error&&<p role="alert">{t(error)}</p>}</div>
@@ -35,7 +36,7 @@ export function DesktopSettings(p:Props) {
     try{setAbout(await invoke<About>("about"));}
     catch(e){setAbout(null);setAboutError(String(e));}
   }
-  useEffect(()=>{if(p.visible){void refreshStartup();void refreshAbout();}},[p.visible]);
+  useEffect(()=>{if(p.visible){if(p.platform==="windows")void refreshStartup();void refreshAbout();}},[p.visible,p.platform]);
   async function run(id:string,action:()=>Promise<void>){
     if(pendingRef.current.has(id))return;
     pendingRef.current.add(id);setPending(old=>new Set(old).add(id));
@@ -50,24 +51,24 @@ export function DesktopSettings(p:Props) {
     });
   }
   return <section className="settings-view" hidden={!p.visible}>
-    <PageHeader title={t("设置")}/>
-    <section className="card settings-card settings-system"><h2>{t("系统设置")}</h2>
+    <PageHeader title={t("设置")}>{p.platform==="android"&&<button className="secondary compact" onClick={p.onBack}>{t("返回")}</button>}</PageHeader>
+    {p.platform==="windows"&&<section className="card settings-card settings-system"><h2>{t("系统设置")}</h2>
       <label className="setting-row"><span>{t("开机启动")}</span><input type="checkbox" role="switch" checked={startup?.enabled===true} disabled={!startup||pending.has("startup")} onChange={e=>changeStartup(e.target.checked,silent)}/></label>
       <label className="setting-row"><span>{t("静默启动")}</span><input type="checkbox" role="switch" checked={silent} disabled={!startup||pending.has("startup")||(!p.trayAvailable&&!silent)} onChange={e=>changeStartup(startup?.enabled===true,e.target.checked)}/></label>
       {about?.updates_configured===true&&<label className="setting-row"><span>{t("自动检查更新")}</span><input role="switch" type="checkbox" checked={p.autoUpdate} disabled={pending.has("auto-update")} onChange={e=>{const enabled=e.target.checked;void run("auto-update",async()=>{await invoke("set_auto_update",{enabled});showToast("更新设置已保存","success");});}}/></label>}
       {startupError&&<div className="setting-error"><span role="alert">{t(startupError)}</span><button className="secondary compact" onClick={()=>void refreshStartup()}>{t("重试")}</button></div>}
       {!p.trayAvailable&&<span className="muted">{t("系统托盘不可用，静默启动不会隐藏窗口。")}</span>}
-    </section>
+    </section>}
     <section className="card settings-card settings-appearance"><h2>{t("外观")}</h2>
       <div className="theme-row"><label>{t("主题")}</label><Segmented label={t("主题")} options={[{value:"system",label:t("跟随系统")},{value:"light",label:t("浅色")},{value:"dark",label:t("深色")}]} value={p.theme} disabled={pending.has("theme")} onChange={theme=>void run("theme",async()=>{await invoke("set_theme",{theme});showToast("主题已保存","success");})}/></div><label className="setting-row"><span>{t("语言")}</span><CompactSelect aria-label={t("语言")} value={p.language} disabled={pending.has("language")} onChange={e=>{const language=e.target.value as LanguagePreference;void run("language",async()=>{await invoke("set_language",{language});showToast("语言已保存","success");});}}><option value="system">{t("跟随系统")}</option><option value="zh_CN">简体中文</option><option value="zh_TW">繁體中文</option><option value="en">English</option></CompactSelect></label>
     </section>
     <section className="card settings-card settings-network"><h2>{t("网络")}</h2>
  <label className="setting-row"><span>DNS</span><CompactSelect aria-label="DNS" value={p.dnsMode} disabled={p.connectionDisabled} onChange={e=>p.onDnsChange(e.target.value as Props["dnsMode"])}><option value="system">{t("系统")}</option><option value="google">Google</option><option value="cloudflare">Cloudflare</option></CompactSelect></label>
- <label className="setting-row"><span>{t("断网保护")}</span><input role="switch" type="checkbox" checked={p.killSwitch} disabled={p.connectionDisabled} onChange={e=>p.onKillSwitchChange(e.target.checked)}/></label>
-      <div className="setting-row"><span>{t("连接模式")}</span><span className="muted">{p.networkMode==="tun"?"TUN":t("系统代理")}{p.mixedPort!==null?" · "+p.mixedPort:""}</span></div>
-      </section><div className="settings-side"><section className="card settings-card"><h2>{t("网络修复")}</h2>
+ {p.platform==="windows"&&<label className="setting-row"><span>{t("断网保护")}</span><input role="switch" type="checkbox" checked={p.killSwitch} disabled={p.connectionDisabled} onChange={e=>p.onKillSwitchChange(e.target.checked)}/></label>}
+      <div className="setting-row"><span>{t("连接模式")}</span><span className="muted">{p.platform==="android"?"VPN":p.networkMode==="tun"?"TUN":t("系统代理")}{p.mixedPort!==null?" · "+p.mixedPort:""}</span></div>
+      </section><div className="settings-side">{p.platform!=="android"&&<section className="card settings-card"><h2>{t("网络修复")}</h2>
       <div className="setting-row"><span>{t("系统代理修复")}</span><button className="secondary compact" disabled={p.networkBusy||pending.has("repair")} onClick={()=>void run("repair",async()=>{const text=await invoke<string>("repair_owned_proxy");showToast(text,"success");})}>{pending.has("repair")?t("检查中…"):t("检查并修复")}</button></div>
-    </section>
+    </section>}
     <section className="card settings-card settings-about"><h2>{t("关于")}</h2>
       <dl className="data-grid"><div><dt>{t("应用版本")}</dt><dd>{about?.app_version??"—"}</dd></div><div><dt>{t("核心版本")}</dt><dd>{about?.core_version??"—"}</dd></div></dl>
       {about?.updates_configured===true?<>
