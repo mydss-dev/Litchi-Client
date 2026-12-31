@@ -8,9 +8,9 @@ sock="/private/var/run/litchi-preview-tun.sock"
 # command. Activation is the fixed daemon from the authenticated package.
 # On failure, leave the app visible but report failed setup; no TUN route was
 # requested or installed until a user explicitly chooses Connect.
-test -d "$app" && test ! -L "$app" && test -f "$plist" && test ! -L "$plist" || exit 1
-test -x "$app/Contents/Resources/litchi-core" && test -x "$app/Contents/MacOS/litchi-desktop-preview" || exit 1
-test "$(/usr/bin/stat -f %u "$plist")" = 0 && test "$(/usr/bin/stat -f %Lp "$plist")" = 644 || exit 1
+test -d "$app" && test ! -L "$app" && test -f "$plist" && test ! -L "$plist" || { echo "Expected fixed app or daemon plist missing" >&2; exit 1; }
+test -x "$app/Contents/Resources/litchi-core" && test -x "$app/Contents/MacOS/litchi-desktop-preview" || { echo "Expected installed app executables missing" >&2; exit 1; }
+test "$(/usr/bin/stat -f %u "$plist")" = 0 && test "$(/usr/bin/stat -f %Lp "$plist")" = 644 || { echo "Unexpected launch daemon plist ownership or mode" >&2; exit 1; }
 /usr/bin/plutil -lint "$plist"
 /usr/bin/codesign --verify --strict --deep "$app"
 /bin/launchctl bootstrap system "$plist" || exit 1

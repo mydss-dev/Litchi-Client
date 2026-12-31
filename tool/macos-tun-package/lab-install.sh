@@ -18,10 +18,21 @@ label="system/com.litchi.client.preview.tun"
 # CI changes only the disposable lab parent permission when stock VM generic
 # parent mode is group writable. Production preinstall explicitly refuses it.
 test ! -e "$app" && test ! -e "$plist" && test ! -e "$sock"
+if sudo launchctl print "$label" >/dev/null 2>&1; then
+    echo "Prior lab daemon still registered" >&2
+    exit 1
+fi
 mode="$(stat -f %Lp "$support")"
 cleanup() {
     sudo launchctl bootout "$label" 2>/dev/null || true
-    sleep 1
+    for n in {1..20}; do
+        if ! sudo launchctl print "$label" >/dev/null 2>&1; then break; fi
+        sleep 0.5
+    done
+    if sudo launchctl print "$label" >/dev/null 2>&1; then
+        echo "Disposable lab daemon teardown not confirmed" >&2
+        exit 1
+    fi
     sudo rm -f "$sock" "$plist"
     sudo rm -rf "$app"
     sudo pkgutil --forget com.litchi.client.preview.tun.package >/dev/null 2>&1 || true
@@ -51,7 +62,13 @@ cat > "$stage/Contents/Info.plist" <<'PLIST'
 PLIST
 fi
 LITCHI_MAC_TUN_PACKAGE_LAB=1 "$here/build.sh" "$stage" "$tmp/Litchi.pkg"
-sudo installer -pkg "$tmp/Litchi.pkg" -target /
+if ! sudo installer -verboseR -pkg "$tmp/Litchi.pkg" -target /; then
+    echo "Installer failed; captured package diagnostics (isolated runner)" >&2
+    sudo tail -n 90 /var/log/install.log >&2 || true
+    for item in "$app" "$plist" "$sock"; do /bin/ls -ld "$item" 2>/dev/null || true; done
+    sudo launchctl print "$label" >&2 || true
+    exit 1
+fi
 test -S "$sock"
 test "$(/usr/bin/stat -f %u "$sock")" = 0
 sudo launchctl print "$label" >/dev/null

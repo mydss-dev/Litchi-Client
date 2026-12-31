@@ -22,11 +22,19 @@ plist="$temp/root/Library/LaunchDaemons/com.litchi.client.preview.tun.plist"
 # pkgbuild's recommended ownership maps system locations appropriately; script
 # preflight rejects unsafe existing ancestors. Only Litchi's own tree is hardened.
 find "$stage" \( -type d -o -type f \) -exec chmod go-w {} +
+# This daemon authenticates an exact root-owned path. macOS Installer must
+# never relocate our component by matching the bundle identifier of the
+# source build, a portable copy, or another installed preview.
+components="$temp/components.plist"
+/usr/bin/pkgbuild --analyze --root "$temp/root" "$components"
+/usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$components"
+/usr/libexec/PlistBuddy -c 'Set :0:BundleHasStrictIdentifier true' "$components"
+/usr/libexec/PlistBuddy -c 'Print :0:RootRelativeBundlePath' "$components" | /usr/bin/grep -Fx 'Library/Application Support/Litchi Preview.app'
 if [[ "${LITCHI_MAC_TUN_PACKAGE_LAB:-}" == 1 && "${GITHUB_ACTIONS:-}" == true ]];then
     /usr/bin/codesign --force --sign - "$stage/Contents/Resources/litchi-core"
     /usr/bin/codesign --force --deep --sign - "$stage"
     /usr/bin/codesign --verify --deep --strict "$stage"
-    /usr/bin/pkgbuild --root "$temp/root" --ownership recommended --scripts "$source/scripts" --identifier com.litchi.client.preview.tun.package --version 0.1.0 --install-location / "$out"
+    /usr/bin/pkgbuild --root "$temp/root" --component-plist "$components" --ownership recommended --scripts "$source/scripts" --identifier com.litchi.client.preview.tun.package --version 0.1.0 --install-location / "$out"
 else
     [[ -n "${LITCHI_MAC_APPLICATION_IDENTITY:-}" && -n "${LITCHI_MAC_INSTALLER_IDENTITY:-}" ]] || {
        echo "Existing Developer ID Application and Installer identities are required; no package released." >&2;exit 3;
@@ -34,7 +42,7 @@ else
     /usr/bin/codesign --force --options runtime --timestamp --sign "$LITCHI_MAC_APPLICATION_IDENTITY" "$stage/Contents/Resources/litchi-core"
     /usr/bin/codesign --force --options runtime --timestamp --sign "$LITCHI_MAC_APPLICATION_IDENTITY" "$stage"
     /usr/bin/codesign --verify --deep --strict "$stage"
-    /usr/bin/pkgbuild --root "$temp/root" --ownership recommended --scripts "$source/scripts" --identifier com.litchi.client.preview.tun.package --version 0.1.0 --install-location / --sign "$LITCHI_MAC_INSTALLER_IDENTITY" "$out"
+    /usr/bin/pkgbuild --root "$temp/root" --component-plist "$components" --ownership recommended --scripts "$source/scripts" --identifier com.litchi.client.preview.tun.package --version 0.1.0 --install-location / --sign "$LITCHI_MAC_INSTALLER_IDENTITY" "$out"
     /usr/sbin/pkgutil --check-signature "$out"
     echo "Package signed. Notarization and staple must complete before public release." >&2
 fi
