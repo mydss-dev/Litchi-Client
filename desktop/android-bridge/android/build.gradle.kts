@@ -29,12 +29,6 @@ dependencies {
     implementation(project(":tauri-android"))
     compileOnly(files("libs/libbox.aar"))
 }
-val pinnedLibbox = layout.projectDirectory.file("libs/libbox.aar").asFile
-tasks.named("preBuild") {
-    inputs.file(pinnedLibbox)
-    doFirst {
-        check(pinnedLibbox.isFile) {
-            "Missing pinned libbox AAR. Run tool/build_libbox_android.sh and copy android/app/libs/libbox.aar into desktop/android-bridge/android/libs."
-        }
-    }
+check(layout.projectDirectory.file("libs/libbox.aar").asFile.isFile) {
+    "Missing pinned libbox AAR. Run tool/build_libbox_android.sh and copy android/app/libs/libbox.aar into desktop/android-bridge/android/libs."
 }

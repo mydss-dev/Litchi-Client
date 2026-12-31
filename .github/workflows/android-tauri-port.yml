@@ -36,7 +36,7 @@ jobs:
           rustup target add aarch64-linux-android x86_64-linux-android
       - name: Cache pinned native libbox AAR
         id: libbox-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: android/app/libs/libbox.aar
           key: android-libbox-${{ runner.os }}-ndk28-${{ hashFiles('tool/core_versions.env', 'tool/build_libbox_android.sh') }}
@@ -46,6 +46,12 @@ jobs:
           test -s android/app/libs/libbox.aar
           mkdir -p desktop/android-bridge/android/libs
           cp android/app/libs/libbox.aar desktop/android-bridge/android/libs/
+      - name: Save successfully built libbox AAR
+        if: steps.libbox-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: android/app/libs/libbox.aar
+          key: ${{ steps.libbox-cache.outputs.cache-primary-key }}
       - name: Build renderer
         working-directory: desktop
         run: |
