@@ -25,5 +25,11 @@ libs = app / "libs"
 libs.mkdir(exist_ok=True)
 shutil.copyfile(root.parent / "android-bridge/android/libs/libbox.aar", libs / "libbox.aar")
 gradle = app / "build.gradle.kts"
+source = gradle.read_text()
+# Tauri 2.13.1 template targets API 37 before the public stable SDK
+# repository offers it. Its own Android library uses API 36.
+# Our code uses documented APIs present by 34, pin build/target to 36.
+source = source.replace("compileSdk = 37", "compileSdk = 36").replace("targetSdk = 37", "targetSdk = 36")
+gradle.write_text(source)
 with gradle.open("a") as f:
     f.write('\ndependencies { implementation(files("libs/libbox.aar")) }\n')

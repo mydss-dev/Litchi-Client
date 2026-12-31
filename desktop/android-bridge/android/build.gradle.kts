@@ -6,7 +6,7 @@ plugins {
 }
 android {
     namespace = "com.litchi.bridge"
-    compileSdk = 37
+    compileSdk = 36
     defaultConfig {
         minSdk = 24
         consumerProguardFiles("consumer-rules.pro")
