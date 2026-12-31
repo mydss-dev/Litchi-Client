@@ -532,7 +532,9 @@ impl Session {
             if self.mode == Some(NetworkMode::Tun) {
                 self.dns_tick = (self.dns_tick + 1) % 5;
                 if self.dns_tick == 0 {
-                    if let Ok(dns) = tun::physical_dns() {
+                    match tun::physical_dns() {
+                        Ok(dns) => {
+                        if cfg!(target_os="macos") && self.settings_warning.as_deref()==Some("macOS physical DNS temporarily unavailable") { self.settings_warning=None; }
                         if self.dns != Some(dns) {
                             if self
                                 .reconfigure_dns(self.preferences.dns_mode, Some(&dns.to_string()))
@@ -544,6 +546,12 @@ impl Session {
                                     Some(self.dns_failure("网络变化后的 DNS 更新失败".into()));
                             }
                         }
+                        }
+                        Err(_) if cfg!(target_os="macos") => {
+                            self.invalidate_exit();
+                            self.settings_warning=Some("macOS physical DNS temporarily unavailable".into());
+                        }
+                        Err(_) => {}
                     }
                 }
             }
