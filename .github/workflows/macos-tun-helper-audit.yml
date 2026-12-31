@@ -1,7 +1,7 @@
 name: macOS TUN helper audit
 on:
   push:
-    branches: [audit/macos-tun-helper-20261231, audit/macos-tun-integrated-20261231, audit/macos-lifecycle-20261231, audit/macos-shared-safety-20261231]
+    branches: [audit/macos-tun-helper-20261231, audit/macos-tun-integrated-20261231, audit/macos-lifecycle-20261231, audit/macos-shared-safety-20261231, audit/unified-platforms-20261231]
     paths: ['tool/macos-tun-package/**', 'core/singbox/**', 'desktop/native/**', 'desktop/src-tauri/**', 'tool/macos_tun_lab_client/**', '.github/workflows/macos-tun-helper-audit.yml']
 permissions:
   contents: read
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   renderer-safety:
-    if: github.ref_name == 'audit/macos-shared-safety-20261231'
+    if: github.ref_name == 'audit/macos-shared-safety-20261231' || github.ref_name == 'audit/unified-platforms-20261231'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:

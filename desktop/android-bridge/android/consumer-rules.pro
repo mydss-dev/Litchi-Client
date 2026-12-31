@@ -1,0 +1,3 @@
+-keep class com.litchi.bridge.VpnPlugin { *; }
+-keep class com.litchi.bridge.**Args { *; }
+-keep class io.nekohasekai.libbox.** { *; }
