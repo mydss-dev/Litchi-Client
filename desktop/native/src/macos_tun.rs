@@ -7,7 +7,7 @@ use std::{
     net::Ipv4Addr,
     os::unix::{fs::{FileTypeExt,MetadataExt},net::UnixStream},
     path::{Path,PathBuf},
-    process::Command,
+    process::{Command,Stdio},
     sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}},
     thread::{self,JoinHandle},
     time::{Duration,Instant},
@@ -48,25 +48,52 @@ pub fn available_for_preview(exe:&Path)->bool{
         && trusted_path(exe)&&trusted_path(Path::new(APP))&&trusted_socket()
         && UnixStream::connect(SOCKET).is_ok_and(|socket|server_is_root(&socket))
 }
-pub fn physical_dns()->Result<Ipv4Addr,String>{
-    // Native active SystemConfiguration dynamic store. scutil is read-only,
-    // uses no user-provided commands, and reports concrete physical DNS.
-    let out=Command::new("/usr/sbin/scutil").arg("--dns").output().map_err(|_|"无法读取 macOS DNS")?;
-    if !out.status.success(){return Err("无法读取 macOS DNS".into())}
-    let text=String::from_utf8(out.stdout).map_err(|_|"macOS DNS 格式错误")?;
+fn dynamic_store(key:&str)->Result<String,String>{
+    let mut child=Command::new("/usr/sbin/scutil")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()
+        .map_err(|_|"无法读取 macOS 物理网络配置")?;
+    child.stdin.take().ok_or("无法读取 macOS 物理网络配置")?
+        .write_all(format!("show {key}\n").as_bytes()).map_err(|_|"无法读取 macOS 物理网络配置")?;
+    let out=child.wait_with_output().map_err(|_|"无法读取 macOS 物理网络配置")?;
+    if !out.status.success(){return Err("无法读取 macOS 物理网络配置".into())}
+    String::from_utf8(out.stdout).map_err(|_|"macOS 网络配置格式错误".into())
+}
+fn property<'a>(text:&'a str,key:&str)->Option<&'a str>{
+    text.lines().filter_map(|line|line.trim().split_once(':'))
+        .find_map(|(k,v)|(k.trim()==key).then(||v.trim()))
+}
+fn primary_service(text:&str)->Option<&str>{
+    let interface=property(text,"PrimaryInterface")?;
+    if interface.starts_with("utun")||interface.starts_with("tun")||interface=="lo0" {return None}
+    let id=property(text,"PrimaryService")?;
+    if id.len()!=36||!id.bytes().all(|v|v.is_ascii_hexdigit()||v==b'-'){return None}
+    Some(id)
+}
+fn physical_dns_address(text:&str)->Option<Ipv4Addr>{
+    let mut in_servers=false;
     for line in text.lines(){
         let line=line.trim();
-        if let Some((key,value))=line.split_once(':'){
-            if key.trim().starts_with("nameserver[") {
-                if let Ok(ip)=value.trim().parse::<Ipv4Addr>(){
-                    if !ip.is_loopback()&&!ip.is_unspecified()&&ip.octets()[0]!=0&&ip!=Ipv4Addr::new(172,19,0,1)&&!(ip.octets()[0]==198&&(ip.octets()[1]==18||ip.octets()[1]==19)){
-                        return Ok(ip);
+        if line.starts_with("ServerAddresses : <array>"){in_servers=true;continue}
+        if in_servers&&line=="}"{break}
+        if in_servers {
+            if let Some((key,value))=line.split_once(':'){
+                if key.trim().parse::<usize>().is_ok(){
+                    if let Ok(ip)=value.trim().parse::<Ipv4Addr>(){
+                        if !ip.is_loopback()&&!ip.is_unspecified()&&ip.octets()[0]!=0&&ip!=Ipv4Addr::new(172,19,0,1)&&!(ip.octets()[0]==198&&(ip.octets()[1]==18||ip.octets()[1]==19)){return Some(ip)}
                     }
                 }
             }
         }
     }
-    Err("无法确认 macOS 物理 DNS".into())
+    None
+}
+pub fn physical_dns()->Result<Ipv4Addr,String>{
+    // Resolve the actual active primary physical service, never the first
+    // resolver in scutil --dns (which could be a VPN or split-domain DNS).
+    let global=dynamic_store("State:/Network/Global/IPv4")?;
+    let service=primary_service(&global).ok_or("无法确认 macOS 物理网络主服务")?;
+    let dns=dynamic_store(&format!("State:/Network/Service/{service}/DNS"))?;
+    physical_dns_address(&dns).ok_or("无法确认 macOS 主网络 IPv4 DNS".into())
 }
 struct Connection{reader:BufReader<UnixStream>}
 impl Connection{
@@ -179,6 +206,15 @@ impl Drop for TunManager{fn drop(&mut self){let _=self.stop();}}
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn physical_dns_selects_primary_service_and_dns_array_only(){
+        let id="01020304-0506-0708-090a-0b0c0d0e0f10";
+        assert_eq!(primary_service(&format!("PrimaryInterface : en0\nPrimaryService : {id}")),Some(id));
+        assert_eq!(primary_service(&format!("PrimaryInterface : utun4\nPrimaryService : {id}")),None);
+        assert_eq!(primary_service("PrimaryInterface : en0\nPrimaryService : invalid"),None);
+        assert_eq!(physical_dns_address("Other : 8.8.8.8\nServerAddresses : <array> {\n 0 : 127.0.0.1\n 1 : 192.0.2.53\n}"),Some(Ipv4Addr::new(192,0,2,53)));
+        assert_eq!(physical_dns_address("Other : 8.8.8.8"),None);
+    }
     #[test]
     fn portable_preview_cannot_claim_tun_or_register_service(){
         let dir=tempfile::tempdir().unwrap();
