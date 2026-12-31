@@ -38,6 +38,15 @@ jobs:
         run: |
           go build -C core/singbox -tags with_clash_api,with_quic,with_utls,with_wireguard -o "$RUNNER_TEMP/litchi-core" .
           go build -o "$RUNNER_TEMP/litchi-macos-tun-client" ./tool/macos_tun_lab_client/main.go
+      - name: Compile production Rust manager and regress shared contracts
+        working-directory: desktop/native
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal
+          rustup default 1.101.0
+          cargo test --locked --lib
+          cargo build --locked --example macos_tun_lab --message-format=json > "$RUNNER_TEMP/rust-tun-build.json"
+          binary="$(python3 -c 'import json,sys; print(next(e["executable"] for e in map(json.loads,open(sys.argv[1])) if e.get("reason")=="compiler-artifact" and e.get("executable") and e["target"]["name"]=="macos_tun_lab"))' "$RUNNER_TEMP/rust-tun-build.json")"
+          cp "$binary" "$RUNNER_TEMP/litchi-macos-rust-tun-client"
       - name: Kernel authenticated installed-process session and crash cleanup
         timeout-minutes: 4
         run: |
@@ -83,9 +92,7 @@ jobs:
           sleep 2
           "$root/Contents/MacOS/litchi-desktop-preview" stop || { cat "$RUNNER_TEMP/helper.log"; exit 1; }
 
-      - name: Compile the native Rust TUN manager and regress shared contracts
-        working-directory: desktop/native
-        run: |
-          rustup toolchain install 1.101.0 --profile minimal
-          rustup default 1.101.0
-          cargo test --locked --lib
+          # Actual shared Rust manager and core are now the authenticated app.
+          # Go fixture has already tested arbitrary IPC denial and crash/restart.
+          sudo install -o root -g wheel -m 0755 "$RUNNER_TEMP/litchi-macos-rust-tun-client" "$root/Contents/MacOS/litchi-desktop-preview"
+          "$root/Contents/MacOS/litchi-desktop-preview" || { cat "$RUNNER_TEMP/helper.log"; exit 1; }
