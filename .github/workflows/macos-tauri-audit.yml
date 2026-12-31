@@ -6,6 +6,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: macos-tauri-audit-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   mac:
     strategy:

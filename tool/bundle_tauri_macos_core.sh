@@ -2,6 +2,8 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 out="$root/desktop/src-tauri"
+version="$(sed -n 's/^SING_BOX_VERSION=v\{0,1\}//p' "$root/tool/core_versions.env" | head -n 1)"
+test -n "$version"
 mkdir -p "$out/binaries" "$out/icons"
 case "$(uname -m)" in
   arm64) arch=arm64 ;;
@@ -12,9 +14,9 @@ esac
   cd "$root/core/singbox"
   CGO_ENABLED=1 GOOS=darwin GOARCH="$arch" go build -trimpath \
     -tags with_clash_api,with_quic,with_utls,with_wireguard \
-    -ldflags='-s -w' -o "$out/binaries/litchi-core" .
+    -ldflags="-s -w -X github.com/sagernet/sing-box/constant.Version=$version" -o "$out/binaries/litchi-core" .
 )
-"$out/binaries/litchi-core" version
+test "$("$out/binaries/litchi-core" version)" = "$version"
 source="$root/macos/Runner/Assets.xcassets/AppIcon.appiconset"
 temp="$(mktemp -d)"
 trap 'rm -rf "$temp"' EXIT
