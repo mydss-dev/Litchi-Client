@@ -1,7 +1,7 @@
 name: Shared safety audit (no installer)
 on:
   push:
-    branches: ['audit/shared-safety-20261231', 'audit/unified-platforms-20261231', 'audit/indigo-theme-20261231', 'audit/owner-feedback-20261231']
+    branches: [refactor/tauri]
 permissions:
   contents: read
 jobs:
@@ -24,7 +24,6 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "$test failed" }
           }
   native:
-    if: github.ref_name != 'audit/indigo-theme-20261231' && github.ref_name != 'audit/owner-feedback-20261231'
     runs-on: windows-latest
     timeout-minutes: 25
     steps:

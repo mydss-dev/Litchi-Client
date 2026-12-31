@@ -1,7 +1,6 @@
 name: Windows WFP permission audit
 on:
-  push:
-    branches: ['audit/windows-wfp-permissions']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

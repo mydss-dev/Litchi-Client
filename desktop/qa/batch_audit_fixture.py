@@ -139,7 +139,8 @@ def main():
             page.get_by_role("dialog",name="完成支付").get_by_role("button",name="关闭",exact=True).click()
             page.get_by_role("navigation",name="主导航").get_by_role("button",name="设置",exact=True).click()
             for label,theme in [("深色","dark"),("浅色","light")]:
-                page.get_by_role("button",name=label,exact=True).click()
+                page.locator(".quick-prefs").get_by_role("button",name="主题",exact=True).click()
+                page.get_by_role("menuitemradio",name=label,exact=True).click()
                 page.wait_for_function("document.documentElement.dataset.theme === "+repr(theme))
                 expect(page.get_by_role("navigation",name="主导航")).to_be_visible()
             assert not errors, errors

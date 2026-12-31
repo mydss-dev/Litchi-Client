@@ -1,8 +1,5 @@
 name: Windows Tauri Preview
 on:
-  push:
-    branches: ['refactor/windows-tauri']
-    paths: ['desktop/**', 'core/singbox/**', '.github/workflows/windows-tauri-preview.yml']
   workflow_dispatch:
 
 permissions:

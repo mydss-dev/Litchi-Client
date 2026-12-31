@@ -1,7 +1,7 @@
 name: Windows client real Rust-Xboard contract
 on:
   push:
-    branches: ['refactor/windows-tauri']
+    branches: [refactor/tauri]
     paths: ['desktop/**', '.github/workflows/windows-rust-xboard-contract.yml']
   workflow_dispatch:
 permissions:
