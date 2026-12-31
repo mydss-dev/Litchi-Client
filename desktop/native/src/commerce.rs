@@ -250,6 +250,14 @@ pub fn open_https_url(url: &str) -> Result<(), String> {
     }
     Ok(())
 }
+#[cfg(target_os = "macos")]
+pub fn open_https_url(url: &str) -> Result<(), String> {
+    let address = https(url)?.to_string();
+    let status = std::process::Command::new("/usr/bin/open").arg(address).status()
+        .map_err(|_| "无法打开系统浏览器")?;
+    if !status.success() { return Err("无法打开系统浏览器".into()); }
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;

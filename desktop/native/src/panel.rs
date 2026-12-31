@@ -60,7 +60,7 @@ pub(crate) fn https(raw: &str) -> Result<Url, String> {
 fn client() -> Result<Client, String> {
     Client::builder()
         .redirect(reqwest::redirect::Policy::none())
-        .user_agent(concat!("Litchi/", env!("CARGO_PKG_VERSION"), " (Windows)"))
+        .user_agent(format!("Litchi/{} ({})", env!("CARGO_PKG_VERSION"), if cfg!(target_os="macos") {"macOS"} else if cfg!(target_os="android") {"Android"} else {"Windows"}))
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(15))
         .build()

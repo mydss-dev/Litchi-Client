@@ -266,7 +266,7 @@ impl RunningCore {
         probe_only: bool,
     ) -> Result<Self, String> {
         if !exe.is_absolute() || !exe.is_file() {
-            return Err("缺少受信任的 Windows 核心文件".into());
+            return Err("缺少受信任的本地核心文件".into());
         }
         let client = Client::builder()
             .no_proxy()
@@ -298,11 +298,21 @@ impl RunningCore {
             }
         }
         let config = dir.join(format!("litchi_singbox_{}.json", crate::core::token()));
-        fs::write(
-            &config,
-            serde_json::to_vec(&data).map_err(|_| "配置编码失败")?,
-        )
-        .map_err(|_| "无法写入核心配置")?;
+        let bytes = serde_json::to_vec(&data).map_err(|_| "配置编码失败")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            use std::io::Write;
+            let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600)
+                .open(&config).map_err(|_| "无法创建核心配置")?;
+            if file.write_all(&bytes).is_err() {
+                drop(file);
+                let _ = fs::remove_file(&config);
+                return Err("无法写入核心配置".into());
+            }
+        }
+        #[cfg(not(unix))]
+        fs::write(&config, bytes).map_err(|_| "无法写入核心配置")?;
         let mut cmd = Command::new(exe);
         cmd.arg("run")
             .arg("--config")

@@ -114,3 +114,7 @@ config.json
 /test/_audit/shots/
 # Claude Code 临时工作树
 /.claude/worktrees/
+# Generated macOS Tauri preview binaries and icon derivatives
+/desktop/src-tauri/binaries/
+/desktop/src-tauri/icons/icon.icns
+/desktop/src-tauri/icons/icon.png

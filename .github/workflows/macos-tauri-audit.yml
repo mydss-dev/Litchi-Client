@@ -1,0 +1,71 @@
+name: macOS Tauri audit
+on:
+  push:
+    branches: [refactor/macos-tauri]
+    paths: ['desktop/**', 'core/singbox/**', 'tool/bundle_tauri_macos_core.sh', '.github/workflows/macos-tauri-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.24.7'
+          cache-dependency-path: core/singbox/go.sum
+      - name: Build matching macOS Go executable and artwork
+        run: |
+          bash tool/bundle_tauri_macos_core.sh
+          echo "LITCHI_TEST_CORE=$PWD/desktop/src-tauri/binaries/litchi-core" >> "$GITHUB_ENV"
+      - name: Pin same Rust toolchain as Windows
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal
+          rustup default 1.101.0
+      - name: Native unit tests
+        working-directory: desktop/native
+        run: cargo test --locked --lib
+      - name: Real core local traffic and cleanup
+        working-directory: desktop/native
+        run: cargo test --locked --test real_core connect_traffic_and_disconnect -- --ignored --exact
+      - name: Build renderer
+        working-directory: desktop
+        run: npm ci && npm run build
+      - name: Build actual app, no production endpoints
+        working-directory: desktop
+        run: npm run tauri build -- --ci
+        env:
+          LITCHI_CONFIG_URL: https://localhost:7443/config.json
+          LITCHI_SIGNING_PUBLIC_KEY: ''
+          LITCHI_PREVIOUS_SIGNING_PUBLIC_KEY: ''
+          LITCHI_PREVIEW_UPDATE_URL: ''
+      - name: Check actual bundle resources and executable
+        run: |
+          app="desktop/src-tauri/target/release/bundle/macos/Litchi Preview.app"
+          test -d "$app"
+          test -x "$app/Contents/Resources/litchi-core"
+          test ! -e "$app/Contents/Resources/wintun.dll"
+          test ! -e "$app/Contents/Resources/litchi-core.exe"
+          "$app/Contents/Resources/litchi-core" version
+          /usr/bin/file "$app/Contents/MacOS/"* "$app/Contents/Resources/litchi-core"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist"
+      - name: Desktop native session unit tests
+        working-directory: desktop/src-tauri
+        run: cargo test --locked
+      - name: Actual system proxy lifecycle (isolated runner only)
+        timeout-minutes: 5
+        working-directory: desktop/src-tauri
+        run: |
+          test "$GITHUB_ACTIONS" = true
+          # Use native macOS privilege only in the disposable runner. This tests
+          # actual SystemConfiguration mutations; interactive consent still needs a real Mac.
+          cargo test --locked --no-run --message-format=json > "$RUNNER_TEMP/macos-test-build.json"
+          binary="$(python3 -c 'import json,sys; print(next(e["executable"] for e in map(json.loads,open(sys.argv[1])) if e.get("reason")=="compiler-artifact" and e.get("executable") and e["profile"]["test"] and e["target"]["name"]=="litchi-desktop-preview"))' "$RUNNER_TEMP/macos-test-build.json")"
+          test -x "$binary"
+          sudo env GITHUB_ACTIONS=true LITCHI_TEST_CORE="$LITCHI_TEST_CORE" "$binary" tests::system_connection_failure_holds_until_explicit_disconnect --ignored --exact

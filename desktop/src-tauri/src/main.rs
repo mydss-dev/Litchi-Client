@@ -205,6 +205,7 @@ struct LoginResult {
 }
 #[derive(Serialize)]
 struct Status {
+    platform: &'static str,
     session_invalid: Option<String>,
     connected: bool,
     preparing_tun: bool,
@@ -617,7 +618,7 @@ async fn network_action<T: Send + 'static>(
         s.settings_ready()?;
         if needs_prepare(&s) {
             if !tun::available_for_preview(&s.exe) {
-                return Err("TUN 需要安全安装后才可用".into());
+                return Err(if cfg!(target_os="macos"){ "macOS TUN 尚未完成授权及网络保护验证" } else { "TUN 需要安全安装后才可用" }.into());
             }
             let mut manager = match s.tun.take() {
                 Some(manager) => manager,
@@ -1093,7 +1094,10 @@ async fn copy_telegram_bind(
     state: State<'_, Shared>,
     window: tauri::WebviewWindow,
 ) -> Result<(), String> {
+    #[cfg(windows)]
     let owner = window.hwnd().map_err(|_| "无法取得窗口句柄")?.0 as usize;
+    #[cfg(target_os = "macos")]
+    let owner = { drop(window); 0 };
     let shared = state.inner().clone();
     let (identity, command) = read_panel(shared.clone(), |panel| {
         let command = panel.telegram_bind_command()?;
@@ -1441,8 +1445,10 @@ async fn connect(state: State<'_, Shared>) -> Result<(), String> {
         let id = s.pending_selection.ok_or("请先选择节点")?;
         let mode = s.preferences.network_mode;
         let kill_switch = s.preferences.kill_switch;
+        #[cfg(target_os = "macos")]
+        if kill_switch { return Err("macOS 尚未完成断网保护验证".into()); }
         if mode == NetworkMode::Tun && !tun::available_for_preview(&s.exe) {
-            return Err("TUN 需要安全安装后才可用，请选择系统代理".into());
+            return Err(if cfg!(target_os="macos"){ "macOS TUN 尚未完成授权及网络保护验证" } else { "TUN 需要安全安装后才可用，请选择系统代理" }.into());
         }
         s.proxy.recover()?;
         s.core = Some(RunningCore::start(
@@ -1466,10 +1472,12 @@ async fn switch_network(
     mode: NetworkMode,
     kill_switch: bool,
 ) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if mode == NetworkMode::Tun || kill_switch { return Err("macOS 尚未完成 TUN 和断网保护验证".into()); }
     network_action(state.inner().clone(), move |s| s.core.is_some() && mode == NetworkMode::Tun && s.mode != Some(mode), move |s| {
         s.settings_ready()?;
         if mode == NetworkMode::Tun && !tun::available_for_preview(&s.exe) {
-            return Err("TUN 需要安全安装后才可用".into());
+            return Err(if cfg!(target_os="macos"){ "macOS TUN 尚未完成授权及网络保护验证" } else { "TUN 需要安全安装后才可用" }.into());
         }
         if s.core.is_some() {
             if s.mode.is_none() {
@@ -1599,7 +1607,10 @@ async fn about(state: State<'_, Shared>, app: AppHandle) -> Result<About, String
 }
 fn preview_manifest_url() -> &'static str {
     // Never derive from production's Flutter update.json.
-    option_env!("LITCHI_PREVIEW_UPDATE_URL").unwrap_or("")
+    #[cfg(windows)]
+    { option_env!("LITCHI_PREVIEW_UPDATE_URL").unwrap_or("") }
+    #[cfg(target_os="macos")]
+    { "" }
 }
 fn update_source() -> Result<Option<UpdateSource>, String> {
     UpdateSource::configured(
@@ -1638,12 +1649,15 @@ async fn check_updates(app: AppHandle) -> Result<UpdateCheck, String> {
 }
 #[tauri::command]
 async fn set_auto_update(state: State<'_, Shared>, enabled: bool) -> Result<(), String> {
+    #[cfg(target_os="macos")]
+    if enabled { return Err("macOS 安全更新渠道尚未配置".into()); }
     blocking(state.inner().clone(), move |s| {
         s.preferences.auto_update = enabled;
         s.save_preferences()
     })
     .await
 }
+#[cfg(windows)]
 #[tauri::command]
 async fn install_update(
     state: State<'_, Shared>,
@@ -1714,6 +1728,12 @@ async fn install_update(
     })
     .await
     .map_err(|_| "更新安装任务失败")?
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+async fn install_update(state: State<'_, Shared>, app: AppHandle, expected_version: String) -> Result<(), String> {
+    let _ = (state,app,expected_version);
+    Err("macOS 安全更新渠道尚未配置".into())
 }
 #[tauri::command]
 async fn get_startup() -> Result<StartupState, String> {
@@ -1845,6 +1865,7 @@ async fn status(state: State<'_, Shared>, app: AppHandle) -> Result<Status, Stri
         }
         let verification = s.exit_verification.as_ref();
         Ok(Status {
+            platform: std::env::consts::OS,
             session_invalid: s.session_invalid.clone(),
             connected,
             preparing_tun: s.preparing_tun,
@@ -1978,6 +1999,7 @@ fn install_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 fn main() {
+    #[cfg(windows)]
     if std::env::args_os().nth(1).is_some_and(|arg| arg == "--wfp-service-helper") {
         std::process::exit(if litchi_native::wfp::run_service_helper().is_ok() { 0 } else { 1 });
     }
@@ -1989,7 +2011,15 @@ fn main() {
                 .map_err(|_| "请先退出旧版 Litchi 或检查本地实例端口")?;
             let dir = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&dir)?;
+            #[cfg(target_os = "macos")]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+            }
+            #[cfg(windows)]
             let exe = app.path().resource_dir()?.join("litchi-core.exe");
+            #[cfg(target_os = "macos")]
+            let exe = app.path().resource_dir()?.join("litchi-core");
             let proxy = SystemProxy::new(&dir);
             proxy.recover().map_err(std::io::Error::other)?;
             litchi_native::core::cleanup_stale_configs(&dir).map_err(std::io::Error::other)?;
@@ -1999,6 +2029,14 @@ fn main() {
                     Preferences::default(),
                     Some(format!("{e}；暂用默认网络设置，修改后重新保存")),
                 ),
+            };
+            #[cfg(target_os="macos")]
+            let preferences = {
+                let mut preferences = preferences;
+                preferences.network_mode = NetworkMode::System;
+                preferences.kill_switch = false;
+                preferences.auto_update = false;
+                preferences
             };
             let state = Arc::new(Mutex::new(Session {
                 _lease: lease,
@@ -2219,8 +2257,23 @@ fn main() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("Windows 预览启动失败");
-    application.run(|_, _| {});
+        .expect("Litchi 预览启动失败");
+    application.run(|app, event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+            // Command-Q and native Quit must go through the same ownership
+            // restore as the window close. app.exit(0) from confirmed cleanup
+            // sets an explicit code and may proceed.
+            if code.is_none() {
+                api.prevent_exit();
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.close();
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app,event);
+    });
 }
 
 #[cfg(test)]
@@ -2452,6 +2505,7 @@ mod tests {
         done.store(true, Ordering::SeqCst);
         fixture.join().unwrap();
     }
+    #[cfg(windows)]
     #[test]
     #[ignore = "actual TUN mode transitions; disposable elevated Windows runner only"]
     fn actual_session_switch_system_tun_system() {

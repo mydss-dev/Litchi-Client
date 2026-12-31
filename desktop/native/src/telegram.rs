@@ -130,6 +130,17 @@ pub fn copy_bind_command(owner: usize, command: &str) -> Result<(), String> {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub fn copy_bind_command(_owner:usize, command:&str)->Result<(),String>{
+    use std::io::Write;
+    use std::process::{Command,Stdio};
+    if command.contains('\0') { return Err("无法写入剪贴板".into());}
+    let mut process=Command::new("/usr/bin/pbcopy").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|_|"无法启动剪贴板")?;
+    let result=process.stdin.take().ok_or("无法取得剪贴板输入")?.write_all(command.as_bytes());
+    let status=process.wait().map_err(|_|"剪贴板结果未确认")?;
+    if result.is_err() || !status.success(){return Err("无法复制绑定命令".into())}
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
