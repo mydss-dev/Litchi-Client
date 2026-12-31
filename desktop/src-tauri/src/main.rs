@@ -1473,7 +1473,7 @@ async fn switch_network(
     kill_switch: bool,
 ) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    if mode == NetworkMode::Tun || kill_switch { return Err("macOS 尚未完成 TUN 和断网保护验证".into()); }
+    if kill_switch { return Err("macOS 尚未完成全设备断网保护验证".into()); }
     network_action(state.inner().clone(), move |s| s.core.is_some() && mode == NetworkMode::Tun && s.mode != Some(mode), move |s| {
         s.settings_ready()?;
         if mode == NetworkMode::Tun && !tun::available_for_preview(&s.exe) {
@@ -2033,7 +2033,10 @@ fn main() {
             #[cfg(target_os="macos")]
             let preferences = {
                 let mut preferences = preferences;
-                preferences.network_mode = NetworkMode::System;
+                if !tun::available_for_preview(&exe) {
+                    // Existing unprivileged preview remains system-only.
+                    preferences.network_mode = NetworkMode::System;
+                }
                 preferences.kill_switch = false;
                 preferences.auto_update = false;
                 preferences
