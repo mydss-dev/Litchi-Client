@@ -58,7 +58,9 @@ mod tests {
         let proxy = SystemProxy::new(dir.path());
         std::fs::write(dir.path().join("proxy_snapshot.json"), b"invalid property list").unwrap();
         assert!(proxy.recover().is_err());
-        assert!(proxy.is_owned(7890).is_err());
+        // is_owned deliberately observes actual OS settings independently;
+        // confirmed live-proxy ownership with a damaged marker is covered by
+        // the original cross-platform actual session lifecycle regression.
         assert!(dir.path().join("proxy_snapshot.json").is_file());
         assert!(proxy.hold(7890,7891).is_err());
     }

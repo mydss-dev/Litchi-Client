@@ -97,7 +97,10 @@ static BOOL stage(id protocol, NSDictionary *config) {
 // Result: -1 = error, 0 = confirmed not owned, 1 = success/confirmed owned.
 // SCPreferences lock covers read, staging and commit as a single transaction.
 static int transact(NSString *path, int operation, unsigned short from, unsigned short to, NSString **error) {
-    NSDictionary *snapshot = load(path,error);
+    // Ownership health observes current OS fields, independently of whether a
+    // recovery marker is readable. A corrupted marker must prevent restore or
+    // repointing, but must not misreport an unchanged active blocked listener.
+    NSDictionary *snapshot = operation == 0 ? nil : load(path,error);
     if (*error) return -1;
     if (operation == 2 && !snapshot) return 1;
     if ((operation == 1 && snapshot) || (operation == 3 && (!snapshot || [snapshot[@"owner"] unsignedShortValue] != from || snapshot[@"pending"]))) {
@@ -141,9 +144,7 @@ static int transact(NSString *path, int operation, unsigned short from, unsigned
                 *error = failure(@"没有可确认的 macOS 网络服务"); return -1;
             }
             if (operation == 0 || operation == 3) {
-                if (!snapshot || ![[NSSet setWithArray:services.allKeys] isEqualToSet:[NSSet setWithArray:[snapshot[@"services"] allKeys]]]) return 0;
-                if ([snapshot[@"owner"] unsignedShortValue] != from &&
-                    (!snapshot[@"pending"] || [snapshot[@"pending"] unsignedShortValue] != from)) return 0;
+                if (operation == 3 && ![[NSSet setWithArray:services.allKeys] isEqualToSet:[NSSet setWithArray:[snapshot[@"services"] allKeys]]]) return 0;
                 for (id protocol in services.allValues) {
                     NSDictionary *current = configuration(protocol);
                     if (!current || conflict(current)) return 0;

@@ -60,7 +60,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist"
       - name: Desktop native session unit tests
         working-directory: desktop/src-tauri
-        run: cargo test --locked
+        run: cargo test --release --locked
       - name: Actual system proxy lifecycle (isolated runner only)
         timeout-minutes: 5
         working-directory: desktop/src-tauri
@@ -68,7 +68,7 @@ jobs:
           test "$GITHUB_ACTIONS" = true
           # Use native macOS privilege only in the disposable runner. This tests
           # actual SystemConfiguration mutations; interactive consent still needs a real Mac.
-          cargo test --locked --no-run --message-format=json > "$RUNNER_TEMP/macos-test-build.json"
+          cargo test --release --locked --no-run --message-format=json > "$RUNNER_TEMP/macos-test-build.json"
           binary="$(python3 -c 'import json,sys; print(next(e["executable"] for e in map(json.loads,open(sys.argv[1])) if e.get("reason")=="compiler-artifact" and e.get("executable") and e["profile"]["test"] and e["target"]["name"]=="litchi-desktop-preview"))' "$RUNNER_TEMP/macos-test-build.json")"
           test -x "$binary"
           sudo env GITHUB_ACTIONS=true LITCHI_TEST_CORE="$LITCHI_TEST_CORE" "$binary" tests::system_connection_failure_holds_until_explicit_disconnect --ignored --exact
