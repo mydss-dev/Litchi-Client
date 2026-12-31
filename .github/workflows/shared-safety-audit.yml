@@ -1,7 +1,7 @@
 name: Shared safety audit (no installer)
 on:
   push:
-    branches: ['audit/shared-safety-20261231', 'audit/unified-platforms-20261231', 'audit/indigo-theme-20261231']
+    branches: ['audit/shared-safety-20261231', 'audit/unified-platforms-20261231', 'audit/indigo-theme-20261231', 'audit/owner-feedback-20261231']
 permissions:
   contents: read
 jobs:
@@ -19,12 +19,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
           python -m pip install --disable-pip-version-check playwright==1.62.0
           if ($LASTEXITCODE -ne 0) { throw 'Playwright setup failed' }
-          foreach ($test in @('shared_safety_fixture','batch_audit_fixture','batch2_fixture','exit_lifecycle_fixture','security_support_lifecycle_fixture','visual_fixture','platform_fixture','android_ardot_fixture','indigo_theme_fixture')) {
+          foreach ($test in @('shared_safety_fixture','batch_audit_fixture','batch2_fixture','exit_lifecycle_fixture','security_support_lifecycle_fixture','visual_fixture','platform_fixture','android_ardot_fixture','indigo_theme_fixture','owner_feedback_fixture')) {
             python "desktop/qa/$test.py"
             if ($LASTEXITCODE -ne 0) { throw "$test failed" }
           }
   native:
-    if: github.ref_name != 'audit/indigo-theme-20261231'
+    if: github.ref_name != 'audit/indigo-theme-20261231' && github.ref_name != 'audit/owner-feedback-20261231'
     runs-on: windows-latest
     timeout-minutes: 25
     steps:

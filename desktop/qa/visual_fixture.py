@@ -111,7 +111,7 @@ def main():
     try:
         with sync_playwright() as p:
             browser=p.chromium.launch(executable_path=executable,headless=True)
-            for w,h in [(960,680),(900,700),(1120,840),(720,560)]:
+            for w,h in [(960,680),(900,700),(1120,840),(880,640),(720,560)]:
                 page=browser.new_page(viewport={"width":w,"height":h},color_scheme="light",locale="zh-CN")
                 errors=[]
                 page.on("pageerror",lambda e:errors.append(str(e)))
@@ -186,7 +186,9 @@ def main():
                 page.get_by_text("核心版本",exact=True).wait_for()
                 geometry(page,f"settings {w}")
                 page.screenshot(path=str(OUT/f"settings-light-{w}.png"))
-                theme=page.get_by_role("button",name="深色",exact=True)
+                trigger=page.locator(".quick-prefs").get_by_role("button",name="主题",exact=True)
+                trigger.click()
+                theme=page.get_by_role("menuitemradio",name="深色",exact=True)
                 theme.focus()
                 assert theme.evaluate("(el) => document.activeElement === el"), "keyboard focus missing"
                 theme.click()
@@ -219,11 +221,12 @@ def main():
                 page.get_by_role("button",name="新建工单",exact=True).click()
                 expect(page.get_by_role("dialog",name="新建工单")).to_be_visible()
                 page.get_by_role("dialog",name="新建工单").get_by_role("button",name="关闭",exact=True).click()
-                page.get_by_role("button",name="公告",exact=True).click()
-                geometry(page,f"notices {w}")
+                expect(page.get_by_role("button",name="公告",exact=True)).to_have_count(0)
+                geometry(page,f"tickets {w}")
                 expect(page.get_by_role("button",name="使用帮助",exact=True)).to_have_count(0)
                 page.get_by_role("button",name="设置",exact=True).click()
-                page.get_by_role("button",name="浅色",exact=True).click()
+                page.locator(".quick-prefs").get_by_role("button",name="主题",exact=True).click()
+                page.get_by_role("menuitemradio",name="浅色",exact=True).click()
                 page.wait_for_function("document.documentElement.dataset.theme === 'light'")
                 for sub in ["订单记录","邀请好友","Telegram 通知","流量明细","工单支持"]:
                     page.get_by_role("navigation",name="主导航").get_by_role("button",name="账户",exact=True).click()
@@ -246,7 +249,8 @@ def main():
                         expect(page.locator(".history-row")).to_have_count(1)
                     page.screenshot(path=str(OUT/f"light-detail-{w}-{sub}.png"))
                 page.get_by_role("navigation",name="主导航").get_by_role("button",name="设置",exact=True).click()
-                page.get_by_role("combobox",name="语言",exact=True).select_option("en")
+                page.locator(".quick-prefs").get_by_role("button",name="语言",exact=True).click()
+                page.get_by_role("menuitemradio",name="EN English",exact=True).click()
                 page.wait_for_function("document.documentElement.lang === 'en-US'")
                 page.get_by_role("heading",name="Settings",exact=True).wait_for()
                 geometry(page,f"English settings {w}")

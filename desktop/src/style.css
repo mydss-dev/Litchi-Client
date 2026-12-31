@@ -361,7 +361,7 @@ input[role=switch]{appearance:none;position:relative;flex:0 0 42px;width:42px;he
 .catalog-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--g12)}
 .catalog-toolbar .catalog-filter{flex:1 1 auto;min-width:0}
 .plan-comparison{display:flex;min-width:0;justify-content:flex-start}
-.plan-comparison .segmented{max-width:100%;width:auto;flex-wrap:wrap}
+.plan-comparison .segmented{max-width:100%;width:max-content;flex-wrap:nowrap;overflow-x:auto}
 .plan-card .plan-details{display:flex;flex-wrap:wrap;align-items:flex-start;align-content:flex-start;gap:var(--g8);padding:var(--g8) 0}
 .plan-card .plan-details>div,.plan-card .plan-details>div:first-child{display:inline-flex;align-items:center;gap:var(--s5);padding:var(--s5) var(--g8);background:var(--field);border:0;border-radius:var(--pill-radius);max-width:100%;flex-wrap:wrap}
 .plan-card .plan-details dt{display:inline-flex;align-items:center;gap:var(--s4);font-size:12px}
@@ -370,13 +370,62 @@ input[role=switch]{appearance:none;position:relative;flex:0 0 42px;width:42px;he
 /* Keep card density reasonable when a plan has only three short specifications. */
 :root:not([data-platform=android]) .plan-card{min-height:var(--plan-card-min);grid-template-rows:auto auto 1fr auto}
 
-.notice-dropdown{position:relative;flex:none}
-.notice-trigger{min-height:var(--tool-height);height:var(--tool-height);background:var(--surface);color:var(--muted);border-color:var(--selected-line);border-radius:var(--control-radius);padding:0 var(--g8);gap:var(--s4);font-size:12px}
-.notice-trigger[aria-expanded=true]{background:var(--selected);color:var(--accent)}
-.notice-dropdown-panel{position:absolute;top:calc(100% + var(--g8));right:0;z-index:15;width:min(var(--notice-dropdown-width),75vw);max-height:var(--notice-dropdown-max);overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:var(--g8)}
-.notice-dropdown-panel>strong{display:block;padding:var(--s6) var(--g8)}
-.notice-dropdown-panel>button{display:grid;width:100%;text-align:left;justify-items:start;justify-content:stretch;background:transparent;color:var(--text);padding:var(--g8);gap:var(--s3);min-height:var(--control)}
-.notice-dropdown-panel>button:hover{background:var(--selected);color:var(--accent)}
 
-.platform-android .notice-trigger{width:auto;min-width:var(--tool-height)}
-@media(max-width:520px){.notice-trigger>svg:last-child{display:none}.notice-dropdown-panel{right:0}}
+/* The same compact lane owns the current announcement and paging. One
+ * clickable headline replaces competing "details" and "notifications" UI. */
+.notice-lane .notice-headline{flex:1;min-width:0;justify-content:space-between;gap:var(--g8);background:transparent;color:var(--text);padding:0;min-height:var(--tool-height);border-radius:var(--chip-radius);text-align:left;font-size:13px}
+.notice-headline span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+.notice-headline svg{color:var(--muted);flex:none}
+.notice-pager{padding-left:var(--g8);border-left:1px solid var(--line)}
+.ui-modal.modal-notice{width:min(var(--modal-standard-width),calc(100% - 48px))}
+.ui-modal.modal-notice .modal-heading h2{font-size:16px;color:var(--muted)}
+.ui-modal.modal-notice .modal-body{gap:var(--g16)}
+.notice-meta{display:grid;gap:var(--s4)}
+.modal-notice .notice-meta h3{font-size:20px;line-height:1.4;overflow-wrap:anywhere}
+.modal-notice .rich-content{border-top:1px solid var(--line);padding-top:var(--g16);line-height:1.65}
+.notice-footer{display:flex;justify-content:flex-end;gap:var(--g8);flex-wrap:wrap;padding-top:var(--g12);border-top:1px solid var(--line)}
+.restore-screen{min-height:100%;display:grid;align-content:center;justify-items:center;gap:var(--g12);padding:var(--g24);text-align:center}
+.restore-screen .restore-mark{display:grid;place-items:center;width:calc(2 * var(--icon));height:calc(2 * var(--icon));background:var(--selected);color:var(--accent);border:1px solid var(--selected-line);border-radius:var(--modal-radius)}
+.restore-screen>strong{font-size:28px;font-weight:600;letter-spacing:-.6px}
+.restore-screen>span{color:var(--muted);font-size:13px}
+
+/* Actual plan catalog: horizontal price periods, vertically aligned cards,
+ * structured backend benefits, and no duplicate recurring category chips. */
+.catalog-toolbar{display:flex;justify-content:space-between;align-items:center}
+.catalog-toolbar .catalog-filter{flex:1 1 280px}
+.catalog-toolbar .catalog-filter .segmented,.plan-comparison .segmented{min-height:var(--control);align-items:stretch}
+.catalog-toolbar .segmented button{white-space:nowrap;flex:1 0 auto;min-width:0}
+.plan-comparison{flex:0 1 auto;max-width:100%;margin-left:auto}
+.plan-comparison .segmented button{padding-inline:var(--g12)}
+.plan-card .plan-heading{display:flex;flex-direction:column;align-items:flex-start;gap:var(--g8);min-height:var(--s42)}
+.plan-card .plan-heading h2{font-size:18px;line-height:1.35}
+.plan-card .plan-head-badges{min-height:var(--s20)}
+.plan-card .plan-head-badges:empty{visibility:hidden}
+.plan-card .plan-head-badges .status-chip{min-height:var(--s20);padding:var(--s2) var(--g8)}
+:root:not([data-platform=android]) .plan-card{grid-template-rows:auto auto auto 1fr auto;gap:var(--g12)}
+.plan-card .plan-details{border-block:1px solid var(--line)}
+.plan-feature-copy{color:var(--muted);font-size:13px;line-height:1.6;min-width:0}
+.plan-feature-copy .rich-content{white-space:normal;display:flow-root}
+.plan-feature-copy .rich-content :is(ul,ol){padding-left:var(--g16);margin:0;display:grid;gap:var(--s6)}
+.plan-feature-copy .rich-content p+p{margin-top:var(--s6)}
+.plan-feature-copy .rich-content p{overflow-wrap:anywhere}
+.plan-card>button.secondary:last-child{background:var(--surface);color:var(--text);border-color:var(--line)}
+@container(max-width:680px){.plan-comparison{margin-left:0;flex:1 1 100%}.plan-comparison .segmented{max-width:100%}}
+
+/* Desktop preferences are in the custom title bar; Android keeps its
+ * settings entry. Settings cards no longer stretch to match unrelated cards. */
+:root:not([data-platform=android]) .settings-view{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+:root:not([data-platform=android]) .settings-view :is(.settings-network,.settings-system,.settings-side){grid-column:auto;align-self:start}
+:root:not([data-platform=android]) .settings-side{grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+@container(max-width:530px){:root:not([data-platform=android]) .settings-view,:root:not([data-platform=android]) .settings-side{grid-template-columns:minmax(0,1fr)}}
+.node-tools-top{display:flex}
+.node-tools-top .search-field{flex:1}
+.notice-back{justify-self:start}
+
+:root:not([data-platform=android]) .settings-view .settings-side{grid-column:1/-1}
+.plan-feature-list{list-style:none;display:grid;gap:var(--s6);padding:0;margin:0}
+.plan-feature-list li{display:flex;align-items:flex-start;gap:var(--g8)}
+.plan-feature-list svg{flex:none;color:var(--accent);margin-top:var(--s3)}
+:root:not([data-platform=android]) .settings-view .settings-network{min-height:0}
+@container(min-width:710px){:root:not([data-platform=android]) .catalog-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container(min-width:710px) and (max-width:750px){:root:not([data-platform=android]) .plan-card{padding:var(--g12)}}

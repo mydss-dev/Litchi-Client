@@ -11,10 +11,10 @@ type Notice={id:number;title:string;content:string;img_url:string|null;created_a
 type NoticePage={data:Notice[];total:number};
 const ticketPath=(s:string)=>/^\/uploads\/ticket\/[a-f0-9]{32}\.(?:png|jpe?g|gif|webp)$/i.test(s);
 function safeHttps(raw:string){try{const u=new URL(raw);return u.protocol==="https:"&&!u.username&&!u.password?u.href:null;}catch{return null;}}
-function ExternalLink({url,children}:{url:string;children:ReactNode}){
+function ExternalLink({url,children,className="text-link"}:{url:string;children:ReactNode;className?:string}){
   const valid=safeHttps(url),[error,setError]=useState("");
   if(!valid)return <span>{children}</span>;
-  return <><button className="text-link" type="button" onClick={()=>{setError("");void invoke("open_support_link",{url:valid}).catch(e=>setError(String(e)));}}>{children}</button>{error&&<span role="alert" className="inline-error">{t(error)}</span>}</>;
+  return <><button className={className} type="button" onClick={()=>{setError("");void invoke("open_support_link",{url:valid}).catch(e=>setError(String(e)));}}>{children}</button>{error&&<span role="alert" className="inline-error">{t(error)}</span>}</>;
 }
 const allowedTags=new Set(["p","div","span","ul","ol","li","strong","b","em","i","u","br","h1","h2","h3","h4","blockquote","hr","pre","code","a","img","table","thead","tbody","tr","td","th"]);
 const omittedTags=new Set(["script","style","iframe","object","embed","svg","math","form","input","button","textarea","video","audio","link","meta","base"]);
@@ -35,7 +35,7 @@ function htmlNode(node:Node,key:string):ReactNode{
   if(tag==="img"){const src=node.getAttribute("src")??"";return <ExternalLink key={key} url={src}>{node.getAttribute("alt")||t("查看图片")}</ExternalLink>;}
   return createElement(/^h[1-4]$/.test(tag)?"h3":tag,{key},...children);
 }
-function RichText({content}:{content:string}){
+export function RichText({content}:{content:string}){
   const nodes=useMemo(()=>{
     if(!/<[a-z][\s\S]*>/i.test(content))return <div className="plain-content">{inlineText(content)}</div>;
     // Template contents remain inert. Only allowlisted React nodes are created;
@@ -46,15 +46,17 @@ function RichText({content}:{content:string}){
   return <div className="rich-content">{nodes}</div>;
 }
 function NoticeContent({notice}:{notice:Notice}){
-  return <><h3>{notice.title}</h3><time className="muted">{date(notice.created_at)}</time><RichText content={notice.content}/>
-    {notice.img_url&&<ExternalLink url={notice.img_url}>{t("查看公告图片")}</ExternalLink>}</>;
+  return <><div className="notice-meta"><h3>{notice.title}</h3><time className="muted">{date(notice.created_at)}</time></div><RichText content={notice.content}/>
+    {notice.img_url&&<div className="notice-footer"><ExternalLink className="secondary compact" url={notice.img_url}>{t("查看公告图片")}<Icon name="chevron" size={15}/></ExternalLink></div>}</>;
+}
+function NoticeModal({notice,onClose,title=t("公告"),archive=false}:{notice:Notice;onClose:()=>void;title?:string;archive?:boolean}){
+  const [showArchive,setShowArchive]=useState(false);
+  return <Modal variant="notice" title={title} onClose={onClose}>{showArchive?<><button className="text-link notice-back" onClick={()=>setShowArchive(false)}>{t("返回")}</button><Notices visible/></>:<><NoticeContent notice={notice}/>{archive&&<button className="text-link notice-back" onClick={()=>setShowArchive(true)}>{t("全部公告")}</button>}</>}</Modal>;
 }
 type HomeUpdate={version:string;busy:boolean;content:ReactNode};
 export function HomeNotice({visible,update}:{visible:boolean;update?:HomeUpdate}){
- const [notices,setNotices]=useState<Notice[]>([]),[dismiss,setDismiss]=useState<Set<number>>(new Set()),[current,setCurrent]=useState(""),[opened,setOpened]=useState<{key:string;notice:Notice|null}|null>(null);
- const [hovered,setHovered]=useState(false),[focused,setFocused]=useState(false),[error,setError]=useState(""),[retry,setRetry]=useState(0),[notificationOpen,setNotificationOpen]=useState(false);
- const notificationRef=useRef<HTMLDivElement>(null),notificationButton=useRef<HTMLButtonElement>(null);
- useEffect(()=>{if(!notificationOpen)return;const outside=(e:PointerEvent)=>{if(!notificationRef.current?.contains(e.target as Node))setNotificationOpen(false)};document.addEventListener("pointerdown",outside);return()=>document.removeEventListener("pointerdown",outside)},[notificationOpen]);
+ const [notices,setNotices]=useState<Notice[]>([]),[total,setTotal]=useState(0),[dismiss,setDismiss]=useState<Set<number>>(new Set()),[current,setCurrent]=useState(""),[opened,setOpened]=useState<{key:string;notice:Notice|null}|null>(null);
+ const [hovered,setHovered]=useState(false),[focused,setFocused]=useState(false),[error,setError]=useState(""),[retry,setRetry]=useState(0);
  const updateKey=update?"update:"+update.version:"";
  const entries=useMemo(()=>[...(updateKey?[{key:updateKey,notice:null}]:[]),...notices.filter(n=>!dismiss.has(n.id)).map(n=>({key:"notice:"+n.id,notice:n}))],[updateKey,notices,dismiss]);
  // When a newly available update arrives, it owns the first position. In a
@@ -62,41 +64,34 @@ export function HomeNotice({visible,update}:{visible:boolean;update?:HomeUpdate}
  useEffect(()=>{if(updateKey)setCurrent(updateKey)},[updateKey]);
  useEffect(()=>{if(update?.busy&&updateKey)setCurrent(updateKey)},[update?.busy,updateKey]);
  useEffect(()=>{if(!visible)return;let active=true;setError("");
-   invoke<NoticePage>("notices",{page:1}).then(data=>{if(active){setNotices(data.data);setError("")}}).catch(e=>{if(active)setError(String(e))});
+   invoke<NoticePage>("notices",{page:1}).then(data=>{if(active){setNotices(data.data);setTotal(data.total);setError("")}}).catch(e=>{if(active)setError(String(e))});
    return()=>{active=false};
  },[visible,retry]);
- useEffect(()=>{if(!visible){setHovered(false);setFocused(false);setOpened(null);setNotificationOpen(false)}},[visible]);
+ useEffect(()=>{if(!visible){setHovered(false);setFocused(false);setOpened(null)}},[visible]);
  const index=Math.max(0,entries.findIndex(e=>e.key===current)),entry=entries[index];
  const step=useCallback((delta:number)=>setCurrent(old=>{
    if(entries.length<2)return old;
    const i=Math.max(0,entries.findIndex(e=>e.key===old));return entries[(i+delta+entries.length)%entries.length].key;
  }),[entries]);
- useEffect(()=>{if(!visible||entries.length<2||hovered||focused||opened||notificationOpen||update?.busy)return;
+ useEffect(()=>{if(!visible||entries.length<2||hovered||focused||opened||update?.busy)return;
    const timer=window.setTimeout(()=>step(1),8000);return()=>clearTimeout(timer);
- },[visible,entries,current,hovered,focused,opened,notificationOpen,update?.busy,step]);
+ },[visible,entries,current,hovered,focused,opened,update?.busy,step]);
  if(!visible)return null;
  if(!entry&&!notices.length)return error?<div className="home-banner warning-note" role="status">{t("公告读取失败")}<span title={error} className="muted">{t("请稍后重试")}</span><button className="text-link" onClick={()=>setRetry(v=>v+1)}>{t("重试")}</button></div>:null;
  const isUpdate=!!entry&&entry.notice===null;
  const updateTitle=update?.busy?t("正在下载并校验…"):t("新版本可用")+" · "+update?.version;
  return <><div className="home-banner home-announcement notice-lane" onMouseEnter={()=>setHovered(true)} onMouseLeave={()=>setHovered(false)} onFocusCapture={()=>setFocused(true)} onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(false)}} aria-label={t("公告")}>
    {entry&&(isUpdate?<Icon name="refresh" size={16}/>:<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M4 10h5l9-5v14l-9-5H4zM9 14l2 6"/></svg>)}
-   <strong title={isUpdate?updateTitle:entry?.notice?.title}>{entry?(isUpdate?updateTitle:entry.notice?.title):t("公告")}</strong>
-   {entry&&<button className="text-link" onClick={()=>setOpened(entry)}>{t("查看详情")} ›</button>}
+   <button className="notice-headline" aria-label={t("查看详情")} title={isUpdate?updateTitle:entry?.notice?.title} onClick={()=>setOpened(entry??{key:"archive",notice:null})}><span>{isUpdate?updateTitle:entry?.notice?.title??t("公告")}</span><Icon name="chevron" size={15}/></button>
    {entries.length>1&&<div className="notice-pager"><button className="icon-button notice-prev" aria-label={t("上一页")} disabled={update?.busy} onClick={()=>step(-1)}><Icon name="chevron" size={14}/></button><span className="muted">{index+1}/{entries.length}</span><button className="icon-button" aria-label={t("下一页")} disabled={update?.busy} onClick={()=>step(1)}><Icon name="chevron" size={14}/></button></div>}
-   {notices.length>0&&<div ref={notificationRef} className="notice-dropdown" onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();setNotificationOpen(false);notificationButton.current?.focus()}}}>
-    <button ref={notificationButton} type="button" className="notice-trigger" aria-label={t("通知")} aria-expanded={notificationOpen} onClick={()=>setNotificationOpen(v=>!v)}><svg viewBox="0 0 24 24" aria-hidden="true" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z M10 21h4"/></svg>{t("通知")}<Icon name={notificationOpen?"up":"down"} size={13}/></button>
-    {notificationOpen&&<div className="notice-dropdown-panel"><strong>{t("公告")}</strong>{notices.map(n=><button type="button" key={n.id} onClick={()=>{setNotificationOpen(false);setOpened({key:"notice:"+n.id,notice:n})}}><span>{n.title}</span><small>{date(n.created_at)}</small></button>)}</div>}
-   </div>}
    {entry&&!isUpdate&&<button className="icon-button" aria-label={t("关闭公告")} onClick={()=>{if(entry.notice){setDismiss(old=>new Set([...old,entry.notice!.id]));step(1)}}}><Icon name="close" size={14}/></button>}
  </div>{error&&<div className="home-banner warning-note" role="status">{t("公告读取失败")}<button className="text-link" title={error} onClick={()=>setRetry(v=>v+1)}>{t("重试")}</button></div>}
- {opened&&(opened.notice||update)&&<Modal title={t(opened.notice?"公告":"软件更新")} busy={!opened.notice&&!!update?.busy} onClose={()=>setOpened(null)}>{opened.notice?<NoticeContent notice={opened.notice}/>:update?.content}</Modal>}</>;
+ {opened?.key==="archive"?<Modal variant="notice" title={t("公告")} onClose={()=>setOpened(null)}><Notices visible/></Modal>:opened?.notice?<NoticeModal notice={opened.notice} archive={total>notices.length} onClose={()=>setOpened(null)}/>:opened&&update?<Modal title={t("软件更新")} busy={update.busy} onClose={()=>setOpened(null)}>{update.content}</Modal>:null}</>;
 }
 export function LoginNotice(){
    const [notice,setNotice]=useState<Notice|null>(null),[error,setError]=useState(""),[retry,setRetry]=useState(0);
-  const dialog=useRef<HTMLDialogElement>(null);
    useEffect(()=>{let live=true;setError("");invoke<Notice|null>("popup_notice").then(n=>{if(live)setNotice(n);}).catch(e=>{if(live)setError(t("登录公告读取失败：")+String(e));});return()=>{live=false};},[retry]);
-  useEffect(()=>{if(notice&&dialog.current&&!dialog.current.open)dialog.current.showModal();},[notice]);
-   return <>{error&&<div role="status" className="notice">{t(error)} <button className="text-link" onClick={()=>setRetry(v=>v+1)}>{t("重试")}</button></div>}{notice&&<dialog ref={dialog} className="notice-dialog" onClose={()=>setNotice(null)} aria-label={t("登录公告")}><NoticeContent notice={notice}/><button onClick={()=>dialog.current?.close()}>{t("关闭")}</button></dialog>}</>;
+   return <>{error&&<div role="status" className="notice">{t(error)} <button className="text-link" onClick={()=>setRetry(v=>v+1)}>{t("重试")}</button></div>}{notice&&<NoticeModal title={t("登录公告")} notice={notice} onClose={()=>setNotice(null)}/>}</>;
 }
 function Attachment({path}:{path:string}){
   const [src,setSrc]=useState<string|null>(null),[error,setError]=useState(""),[rev,setRev]=useState(0);
@@ -219,7 +214,6 @@ function Notices({visible}:{visible:boolean}){
     {data&&data.total>5&&<div className="button-row"><button className="secondary" disabled={page<=1||loading} onClick={()=>setPage(p=>p-1)}>{t("上一页")}</button><button className="secondary" disabled={page*5>=data.total||loading} onClick={()=>setPage(p=>p+1)}>{t("下一页")}</button></div>}</section>;
 }
 export function SupportPanel({visible,onBusy,onBack}:{visible:boolean;onBusy:(v:boolean)=>void;onBack:()=>void}){
-  const [tab,setTab]=useState<"tickets"|"notices">("tickets");
-  return <section hidden={!visible} className="commerce-view"><PageHeader onBack={onBack} title={t("工单")}><Segmented label={t("支持导航")} options={[{value:"tickets",label:t("工单")},{value:"notices",label:t("公告")}]} value={tab} onChange={setTab}/></PageHeader>
-    <Tickets visible={visible&&tab==="tickets"} onBusy={onBusy}/><Notices visible={visible&&tab==="notices"}/></section>;
+  return <section hidden={!visible} className="commerce-view"><PageHeader onBack={onBack} title={t("工单")}/>
+    <Tickets visible={visible} onBusy={onBusy}/></section>;
 }

@@ -59,13 +59,13 @@ export function DesktopSettings(p:Props) {
       {startupError&&<div className="setting-error"><span role="alert">{t(startupError)}</span><button className="secondary compact" onClick={()=>void refreshStartup()}>{t("重试")}</button></div>}
       {!p.trayAvailable&&<span className="muted">{t("系统托盘不可用，静默启动不会隐藏窗口。")}</span>}
     </section>}
-    <section className="card settings-card settings-appearance"><h2>{t("外观")}</h2>
+    {p.platform==="android"&&<section className="card settings-card settings-appearance"><h2>{t("外观")}</h2>
       <div className="theme-row"><label>{t("主题")}</label><Segmented label={t("主题")} options={[{value:"system",label:t("跟随系统")},{value:"light",label:t("浅色")},{value:"dark",label:t("深色")}]} value={p.theme} disabled={pending.has("theme")} onChange={theme=>void run("theme",async()=>{await invoke("set_theme",{theme});showToast("主题已保存","success");})}/></div><label className="setting-row"><span>{t("语言")}</span><CompactSelect aria-label={t("语言")} value={p.language} disabled={pending.has("language")} onChange={e=>{const language=e.target.value as LanguagePreference;void run("language",async()=>{await invoke("set_language",{language});showToast("语言已保存","success");});}}><option value="system">{t("跟随系统")}</option><option value="zh_CN">简体中文</option><option value="zh_TW">繁體中文</option><option value="en">English</option></CompactSelect></label>
-    </section>
+    </section>}
     <section className="card settings-card settings-network"><h2>{t("网络")}</h2>
  <label className="setting-row"><span>DNS</span><CompactSelect aria-label="DNS" value={p.dnsMode} disabled={p.connectionDisabled} onChange={e=>p.onDnsChange(e.target.value as Props["dnsMode"])}><option value="system">{t("系统")}</option><option value="google">Google</option><option value="cloudflare">Cloudflare</option></CompactSelect></label>
  {p.platform==="windows"&&<label className="setting-row"><span>{t("断网保护")}</span><input role="switch" type="checkbox" checked={p.killSwitch} disabled={p.connectionDisabled} onChange={e=>p.onKillSwitchChange(e.target.checked)}/></label>}
-      <div className="setting-row"><span>{t("连接模式")}</span><span className="muted">{p.platform==="android"?"VPN":p.networkMode==="tun"?"TUN":t("系统代理")}{p.mixedPort!==null?" · "+p.mixedPort:""}</span></div>
+
       </section><div className="settings-side">{p.platform!=="android"&&<section className="card settings-card"><h2>{t("网络修复")}</h2>
       <div className="setting-row"><span>{t("系统代理修复")}</span><button className="secondary compact" disabled={p.networkBusy||pending.has("repair")} onClick={()=>void run("repair",async()=>{const text=await invoke<string>("repair_owned_proxy");showToast(text,"success");})}>{pending.has("repair")?t("检查中…"):t("检查并修复")}</button></div>
     </section>}

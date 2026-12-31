@@ -5,6 +5,7 @@ import {useCallback,useEffect,useRef,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import QRCode from "qrcode";
 import {Icon,Modal,Segmented,PageHeader,ToolButton} from "./ui";
+import {RichText} from "./support";
 import {type Account,type Currency,type Plan,money,date,limit,periods,displayTrafficGB,planTitle} from "./account";
 
 type Order={trade_no:string;plan_id:number;plan:{name:string}|null;period:string;status:number;total_amount:number;handling_amount:number|null;balance_amount:number|null;discount_amount:number|null;surplus_amount:number|null;surplus_credit:number|null;created_at:number;paid_at:number|null};
@@ -39,6 +40,16 @@ function estimate(coupon:Coupon|null,price:number,member:number){
   const cut=coupon?Math.min(price,coupon.type===1?coupon.value:Number((BigInt(price)*BigInt(coupon.value)+50n)/100n)):0;
   const discount=Math.min(price-cut,Number((BigInt(price)*BigInt(Math.max(0,member))+50n)/100n));
   return {cut,discount,payable:price-cut-discount};
+}
+// Some existing catalog descriptions are plain text with leading emoji as
+// bullet delimiters. Keep all supplied text, but render the boundaries as
+// regular semantic list rows; real HTML stays in the allowlisted renderer.
+function PlanFeatureCopy({content}:{content:string}){
+  if(!/<[a-z][\s\S]*>/i.test(content)&&/^\s*[🚀⚡🌐📱]/u.test(content)){
+    const items=content.trim().split(/\s+(?=[🚀⚡🌐📱])/u).map(v=>v.replace(/^[🚀⚡🌐📱]\uFE0F?\s*/u,"").trim()).filter(Boolean);
+    if(items.length>1)return <ul className="plan-feature-list">{items.map((item,i)=><li key={i}><Icon name="check" size={14}/><span>{item}</span></li>)}</ul>;
+  }
+  return <RichText content={content}/>;
 }
 export function CommercePanel({view,visible,onBusy,onAccountChanged,onEntitlementChanged,onGift,onOrders,onClose,features}:{features?:PanelFeatures;onEntitlementChanged?:()=>void;view:"plans"|"orders"|"recharge";visible:boolean;onBusy:(v:boolean)=>void;onAccountChanged:()=>void;onGift:()=>void;onOrders:()=>void;onClose:()=>void}){
   const [snapshot,setData]=useState<State|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
@@ -153,13 +164,13 @@ export function CommercePanel({view,visible,onBusy,onAccountChanged,onEntitlemen
       <div className="commerce-page-body">
         <section className="commerce-column" hidden={view!=="plans"}>
           <div className="catalog-toolbar"><div className="section-head catalog-filter"><Segmented label={t("套餐")} options={[{value:"all",label:t("全部")},{value:"period",label:t("周期")},{value:"onetime",label:t("一次性")},{value:"reset",label:t("流量重置")}]} value={filter} onChange={setFilter}/></div>
-          {recurringOptions.length>1&&<div className="plan-comparison"><Segmented label={t("选择付款周期")} options={recurringOptions.map(([value,label])=>({value,label:t(label)}))} value={activePeriod!} onChange={setComparisonPeriod}/></div>}</div>
+          {recurringOptions.length>1&&filter!=="onetime"&&filter!=="reset"&&<div className="plan-comparison"><Segmented label={t("选择付款周期")} options={recurringOptions.map(([value,label])=>({value,label:t(label)}))} value={activePeriod!} onChange={setComparisonPeriod}/></div>}</div>
           {data.catalog?.plans.length===0&&<p>{t("暂无可购买套餐")}</p>}
           {blocked&&<p className="muted">{t("请先处理待支付或开通中的订单。")}</p>}
           <div className="catalog-grid">{shownPlans.map(plan=>{const offer=displayOffer(plan);return <article className={"card catalog-item plan-card"+(data.account.plan_id===plan.id?" current-plan":"")} key={plan.id}>
-            <div className="plan-heading"><div className="plan-head-badges"><span className="node-tag plan-kind">{t(eligible(plan)[0][0]==="onetime_price"?"一次性":eligible(plan)[0][0]==="reset_price"?"流量重置":"周期套餐")}</span>{data.account.plan_id===plan.id&&<span className="status-chip success">{t("当前套餐")}</span>}</div><h2>{planTitle(plan.name)}</h2></div><div className="plan-price"><strong>{offer?money(plan[offer[0]]!,currency):"—"}</strong><small>{t(offer?.[1]??recurringOptions.find(([key])=>key===activePeriod)?.[1]??"")}</small></div><dl className="plan-details"><div><dt><Icon name="sliders" size={14}/>{t("流量")}</dt><dd title={plan.transfer_enable+" GB"}>{displayTrafficGB(plan.transfer_enable)}</dd></div><div><dt><Icon name="user" size={14}/>{t("设备限制")}</dt><dd>{limit(plan.device_limit,"IP")}</dd></div><div><dt><Icon name="zap" size={14}/>{t("速度限制")}</dt><dd>{limit(plan.speed_limit,"Mbps")}</dd></div></dl>
-            {plan.content&&<p className="muted">{plan.content.replace(/<[^>]*>/g," ").trim()}</p>}
-            <button disabled={!offer||busy||loading||blocked||orderUncertain||!catalogFresh||!!error} onClick={()=>{if(!offer)return;const [key,label]=offer;pick({plan,period:key,price:plan[key]!,label})}}>{t(offer?"选择套餐":"暂无该周期")}</button>
+            <div className="plan-heading"><h2>{planTitle(plan.name)}</h2><div className="plan-head-badges">{eligible(plan)[0][0]==="onetime_price"||eligible(plan)[0][0]==="reset_price"?<span className="node-tag plan-kind">{t(eligible(plan)[0][0]==="onetime_price"?"一次性":"流量重置")}</span>:null}{data.account.plan_id===plan.id&&<span className="status-chip success">{t("当前套餐")}</span>}</div></div><div className="plan-price"><strong>{offer?money(plan[offer[0]]!,currency):"—"}</strong><small>{t(offer?.[1]??recurringOptions.find(([key])=>key===activePeriod)?.[1]??"")}</small></div><dl className="plan-details"><div><dt><Icon name="sliders" size={14}/>{t("流量")}</dt><dd title={plan.transfer_enable+" GB"}>{displayTrafficGB(plan.transfer_enable)}</dd></div><div><dt><Icon name="user" size={14}/>{t("设备限制")}</dt><dd>{limit(plan.device_limit,"IP")}</dd></div><div><dt><Icon name="zap" size={14}/>{t("速度限制")}</dt><dd>{limit(plan.speed_limit,"Mbps")}</dd></div></dl>
+            <div className="plan-feature-copy">{plan.content&&<PlanFeatureCopy content={plan.content}/>}</div>
+            <button className={data.account.plan_id===plan.id?"":"secondary"} disabled={!offer||busy||loading||blocked||orderUncertain||!catalogFresh||!!error} onClick={()=>{if(!offer)return;const [key,label]=offer;pick({plan,period:key,price:plan[key]!,label})}}>{t(offer?"选择套餐":"暂无该周期")}</button>
           </article>})}</div>{shownPlans.length===0&&<p className="card empty-state">{t("未匹配到套餐")}</p>}
           {purchase&&visible&&view==="plans"&&<Modal variant="purchase" title={t("购买套餐")} busy={busy} onClose={()=>setPurchase(null)} error={error}>
  <div className="purchase-layout"><section className="purchase-options"><h3>{t("选择付款周期")}</h3><div className="period-list">{eligible(purchase.plan).map(([key,label])=><button key={key} className="secondary period" disabled={busy} aria-pressed={purchase.period===key} onClick={()=>pick({plan:purchase.plan,period:key,price:purchase.plan[key]!,label})}><span>{t(label)}</span><span className="period-cost"><strong>{money(purchase.plan[key]!,currency)}</strong>{purchase.period===key&&<Icon name="check" size={16}/>}</span></button>)}</div>

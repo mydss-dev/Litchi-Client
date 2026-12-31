@@ -27,9 +27,9 @@ def main():
                 expect(page.locator(".connect-button")).to_be_visible()
                 assert page.locator(".connect-button").evaluate("(e)=>getComputedStyle(e).backgroundColor")=="rgb(19, 126, 75)"
                 assert page.locator(".app-sidebar button[aria-current=page]").evaluate("(e)=>getComputedStyle(e).backgroundColor")=="rgb(238, 236, 255)"
-                page.get_by_role("button",name="通知",exact=True).click()
-                expect(page.locator(".notice-dropdown-panel")).to_be_visible()
-                page.locator(".notice-dropdown-panel").get_by_role("button",name="QA notice",exact=False).click()
+                expect(page.get_by_role("button",name="通知",exact=True)).to_have_count(0)
+                expect(page.locator(".notice-lane .notice-headline")).to_have_text("QA notice")
+                page.locator(".notice-lane .notice-headline").click()
                 notice=page.get_by_role("dialog",name="公告")
                 expect(notice.get_by_text("QA notice body")).to_be_visible()
                 notice.get_by_role("button",name="关闭",exact=True).click()
