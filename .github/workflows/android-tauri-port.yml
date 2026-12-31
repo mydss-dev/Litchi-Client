@@ -1,0 +1,72 @@
+name: Android Tauri Preview
+on:
+  push:
+    branches: [refactor/android-native-20261231]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-tauri-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          lfs: true
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.24.7'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Android toolchain
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.0.13004108'
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Build pinned libbox
+        run: |
+          bash tool/build_libbox_android.sh
+          test -s android/app/libs/libbox.aar
+          mkdir -p desktop/android-bridge/android/libs
+          cp android/app/libs/libbox.aar desktop/android-bridge/android/libs/
+      - name: Build renderer
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build
+      - name: Initialize Tauri Android project
+        working-directory: desktop/android-app
+        run: |
+          npm run tauri -- android init --ci
+          mkdir -p src-tauri/gen/android/app/libs
+          cp ../android-bridge/android/libs/libbox.aar src-tauri/gen/android/app/libs/
+          # App owns the actual AAR; plugin compileOnly avoids an invalid nested AAR.
+          printf '\ndependencies { implementation(files("libs/libbox.aar")) }\n' >> src-tauri/gen/android/app/build.gradle.kts
+      - name: Compile and package debug preview
+        working-directory: desktop/android-app
+        run: npm run tauri -- android build --debug --apk --target aarch64 --target x86_64
+      - name: Verify native libraries
+        run: |
+          apk=$(find desktop/android-app/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
+          test -s "$apk"
+          unzip -Z1 "$apk" | grep 'lib/arm64-v8a/libbox.so'
+          unzip -Z1 "$apk" | grep 'lib/arm64-v8a/liblitchi_android_lib.so'
+          unzip -Z1 "$apk" | grep 'lib/x86_64/libbox.so'
+          unzip -Z1 "$apk" | grep 'lib/x86_64/liblitchi_android_lib.so'
+      - name: Upload Android preview artifact (not a release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: litchi-android-preview-${{ github.sha }}
+          path: desktop/android-app/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          retention-days: 3

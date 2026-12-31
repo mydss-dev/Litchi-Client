@@ -1,0 +1,37 @@
+package com.litchi.bridge
+
+/**
+ * Process-local state. Configs contain node credentials: no Intent extras,
+ * persistent files, JS events, notifications, or logs carry them.
+ */
+internal object VpnSession {
+    data class Snapshot(val state: String, val error: String? = null)
+    @Volatile private var current = Snapshot("stopped")
+    private var pending: String? = null
+    @Synchronized fun begin(config: String) {
+        check(current.state in setOf("stopped", "error")) { "VPN is already starting or running" }
+        pending = config
+        current = Snapshot("starting")
+    }
+    @Synchronized fun take(): String? = pending.also { pending = null }
+    @Synchronized fun status() = current
+    @Synchronized fun running(): Boolean {
+        if (current.state != "starting") return false
+        current = Snapshot("running")
+        return true
+    }
+    @Synchronized fun stopping(): Boolean {
+        if (current.state == "stopped") return false
+        pending = null
+        current = Snapshot("stopping")
+        return true
+    }
+    @Synchronized fun stopped() {
+        pending = null
+        current = Snapshot("stopped")
+    }
+    @Synchronized fun failed(message: String) {
+        pending = null
+        current = Snapshot("error", message)
+    }
+}

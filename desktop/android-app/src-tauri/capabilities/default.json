@@ -1,0 +1,6 @@
+{
+    "identifier":"main",
+    "description":"Local app WebView only. Android bridge secrets stay in Rust.",
+    "windows":["main"],
+    "permissions":["core:default"]
+}

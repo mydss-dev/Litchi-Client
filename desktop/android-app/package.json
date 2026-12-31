@@ -1,0 +1,6 @@
+{
+    "name":"litchi-android-preview",
+    "version":"0.1.0",
+    "private":true,
+    "scripts":{"tauri":"../node_modules/.bin/tauri"}
+}
