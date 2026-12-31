@@ -1,0 +1,36 @@
+name: macOS TUN helper audit
+on:
+  push:
+    branches: [audit/macos-tun-helper-20261231]
+    paths: ['core/singbox/**', '.github/workflows/macos-tun-helper-audit.yml']
+permissions:
+  contents: read
+concurrency:
+  group: macos-tun-helper-audit-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac-tun:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.24.7'
+          cache-dependency-path: core/singbox/go.sum
+      - name: Format and compile all macOS TUN tests
+        working-directory: core/singbox
+        run: |
+          gofmt -d macos_tun_session.go macos_tun_session_test.go
+          go test -c -tags with_clash_api,with_quic,with_utls,with_wireguard -o "$RUNNER_TEMP/litchi-macos-tun-test" .
+      - name: Bounded request and fixed config tests
+        run: '"$RUNNER_TEMP/litchi-macos-tun-test" -test.run "^TestMacTun(StrictControlRequest|FixedDualStackConfig)$" -test.v'
+      - name: Real utun route and local forwarded packet regression
+        timeout-minutes: 2
+        run: |
+          test "$GITHUB_ACTIONS" = true
+          sudo env GITHUB_ACTIONS=true LITCHI_MAC_TUN_LAB=1 "$RUNNER_TEMP/litchi-macos-tun-test" -test.run '^TestMacTunBridgeRoutesActual$' -test.v
