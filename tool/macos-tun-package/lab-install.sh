@@ -33,7 +33,7 @@ cleanup() {
         echo "Disposable lab daemon teardown not confirmed" >&2
         exit 1
     fi
-    sudo rm -f "$sock" "$plist"
+    sudo rm -f "$sock" "$plist" /private/var/run/litchi-preview-tun.lock
     sudo rm -rf "$app"
     sudo pkgutil --forget com.litchi.client.preview.tun.package >/dev/null 2>&1 || true
     sudo chmod "$mode" "$support"
@@ -79,6 +79,23 @@ if [[ "$tauri" == 1 ]];then
     # kernel-authenticated IPC accepts the fixed root-owned installed path.
     test "$("$app/Contents/Resources/litchi-core" version)" = 1.13.13
     sudo install -o root -g wheel -m 0755 "$2" "$app/Contents/MacOS/litchi-desktop-preview"
+    "$app/Contents/MacOS/litchi-desktop-preview" tests::actual_macos_installed_tun_session --ignored --exact
+else
+    "$app/Contents/MacOS/litchi-desktop-preview"
+fi
+# An abnormal daemon exit must leave neither a dead listener nor a
+# permanently unavailable TUN. The root-owned lock is persistent.
+old_pid="$(sudo launchctl print "$label" | awk '/^[[:space:]]*pid = / {print $3;exit}')"
+test -n "$old_pid"
+sudo kill -KILL "$old_pid"
+new_pid=""
+for n in {1..40}; do
+    new_pid="$(sudo launchctl print "$label" | awk '/^[[:space:]]*pid = / {print $3;exit}')"
+    if [[ -n "$new_pid" && "$new_pid" != "$old_pid" && -S "$sock" ]]; then break; fi
+    sleep 0.5
+done
+test -n "$new_pid" && test "$new_pid" != "$old_pid"
+if [[ "$tauri" == 1 ]];then
     "$app/Contents/MacOS/litchi-desktop-preview" tests::actual_macos_installed_tun_session --ignored --exact
 else
     "$app/Contents/MacOS/litchi-desktop-preview"

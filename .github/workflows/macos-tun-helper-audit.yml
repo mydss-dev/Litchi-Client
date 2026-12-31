@@ -1,7 +1,7 @@
 name: macOS TUN helper audit
 on:
   push:
-    branches: [audit/macos-tun-helper-20261231, audit/macos-tun-integrated-20261231]
+    branches: [audit/macos-tun-helper-20261231, audit/macos-tun-integrated-20261231, audit/macos-lifecycle-20261231]
     paths: ['tool/macos-tun-package/**', 'core/singbox/**', 'desktop/native/**', 'desktop/src-tauri/**', 'tool/macos_tun_lab_client/**', '.github/workflows/macos-tun-helper-audit.yml']
 permissions:
   contents: read
@@ -67,7 +67,7 @@ jobs:
           cleanup() {
             if test -n "${helper_pid:-}"; then sudo kill -TERM "$helper_pid" 2>/dev/null || true; fi
             sleep 1
-            sudo rm -f "$sock"
+            sudo rm -f "$sock" /private/var/run/litchi-preview-tun.lock
             sudo rm -rf "$root"
             sudo chmod "$mode" "$support"
           }
@@ -98,7 +98,7 @@ jobs:
           "$root/Contents/MacOS/litchi-desktop-preview" || { cat "$RUNNER_TEMP/helper.log"; exit 1; }
 
       - name: Actual macOS Installer package and registered daemon lifecycle
-        timeout-minutes: 4
+        timeout-minutes: 6
         run: bash tool/macos-tun-package/lab-install.sh "$RUNNER_TEMP/litchi-core" "$RUNNER_TEMP/litchi-macos-rust-tun-client"
 
       - name: Build actual Tauri app and installed-session fixture
@@ -117,5 +117,5 @@ jobs:
           LITCHI_PREVIOUS_SIGNING_PUBLIC_KEY: ''
           LITCHI_PREVIEW_UPDATE_URL: ''
       - name: Package real Tauri bundle and test non-root installed Session
-        timeout-minutes: 4
+        timeout-minutes: 6
         run: bash tool/macos-tun-package/lab-install.sh --tauri "$PWD/desktop/src-tauri/target/release/bundle/macos/Litchi Preview.app" "$RUNNER_TEMP/litchi-macos-tauri-session"

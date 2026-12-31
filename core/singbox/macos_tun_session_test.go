@@ -43,6 +43,7 @@ func TestMacTunFixedDualStackConfig(t *testing.T){
     if pathRule["process_path"].([]any)[0]!=macTunMainPath || pathRule["outbound"]!="direct" {
         t.Fatal("fixed installed main-core exemption required")
     }
+    for _, rule := range route["rules"].([]any) { if rule.(map[string]any)["ip_is_private"] != nil { t.Fatal("helper must not override main-core mode for private destinations") } }
     if cfg["experimental"]!=nil{t.Fatal("privileged helper may not expose other API")}
 }
 

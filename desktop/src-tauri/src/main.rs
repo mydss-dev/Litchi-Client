@@ -1889,7 +1889,7 @@ async fn status(state: State<'_, Shared>, app: AppHandle) -> Result<Status, Stri
             mode: s.mode,
             holding: s.holding,
             kill_switch: s.kill_switch,
-            tun_available: tun::available_for_preview(&s.exe),
+            tun_available: if cfg!(target_os="macos") && s.mode == Some(NetworkMode::Tun) {s.tun.as_ref().is_some_and(|t|t.ready())} else {tun::available_for_preview(&s.exe)},
             tray_available,
             mixed_port: if connected {
                 s.core.as_ref().map(|c| c.mixed_port())
@@ -2021,7 +2021,10 @@ fn main() {
             #[cfg(target_os = "macos")]
             let exe = app.path().resource_dir()?.join("litchi-core");
             let proxy = SystemProxy::new(&dir);
+            #[cfg(not(target_os="macos"))]
             proxy.recover().map_err(std::io::Error::other)?;
+            #[cfg(target_os="macos")]
+            let startup_proxy_issue = proxy.recover().err();
             litchi_native::core::cleanup_stale_configs(&dir).map_err(std::io::Error::other)?;
             let (preferences, settings_warning) = match Preferences::load(&dir) {
                 Ok(value) => (value, None),
@@ -2072,7 +2075,10 @@ fn main() {
                 kill_switch: false,
                 dns: None,
                 dns_tick: 0,
+                #[cfg(not(target_os="macos"))]
                 issue: None,
+                #[cfg(target_os="macos")]
+                issue: startup_proxy_issue,
                 missed: 0,
                 protection_confirmed: false,
                 exit_revision: 0,
