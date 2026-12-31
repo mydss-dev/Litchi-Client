@@ -62,7 +62,7 @@ struct Session {
     active: Option<Active>,
     traffic: TrafficMeter,
     revision: u64,
-    exit: Option<(u64, bool, Option<String>, Instant)>,
+    exit: Option<(u64, usize, Option<usize>, ProxyMode, bool, Option<String>, Instant)>,
     invalid: Option<String>,
     issue: Option<String>,
     probe: Option<Arc<AtomicBool>>,
@@ -175,7 +175,10 @@ async fn restore_session(state:State<'_,Shared>) -> Result<Option<LoginResult>,S
             // A recreated WebView must rehydrate this process-owned live session,
             // not disconnect its background VPN or reveal subscription credentials.
             panel.saved_session()?;
-            panel.check_session()?;
+            if let Err(error)=panel.check_session() {
+                if let Some(reason)=classify_panel_auth_error(&error){s.invalidated(reason.message());}
+                return Err(error);
+            }
             return Ok(Some(LoginResult { features:panel.features(), requires_two_factor:false,
                 nodes:s.nodes.clone(), node_error:None, session_error:None }));
         }
@@ -637,6 +640,7 @@ async fn status(state:State<'_,Shared>)->Result<Value,String>{
                 match (a.selection("proxy"),a.mode()) {
                     (Ok(id),Ok(mode))=>{
                         connected=true;
+                        if s.issue.as_deref()==Some("VPN 已启动，但核心状态未获确认"){s.issue=None;}
                         if id==0 {auto=a.selection("auto").ok().filter(|n|*n>0);}
                         selected=Some(id);routing=Some(mode);port=Some(a.port);duration=Some(a.started.elapsed().as_secs());
                         match a.read::<RuntimeCounters>("/connections"){
@@ -647,9 +651,10 @@ async fn status(state:State<'_,Shared>)->Result<Value,String>{
                 }
             }else{s.issue=Some("VPN 状态未由当前会话确认，请断开".into());}
         }
-        if s.exit.as_ref().is_some_and(|(revision,_,_,at)| *revision!=s.revision || at.elapsed()>Duration::from_secs(150)) {s.exit=None;}
-        let verified=s.exit.as_ref().map(|(_,ok,_,_)|*ok).filter(|_|connected);
-        let probe_error=s.exit.as_ref().and_then(|(_,_,e,_)|e.clone()).filter(|_|connected);
+        if s.exit.as_ref().is_some_and(|(revision,id,actual,mode,_,_,at)| *revision!=s.revision ||
+            Some(*id)!=selected || *actual!=auto || Some(*mode)!=routing || at.elapsed()>Duration::from_secs(150)) {s.exit=None;}
+        let verified=s.exit.as_ref().map(|(_,_,_,_,ok,_,_)|*ok).filter(|_|connected);
+        let probe_error=s.exit.as_ref().and_then(|(_,_,_,_,_,e,_)|e.clone()).filter(|_|connected);
         let issue=vpn.error.or_else(|| s.issue.clone());
         Ok(json!({
             "platform":"android","session_invalid":s.invalid,"connected":connected,
@@ -667,20 +672,22 @@ async fn status(state:State<'_,Shared>)->Result<Value,String>{
 async fn exit_information(state:State<'_,Shared>)->Result<ExitInfo,String>{
     let state=state.inner().clone();
     tauri::async_runtime::spawn_blocking(move||{
-        let (revision,port,selection,mode)={
+        let (revision,port,selection,auto,mode)={
             let s=state.lock().map_err(|_|"应用状态损坏")?;
             let a=s.active.as_ref().ok_or("未连接")?;
             if s.vpn()?.state!="running"{return Err("未连接".into());}
-            (s.revision,a.port,a.selection("proxy")?,a.mode()?)
+            let selection=a.selection("proxy")?;
+            let auto=if selection==0 {Some(a.selection("auto")?)}else{None};
+            (s.revision,a.port,selection,auto,a.mode()?)
         };
         let result=exit_info::query(port);
         let mut s=state.lock().map_err(|_|"应用状态损坏")?;
         let a=s.active.as_ref().ok_or("连接已变化，请重新检测")?;
         if s.revision!=revision || a.port!=port || a.selection("proxy")?!=selection ||
-            a.mode()?!=mode || s.vpn()?.state!="running" {return Err("连接已变化，请重新检测".into());}
+            a.mode()?!=mode || (selection==0 && Some(a.selection("auto")?)!=auto) || s.vpn()?.state!="running" {return Err("连接已变化，请重新检测".into());}
         let verified=result.as_ref().is_ok_and(|v|v.ipv4.is_some()||v.ipv6.is_some());
         let error=if verified{None}else{Some(result.as_ref().err().cloned().unwrap_or("无法验证实际出口".into()))};
-        s.exit=Some((revision,verified,error,Instant::now()));result
+        s.exit=Some((revision,selection,auto,mode,verified,error,Instant::now()));result
     }).await.map_err(|_|"出口检测任务失败")?
 }
 #[tauri::command]
@@ -705,7 +712,8 @@ async fn test_node_delays(state:State<'_,Shared>,app:AppHandle,ids:Vec<usize>)->
     tauri::async_runtime::spawn_blocking(move||{
         let (controller,secret,cancel,temporary)={
             let mut s=shared.lock().map_err(|_|"应用状态损坏")?;
-            if ids.is_empty() || ids.len()>s.nodes.len() || ids.iter().any(|id|!s.nodes.iter().any(|n|n.id==*id)){
+            if ids.is_empty() || ids.len()>s.nodes.len() || ids.iter().copied().collect::<std::collections::HashSet<_>>().len()!=ids.len() ||
+                ids.iter().any(|id|!s.nodes.iter().any(|n|n.id==*id)){
                 return Err("测速节点无效".into());
             }
             if s.probe.is_some(){return Err("测速正在进行".into());}

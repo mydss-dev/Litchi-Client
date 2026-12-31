@@ -52,7 +52,7 @@ jobs:
           python android/prepare-generated.py
       - name: Compile and package debug preview
         working-directory: desktop/android-app
-        run: npm run tauri -- android build --debug --apk --target aarch64 --target x86_64
+        run: npm run tauri -- android build --debug --apk --target aarch64 --target x86_64 -- --locked
       - name: Verify native libraries
         run: |
           apk=$(find desktop/android-app/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
